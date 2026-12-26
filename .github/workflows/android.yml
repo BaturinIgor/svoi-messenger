@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -28,8 +28,13 @@ jobs:
       - run: flutter test
       - name: Сборка
         run: flutter build apk --release --target-platform android-arm,android-arm64 --build-number "$GITHUB_RUN_NUMBER"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: svoi-apk-unsigned
-          path: build/app/outputs/flutter-apk/*.apk
-          retention-days: 14
+      # Готовый файл лежит в ветке builds, там всегда только последняя сборка.
+      - name: Ветка builds
+        run: |
+          mkdir "$RUNNER_TEMP/out" && cp build/app/outputs/flutter-apk/*.apk "$RUNNER_TEMP/out/"
+          cd "$RUNNER_TEMP/out" && ls -l
+          split -b 90M -d *.apk svoi-unsigned.apk.part && rm *.apk
+          echo "$GITHUB_SHA $GITHUB_RUN_NUMBER" > build.txt
+          git init -q -b builds && git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Сборка $GITHUB_RUN_NUMBER"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" builds

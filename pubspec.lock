@@ -672,10 +672,9 @@ packages:
   livekit_client:
     dependency: "direct main"
     description:
-      name: livekit_client
-      sha256: eef96349230074c6f9f91126bc5cad77a829fb5d6118104197dc666678786b94
-      url: "https://pub.dev"
-    source: hosted
+      path: "third_party/livekit_client"
+      relative: true
+    source: path
     version: "2.16.0"
   livekit_ffi:
     dependency: transitive

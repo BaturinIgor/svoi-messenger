@@ -232,7 +232,9 @@ class Calls extends ChangeNotifier {
 
   Future<void> _connect(ActiveCall call) async {
     final access = await _session.callAccess(call.room, call.id);
-    final keys = await lk.BaseKeyProvider.create();
+    final keys = await lk.BaseKeyProvider.create(
+      discardFrameWhenCryptorNotReady: true,
+    );
     await keys.setSharedKey(call.key);
     final media = lk.Room(
       roomOptions: lk.RoomOptions(

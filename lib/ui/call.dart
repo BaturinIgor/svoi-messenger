@@ -50,7 +50,11 @@ class _CallScreen extends StatelessWidget {
         child: Stack(
           children: [
             if (others.isNotEmpty && (anyVideo || group))
-              Positioned.fill(child: _Grid(others)),
+              // В группе кнопки не должны закрывать нижние имена.
+              Positioned.fill(
+                bottom: others.length > 1 ? 150 : 0,
+                child: _Grid(others),
+              ),
             SafeArea(
               child: Column(
                 children: [
