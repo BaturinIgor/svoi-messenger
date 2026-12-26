@@ -1,0 +1,88 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
+
+import 'calls.dart';
+import 'session.dart';
+import 'ui/call.dart';
+import 'ui/chats.dart';
+import 'ui/theme.dart';
+import 'ui/welcome.dart';
+import 'ui/widgets.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('ru');
+  await lk.LiveKitClient.initialize();
+  runApp(const SvoiApp());
+  await Session.instance.start();
+  Calls.instance.listen();
+}
+
+class SvoiApp extends StatefulWidget {
+  const SvoiApp({super.key});
+
+  @override
+  State<SvoiApp> createState() => _SvoiAppState();
+}
+
+class _SvoiAppState extends State<SvoiApp> {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  void initState() {
+    super.initState();
+    Calls.instance.notice.addListener(_showNotice);
+  }
+
+  void _showNotice() {
+    final text = Calls.instance.notice.value;
+    if (text == null) return;
+    _messenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
+    Calls.instance.notice.value = null;
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Свои',
+    debugShowCheckedModeBanner: false,
+    scaffoldMessengerKey: _messenger,
+    theme: buildTheme(Brightness.light),
+    darkTheme: buildTheme(Brightness.dark),
+    locale: const Locale('ru'),
+    supportedLocales: const [Locale('ru')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    builder: (context, child) => CallLayer(child: child!),
+    home: ListenableBuilder(
+      listenable: Session.instance,
+      builder: (context, _) => switch (Session.instance.stage) {
+        Stage.loading => const _LoadingPage(),
+        Stage.welcome => const WelcomePage(),
+        Stage.showKey => const ShowKeyPage(),
+        Stage.restoreKey => const RestoreKeyPage(),
+        Stage.home => const ChatsPage(),
+      },
+    ),
+  );
+}
+
+class _LoadingPage extends StatelessWidget {
+  const _LoadingPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final error = Session.instance.setupError;
+    if (error == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    return FormPage(
+      children: [
+        ErrorText(error),
+        FilledButton(
+          onPressed: Session.instance.retrySetup,
+          child: const Text('Попробовать снова'),
+        ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,212 @@
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
+import 'package:matrix/matrix.dart';
+
+import '../calls.dart';
+import '../session.dart';
+
+final _avatarCache = <Uri, Future<Uint8List?>>{};
+
+Future<Uint8List?> _loadAvatar(Uri mxc) => _avatarCache[mxc] ??= () async {
+  try {
+    final file = await Session.instance.client.getContentThumbnail(
+      mxc.host,
+      mxc.pathSegments.first,
+      192,
+      192,
+      method: Method.crop,
+    );
+    return file.data;
+  } catch (_) {
+    _avatarCache.remove(mxc);
+    return null;
+  }
+}();
+
+/// Кружок с фотографией или первой буквой имени.
+class Avatar extends StatelessWidget {
+  final String name;
+  final Uri? photo;
+  final double size;
+  const Avatar({super.key, required this.name, this.photo, this.size = 52});
+
+  static const _tones = [
+    Color(0xFF17604A),
+    Color(0xFF9A4B1F),
+    Color(0xFF3B5BA5),
+    Color(0xFF8A3A66),
+    Color(0xFF5C6B1E),
+    Color(0xFF6A4BA0),
+    Color(0xFF1F7083),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = name.trim();
+    final letter = trimmed.isEmpty
+        ? '?'
+        : trimmed.characters.first.toUpperCase();
+    final tone = _tones[trimmed.codeUnits.fold(0, (a, b) => a + b) %
+        _tones.length];
+    final initials = Container(
+      width: size,
+      height: size,
+      color: tone,
+      alignment: Alignment.center,
+      child: Text(
+        letter,
+        textScaler: TextScaler.noScaling,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * .42,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+    final uri = photo;
+    return ExcludeSemantics(
+      child: ClipOval(
+        child: uri == null
+            ? initials
+            : FutureBuilder(
+                future: _loadAvatar(uri),
+                builder: (context, snapshot) {
+                  final bytes = snapshot.data;
+                  if (bytes == null) return initials;
+                  return Image.memory(
+                    bytes,
+                    width: size,
+                    height: size,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => initials,
+                  );
+                },
+              ),
+      ),
+    );
+  }
+}
+
+String shortTime(DateTime time) {
+  final now = DateTime.now();
+  if (DateUtils.isSameDay(now, time)) return DateFormat.Hm().format(time);
+  if (now.difference(time).inDays < 6) return DateFormat.E('ru').format(time);
+  return DateFormat('dd.MM.yy').format(time);
+}
+
+String dayTitle(DateTime time) {
+  final now = DateTime.now();
+  if (DateUtils.isSameDay(now, time)) return 'Сегодня';
+  if (DateUtils.isSameDay(now.subtract(const Duration(days: 1)), time)) {
+    return 'Вчера';
+  }
+  return DateFormat(
+    now.year == time.year ? 'd MMMM' : 'd MMMM y',
+    'ru',
+  ).format(time);
+}
+
+String duration(int seconds) =>
+    '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+
+/// Текст сообщения для списка чатов и цитат.
+String preview(Event event) {
+  if (event.redacted) return 'Сообщение удалено';
+  return switch (event.type) {
+    CallEvents.start => event.content['video'] == true ? 'Видеозвонок' : 'Звонок',
+    CallEvents.end => callSummary(event),
+    EventTypes.Encrypted => 'Сообщение пока не расшифровано',
+    EventTypes.Message => switch (event.messageType) {
+      MessageTypes.Image => 'Фото',
+      MessageTypes.Video => 'Видео',
+      MessageTypes.Audio => 'Аудио',
+      MessageTypes.File => 'Файл',
+      _ => event.plaintextBody,
+    },
+    _ => '',
+  };
+}
+
+String callSummary(Event event) {
+  final what = event.content['video'] == true ? 'Видеозвонок' : 'Звонок';
+  final seconds = event.content.tryGet<int>('seconds') ?? 0;
+  return switch (event.content['reason']) {
+    'missed' => 'Пропущенный ${what.toLowerCase()}',
+    'declined' => '$what отклонён',
+    _ => seconds > 0 ? '$what, ${duration(seconds)}' : what,
+  };
+}
+
+void showMessage(BuildContext context, String text) =>
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+
+/// Страница с полями: прокручивается, не шире удобной для чтения.
+class FormPage extends StatelessWidget {
+  final PreferredSizeWidget? appBar;
+  final List<Widget> children;
+  const FormPage({super.key, this.appBar, required this.children});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: appBar,
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            children: children,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class BusyButton extends StatelessWidget {
+  final String label;
+  final bool busy;
+  final VoidCallback? onPressed;
+  const BusyButton({
+    super.key,
+    required this.label,
+    required this.busy,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) => FilledButton(
+    onPressed: busy ? null : onPressed,
+    child: busy
+        ? const SizedBox.square(
+            dimension: 22,
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          )
+        : Text(label),
+  );
+}
+
+class ErrorText extends StatelessWidget {
+  final String? text;
+  const ErrorText(this.text, {super.key});
+
+  @override
+  Widget build(BuildContext context) => text == null
+      ? const SizedBox(height: 16)
+      : Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(
+            text!,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.error,
+              fontSize: 15,
+            ),
+          ),
+        );
+}

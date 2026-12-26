@@ -1,0 +1,466 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import '../session.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+class WelcomePage extends StatelessWidget {
+  const WelcomePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Spacer(),
+                  const Text(
+                    'Свои',
+                    style: TextStyle(
+                      fontSize: 60,
+                      height: 1,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -1.8,
+                      color: pine,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Сообщения и звонки только для вашей семьи. '
+                    'Прочитать и услышать их можете только вы.',
+                    style: TextStyle(fontSize: 18, height: 1.4, color: muted),
+                  ),
+                  const Spacer(flex: 2),
+                  FilledButton(
+                    onPressed: () => _open(context, const RegisterPage()),
+                    child: const Text('У меня есть приглашение'),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton(
+                      onPressed: () => _open(context, const LoginPage()),
+                      child: const Text('Войти в свой аккаунт'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _open(BuildContext context, Widget page) => Navigator.of(
+    context,
+  ).push(MaterialPageRoute(builder: (_) => page));
+}
+
+const _latin = {
+  'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'e', //
+  'ж': 'zh', 'з': 'z', 'и': 'i', 'й': 'i', 'к': 'k', 'л': 'l', 'м': 'm',
+  'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u',
+  'ф': 'f', 'х': 'h', 'ц': 'c', 'ч': 'ch', 'ш': 'sh', 'щ': 'sch', 'ъ': '',
+  'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya', 'ә': 'a', 'ғ': 'g',
+  'қ': 'k', 'ң': 'n', 'ө': 'o', 'ұ': 'u', 'ү': 'u', 'һ': 'h', 'і': 'i',
+  ' ': '.',
+};
+
+/// Логин из имени: «Тётя Гүлнар» → «tetya.gulnar».
+String loginFromName(String name) => name
+    .trim()
+    .toLowerCase()
+    .split('')
+    .map((c) => _latin[c] ?? c)
+    .join()
+    .replaceAll(RegExp(r'[^a-z0-9._-]'), '');
+
+class RegisterPage extends StatefulWidget {
+  const RegisterPage({super.key});
+
+  @override
+  State<RegisterPage> createState() => _RegisterPageState();
+}
+
+class _RegisterPageState extends State<RegisterPage> {
+  final _invite = TextEditingController();
+  final _name = TextEditingController();
+  final _login = TextEditingController();
+  final _password = TextEditingController();
+  bool _loginEdited = false;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final field in [_invite, _name, _login, _password]) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final invite = Invite.parse(_invite.text);
+    final login = _login.text.trim().toLowerCase();
+    final problem = invite == null
+        ? 'Приглашение выглядит так: адрес сервера, косая черта, код.'
+        : _name.text.trim().isEmpty
+        ? 'Напишите, как вас зовут.'
+        : !RegExp(r'^[a-z0-9._-]{2,}$').hasMatch(login)
+        ? 'Логин: минимум 2 знака, латинские буквы и цифры.'
+        : _password.text.length < 10
+        ? 'Пароль нужен не короче 10 знаков.'
+        : null;
+    if (problem != null) return setState(() => _error = problem);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final navigator = Navigator.of(context);
+    try {
+      await Session.instance.register(
+        invite: invite!,
+        name: _name.text.trim(),
+        login: login,
+        password: _password.text,
+      );
+      navigator.popUntil((route) => route.isFirst);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e is UserError ? e.message : 'Не получилось. Проверьте интернет.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FormPage(
+    appBar: AppBar(title: const Text('Новый аккаунт')),
+    children: [
+      TextField(
+        controller: _invite,
+        autocorrect: false,
+        keyboardType: TextInputType.url,
+        textInputAction: TextInputAction.next,
+        decoration: const InputDecoration(
+          labelText: 'Приглашение',
+          helperText: 'Вставьте то, что прислали родные',
+        ),
+      ),
+      const SizedBox(height: 16),
+      TextField(
+        controller: _name,
+        textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.next,
+        onChanged: (value) {
+          if (!_loginEdited) _login.text = loginFromName(value);
+        },
+        decoration: const InputDecoration(labelText: 'Ваше имя'),
+      ),
+      const SizedBox(height: 16),
+      TextField(
+        controller: _login,
+        autocorrect: false,
+        textInputAction: TextInputAction.next,
+        onChanged: (_) => _loginEdited = true,
+        decoration: const InputDecoration(
+          labelText: 'Логин',
+          helperText: 'Нужен, чтобы войти с другого телефона',
+        ),
+      ),
+      const SizedBox(height: 16),
+      PasswordField(controller: _password, onSubmitted: _submit),
+      ErrorText(_error),
+      BusyButton(label: 'Создать аккаунт', busy: _busy, onPressed: _submit),
+    ],
+  );
+}
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
+
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+
+class _LoginPageState extends State<LoginPage> {
+  final _server = TextEditingController();
+  final _login = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final field in [_server, _login, _password]) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    // Сюда часто вставляют приглашение целиком: берём из него адрес.
+    final server =
+        Invite.parse(_server.text)?.server ??
+        _server.text.trim().replaceFirst(RegExp(r'^https?://'), '');
+    if (server.isEmpty || _login.text.trim().isEmpty) {
+      return setState(() => _error = 'Заполните адрес сервера и логин.');
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final navigator = Navigator.of(context);
+    try {
+      await Session.instance.login(
+        server: server,
+        login: _login.text.trim().toLowerCase(),
+        password: _password.text,
+      );
+      navigator.popUntil((route) => route.isFirst);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e is UserError ? e.message : 'Не получилось. Проверьте интернет.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FormPage(
+    appBar: AppBar(title: const Text('Вход')),
+    children: [
+      TextField(
+        controller: _server,
+        autocorrect: false,
+        keyboardType: TextInputType.url,
+        textInputAction: TextInputAction.next,
+        decoration: const InputDecoration(labelText: 'Адрес сервера'),
+      ),
+      const SizedBox(height: 16),
+      TextField(
+        controller: _login,
+        autocorrect: false,
+        textInputAction: TextInputAction.next,
+        decoration: const InputDecoration(labelText: 'Логин'),
+      ),
+      const SizedBox(height: 16),
+      PasswordField(controller: _password, onSubmitted: _submit),
+      ErrorText(_error),
+      BusyButton(label: 'Войти', busy: _busy, onPressed: _submit),
+    ],
+  );
+}
+
+class PasswordField extends StatefulWidget {
+  final TextEditingController controller;
+  final VoidCallback onSubmitted;
+  const PasswordField({
+    super.key,
+    required this.controller,
+    required this.onSubmitted,
+  });
+
+  @override
+  State<PasswordField> createState() => _PasswordFieldState();
+}
+
+class _PasswordFieldState extends State<PasswordField> {
+  bool _hidden = true;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: widget.controller,
+    obscureText: _hidden,
+    autocorrect: false,
+    enableSuggestions: false,
+    onSubmitted: (_) => widget.onSubmitted(),
+    decoration: InputDecoration(
+      labelText: 'Пароль',
+      suffixIcon: IconButton(
+        tooltip: _hidden ? 'Показать пароль' : 'Скрыть пароль',
+        onPressed: () => setState(() => _hidden = !_hidden),
+        icon: Icon(
+          _hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Ключ, без которого на новом телефоне не прочитать старую переписку.
+class RecoveryKeyCard extends StatelessWidget {
+  final String recoveryKey;
+  const RecoveryKeyCard(this.recoveryKey, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: ChatColors.of(context).mine,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: SelectableText(
+          recoveryKey,
+          style: const TextStyle(
+            fontSize: 20,
+            height: 1.6,
+            fontWeight: FontWeight.w500,
+            letterSpacing: .5,
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      TextButton.icon(
+        onPressed: () async {
+          await Clipboard.setData(ClipboardData(text: recoveryKey));
+          if (context.mounted) showMessage(context, 'Ключ скопирован');
+        },
+        icon: const Icon(Icons.copy_rounded),
+        label: const Text('Скопировать'),
+      ),
+    ],
+  );
+}
+
+class ShowKeyPage extends StatelessWidget {
+  const ShowKeyPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => FormPage(
+    children: [
+      const Text(
+        'Сохраните этот ключ',
+        style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'Он понадобится, если вы смените телефон. Без ключа старые сообщения '
+        'не вернуть: их не может открыть никто, даже тот, кто держит сервер. '
+        'Запишите ключ на бумаге или сохраните в менеджере паролей.',
+        style: TextStyle(fontSize: 16, height: 1.45),
+      ),
+      const SizedBox(height: 24),
+      RecoveryKeyCard(Session.instance.recoveryKey ?? ''),
+      const SizedBox(height: 16),
+      FilledButton(
+        onPressed: Session.instance.confirmKeySaved,
+        child: const Text('Ключ сохранён'),
+      ),
+    ],
+  );
+}
+
+class RestoreKeyPage extends StatefulWidget {
+  const RestoreKeyPage({super.key});
+
+  @override
+  State<RestoreKeyPage> createState() => _RestoreKeyPageState();
+}
+
+class _RestoreKeyPageState extends State<RestoreKeyPage> {
+  final _key = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _key.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error = e is UserError
+            ? e.message
+            : 'Не получилось. Выйдите из аккаунта и войдите снова.',
+      );
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _startOver() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Начать без старых сообщений?'),
+        content: const Text(
+          'Прежняя переписка на этом телефоне не откроется. '
+          'Новые сообщения и звонки будут работать.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Создать новый ключ'),
+          ),
+        ],
+      ),
+    );
+    if (sure == true) await _run(Session.instance.createKey);
+  }
+
+  @override
+  Widget build(BuildContext context) => FormPage(
+    children: [
+      const Text(
+        'Введите свой ключ',
+        style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'Тот, что вы сохранили при регистрации. Он также есть на вашем '
+        'прежнем телефоне: «Профиль», затем «Ключ восстановления».',
+        style: TextStyle(fontSize: 16, height: 1.45),
+      ),
+      const SizedBox(height: 24),
+      TextField(
+        controller: _key,
+        autocorrect: false,
+        minLines: 2,
+        maxLines: 3,
+        decoration: const InputDecoration(labelText: 'Ключ восстановления'),
+      ),
+      ErrorText(_error),
+      BusyButton(
+        label: 'Продолжить',
+        busy: _busy,
+        onPressed: () => _run(() => Session.instance.restoreKey(_key.text)),
+      ),
+      const SizedBox(height: 8),
+      TextButton(
+        onPressed: _busy ? null : _startOver,
+        child: const Text('Ключа нет'),
+      ),
+      TextButton(
+        onPressed: _busy ? null : () => _run(Session.instance.logout),
+        child: const Text('Выйти из аккаунта'),
+      ),
+    ],
+  );
+}

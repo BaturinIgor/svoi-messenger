@@ -1,0 +1,365 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_vodozemac/flutter_vodozemac.dart' as vod;
+import 'package:matrix/encryption.dart';
+import 'package:matrix/matrix.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart';
+
+/// Что сейчас должен видеть человек.
+enum Stage { loading, welcome, restoreKey, showKey, home }
+
+/// Ошибка с текстом, который можно показать человеку.
+class UserError implements Exception {
+  final String message;
+  const UserError(this.message);
+  @override
+  String toString() => message;
+}
+
+/// Приглашение вида «сервер/код». Понимает и ссылку, и строку без https.
+class Invite {
+  final String server;
+  final String code;
+  const Invite(this.server, this.code);
+
+  static Invite? parse(String raw) {
+    var text = raw.trim().replaceFirst(RegExp(r'^https?://'), '');
+    text = text.replaceFirst('/#', '/').replaceAll(RegExp(r'\s'), '');
+    final slash = text.indexOf('/');
+    if (slash <= 0 || slash == text.length - 1) return null;
+    final server = text.substring(0, slash).toLowerCase();
+    if (!RegExp(r'^[a-z0-9.-]+(:\d+)?$').hasMatch(server)) return null;
+    return Invite(server, text.substring(slash + 1));
+  }
+}
+
+class Session extends ChangeNotifier {
+  Session._();
+  static final Session instance = Session._();
+
+  static const _secure = FlutterSecureStorage();
+  static const _recoveryKey = 'recovery_key';
+  static const _keyConfirmed = 'recovery_key_confirmed';
+
+  late final Client client;
+  Stage stage = Stage.loading;
+
+  /// Ключ восстановления, пока его показывают после регистрации.
+  String? recoveryKey;
+
+  /// Нужен серверу для подтверждения ключей сразу после входа, дальше стирается.
+  String? _password;
+
+  Future<void> start() async {
+    await vod.init();
+    // Подробный журнал библиотеки содержит ключи звонков, поэтому он выключен.
+    Logs().level = Level.warning;
+    client = Client(
+      'Свои',
+      database: await _openDatabase(),
+      nativeImplementations: kIsWeb
+          ? NativeImplementations.dummy
+          : NativeImplementationsIsolate(
+              compute,
+              vodozemacInit: () => vod.init(),
+            ),
+      onSoftLogout: (client) => client.refreshAccessToken(),
+    );
+    client.onUiaRequest.stream.listen(_confirmWithPassword);
+    client.onSync.stream.listen((_) => _acceptInvites());
+    client.onLoginStateChanged.stream.listen((state) {
+      if (state == LoginState.loggedOut && stage != Stage.loading) {
+        _go(Stage.welcome);
+      }
+    });
+    await client.init(waitForFirstSync: false);
+    if (!client.isLogged()) return _go(Stage.welcome);
+    await _afterLogin(fresh: false);
+  }
+
+  Future<DatabaseApi> _openDatabase() async {
+    if (kIsWeb) return MatrixSdkDatabase.init('svoi');
+    final dir = await getApplicationSupportDirectory();
+    return MatrixSdkDatabase.init(
+      'svoi',
+      database: await openDatabase('${dir.path}/svoi.sqlite'),
+      maxFileSize: 20 * 1024 * 1024,
+      fileStorageLocation: (await getApplicationCacheDirectory()).uri,
+      deleteFilesAfterDuration: const Duration(days: 30),
+    );
+  }
+
+  void _go(Stage next) {
+    stage = next;
+    notifyListeners();
+  }
+
+  void _confirmWithPassword(UiaRequest request) {
+    void answer(UiaRequestState state) {
+      if (state != UiaRequestState.waitForUser) return;
+      final password = _password;
+      if (password == null ||
+          !request.nextStages.contains(AuthenticationTypes.password)) {
+        return request.cancel();
+      }
+      unawaited(
+        request.completeStage(
+          AuthenticationPassword(
+            session: request.session,
+            password: password,
+            identifier: AuthenticationUserIdentifier(user: client.userID!),
+          ),
+        ),
+      );
+    }
+
+    request.onUpdate = answer;
+    answer(request.state);
+  }
+
+  Future<void> _connect(String server) async {
+    try {
+      await client.checkHomeserver(Uri.https(server, ''));
+    } catch (_) {
+      throw const UserError(
+        'Сервер не отвечает. Проверьте адрес и интернет.',
+      );
+    }
+  }
+
+  Future<void> register({
+    required Invite invite,
+    required String name,
+    required String login,
+    required String password,
+  }) async {
+    await _connect(invite.server);
+    try {
+      String? authSession;
+      try {
+        await client.register(username: login, password: password);
+      } on MatrixException catch (e) {
+        if (e.session == null) rethrow;
+        authSession = e.session;
+      }
+      if (authSession != null) {
+        await client.register(
+          username: login,
+          password: password,
+          initialDeviceDisplayName: _deviceName,
+          auth: AuthenticationData(
+            type: 'm.login.registration_token',
+            session: authSession,
+            additionalFields: {'token': invite.code},
+          ),
+        );
+      }
+    } on MatrixException catch (e) {
+      throw UserError(_explain(e));
+    }
+    _password = password;
+    try {
+      await client.setProfileField(client.userID!, 'displayname', {
+        'displayname': name,
+      });
+    } catch (e) {
+      Logs().w('Имя не сохранилось', e);
+    }
+    await _afterLogin(fresh: true);
+  }
+
+  Future<void> login({
+    required String server,
+    required String login,
+    required String password,
+  }) async {
+    await _connect(server);
+    try {
+      await client.login(
+        LoginType.mLoginPassword,
+        identifier: AuthenticationUserIdentifier(user: login),
+        password: password,
+        initialDeviceDisplayName: _deviceName,
+      );
+    } on MatrixException catch (e) {
+      throw UserError(_explain(e));
+    }
+    _password = password;
+    await _afterLogin(fresh: true);
+  }
+
+  String get _deviceName => 'Свои, ${defaultTargetPlatform.name}';
+
+  String _explain(MatrixException e) => switch (e.errcode) {
+    'M_USER_IN_USE' => 'Этот логин уже занят, выберите другой.',
+    'M_INVALID_USERNAME' => 'Логин может состоять из латинских букв и цифр.',
+    'M_WEAK_PASSWORD' => 'Пароль слишком простой, придумайте длиннее.',
+    'M_LIMIT_EXCEEDED' => 'Слишком много попыток. Подождите минуту.',
+    'M_FORBIDDEN' || 'M_UNAUTHORIZED' =>
+      e.requireAdditionalAuthentication
+          ? 'Код приглашения не подошёл.'
+          : 'Не подошёл код приглашения, логин или пароль.',
+    _ => 'Сервер ответил: ${e.errorMessage}',
+  };
+
+  /// Готовит шифрование. Пока оно не готово, чаты не показываются: иначе
+  /// первые сообщения могли бы уйти на устройство без ключей.
+  Future<void> _afterLogin({required bool fresh}) async {
+    try {
+      if (fresh) _go(Stage.loading);
+      await client.roomsLoading;
+      await client.accountDataLoading;
+      await client.userDeviceKeysLoading;
+      if (fresh || client.prevBatch == null) {
+        await client.firstSyncReceived;
+        await client.updateUserDeviceKeys();
+      }
+      final state = await client.getCryptoIdentityState();
+      if (state.connected) {
+        final confirmed = await _secure.read(key: _keyConfirmed);
+        recoveryKey = await _secure.read(key: _recoveryKey);
+        return _go(
+          recoveryKey != null && confirmed == null
+              ? Stage.showKey
+              : Stage.home,
+        );
+      }
+      if (state.initialized) return _go(Stage.restoreKey);
+      await createKey();
+    } catch (e, s) {
+      Logs().e('Шифрование не настроилось', e, s);
+      setupError = 'Не получилось настроить шифрование. Проверьте интернет.';
+      notifyListeners();
+    } finally {
+      if (stage == Stage.home || stage == Stage.showKey) _password = null;
+    }
+  }
+
+  String? setupError;
+
+  Future<void> retrySetup() async {
+    setupError = null;
+    notifyListeners();
+    await _afterLogin(fresh: false);
+  }
+
+  /// Создаёт ключи шифрования. Если ключи уже были, старая переписка на этом
+  /// устройстве останется недоступной.
+  Future<void> createKey() async {
+    final key = await client.initCryptoIdentity();
+    await _secure.delete(key: _keyConfirmed);
+    await _secure.write(key: _recoveryKey, value: key);
+    recoveryKey = key;
+    _password = null;
+    _go(Stage.showKey);
+  }
+
+  Future<void> confirmKeySaved() async {
+    await _secure.write(key: _keyConfirmed, value: '1');
+    _go(Stage.home);
+  }
+
+  Future<void> restoreKey(String key) async {
+    final clean = key.trim();
+    try {
+      await client.restoreCryptoIdentity(clean);
+    } catch (e) {
+      Logs().w('Ключ не подошёл', e);
+      throw const UserError('Ключ не подошёл. Проверьте, что он введён целиком.');
+    }
+    await _secure.write(key: _recoveryKey, value: clean);
+    await _secure.write(key: _keyConfirmed, value: '1');
+    recoveryKey = clean;
+    _password = null;
+    _go(Stage.home);
+  }
+
+  Future<void> logout() async {
+    await client.logout();
+    await _secure.delete(key: _recoveryKey);
+    await _secure.delete(key: _keyConfirmed);
+    recoveryKey = null;
+    _go(Stage.welcome);
+  }
+
+  final _joining = <String>{};
+
+  /// На сервере только семья, поэтому приглашения в чаты принимаются сами.
+  void _acceptInvites() {
+    for (final room in client.rooms) {
+      if (room.membership != Membership.invite || !_joining.add(room.id)) {
+        continue;
+      }
+      unawaited(
+        room.join().catchError((Object e) {
+          Logs().w('Не удалось войти в чат', e);
+        }).whenComplete(() => _joining.remove(room.id)),
+      );
+    }
+  }
+
+  /// Все, кто зарегистрирован на семейном сервере, кроме меня и служебных.
+  Future<List<Profile>> people() async {
+    final found = await client.searchUserDirectory('', limit: 200);
+    return found.results
+        .where(
+          (p) => p.userId != client.userID && p.userId.localpart != 'conduit',
+        )
+        .toList()
+      ..sort((a, b) => nameOf(a).toLowerCase().compareTo(
+            nameOf(b).toLowerCase(),
+          ));
+  }
+
+  static String nameOf(Profile p) =>
+      p.displayName ?? p.userId.localpart;
+
+  Future<Room> openDirectChat(String userId) async {
+    final id = await client.startDirectChat(
+      UserId(userId),
+      enableEncryption: true,
+    );
+    return client.getRoomById(id)!;
+  }
+
+  Future<Room> createGroup(String name, List<String> members) async {
+    final id = await client.createGroupChat(
+      groupName: name,
+      enableEncryption: true,
+      invite: members,
+      preset: CreateRoomPreset.trustedPrivateChat,
+      federated: false,
+    );
+    return client.getRoomById(id)!;
+  }
+
+  /// Разовый пропуск в звонок. Сервер выдаёт его только участникам чата.
+  Future<({String url, String token})> callAccess(
+    Room room,
+    String callId,
+  ) async {
+    final transports = await client.request(
+      RequestType.GET,
+      '/client/v1/rtc/transports',
+    );
+    final url = (transports['transports'] as List)
+        .cast<Map>()
+        .firstWhere((t) => t['type'] == 'livekit')['url'] as String;
+    final answer = await client.request(
+      RequestType.POST,
+      '/client/v1/rtc/livekit/get_token',
+      contentType: 'application/json',
+      data: jsonEncode({
+        'url': url,
+        'room_id': room.id,
+        'slot_id': 'svoi#$callId',
+        'member_id': client.generateUniqueTransactionId(),
+      }),
+    );
+    return (url: url, token: answer['jwt'] as String);
+  }
+}
