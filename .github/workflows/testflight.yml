@@ -1,0 +1,31 @@
+name: TestFlight
+# Открывает уже загруженную сборку внутренней группе. Идёт на обычной машине.
+on:
+  workflow_dispatch:
+  push:
+    branches: [testflight]
+permissions:
+  contents: write
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BUNDLE: com.baturinigor.svoi
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Открыть сборку
+        env:
+          KEY: ${{ secrets.ASC_PRIVATE_KEY || secrets.ASC_KEY_P8 }}
+        run: |
+          set -o pipefail
+          mkdir -p out
+          ruby tools/testflight.rb 2>&1 | tee out/testflight.txt
+      - name: Журнал
+        if: always()
+        run: |
+          cd out && git init -q && git checkout -q -b testflight-log && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Журнал TestFlight"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" testflight-log
