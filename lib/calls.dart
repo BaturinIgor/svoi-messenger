@@ -137,6 +137,9 @@ class Calls extends ChangeNotifier {
   /// У кого-то из говорящих слабая связь.
   bool weak = false;
 
+  /// Слабая связь именно у нас: тогда поможет выключить своё видео.
+  bool weakMine = false;
+
   /// Замеры связи идущего звонка: в конце попадают в отчёт об ошибках.
   CallStats? _stats;
   Timer? _statsTimer;
@@ -864,16 +867,16 @@ class Calls extends ChangeNotifier {
         unawaited(_lost(call));
       })
       ..on<lk.ParticipantConnectionQualityUpdatedEvent>((_) {
-        final now =
-            <lk.Participant?>[
-              media.localParticipant,
-              ...media.remoteParticipants.values,
-            ].any(
-              (p) => const {
-                lk.ConnectionQuality.poor,
-                lk.ConnectionQuality.lost,
-              }.contains(p?.connectionQuality),
-            );
+        bool poor(lk.Participant? p) => const {
+          lk.ConnectionQuality.poor,
+          lk.ConnectionQuality.lost,
+        }.contains(p?.connectionQuality);
+        final mine = poor(media.localParticipant);
+        final now = mine || media.remoteParticipants.values.any(poor);
+        if (mine != weakMine) {
+          weakMine = mine;
+          if (now == weak) notifyListeners();
+        }
         if (now == weak) return;
         weak = now;
         final since = _weakSince;
@@ -1204,7 +1207,7 @@ class Calls extends ChangeNotifier {
     _ringTimer?.cancel();
     _lostTimer?.cancel();
     _names.clear();
-    _muted = weak = false;
+    _muted = weak = weakMine = false;
     minimized = false;
     banner = null;
     unawaited(_silence());

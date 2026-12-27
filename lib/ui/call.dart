@@ -227,7 +227,20 @@ class _CallScreenState extends State<_CallScreen> {
                         else if (silent)
                           const _Hint('У собеседника выключен микрофон')
                         else if (calls.weak)
-                          const _Hint('Слабая связь'),
+                          _Hint(
+                            !calls.weakMine
+                                ? (group
+                                      ? 'У кого-то слабая связь'
+                                      : 'У собеседника слабая связь')
+                                : cameraOn
+                                ? 'У вас слабая связь. Без видео голос '
+                                      'будет чище'
+                                : 'У вас слабая связь',
+                            action: calls.weakMine && cameraOn
+                                ? 'Выключить видео'
+                                : null,
+                            onAction: calls.toggleCamera,
+                          ),
                         const Spacer(flex: 2),
                         if (cameraOn && _videoOf(me!) != null)
                           _Myself(
@@ -401,22 +414,40 @@ class _MyselfState extends State<_Myself> {
 /// Короткая строка под именем: чей микрофон выключен и что случилось.
 class _Hint extends StatelessWidget {
   final String text;
-  const _Hint(this.text);
+
+  /// Что можно сделать прямо сейчас, одной кнопкой.
+  final String? action;
+  final VoidCallback? onAction;
+  const _Hint(this.text, {this.action, this.onAction});
 
   @override
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
     child: Container(
       margin: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      padding: EdgeInsets.fromLTRB(14, 7, 14, action == null ? 7 : 2),
       decoration: BoxDecoration(
         color: const Color(0xB30B1130),
         borderRadius: BorderRadius.circular(18),
       ),
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 15),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 15),
+          ),
+          if (action != null)
+            TextButton(
+              onPressed: onAction,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(44, 44),
+                foregroundColor: const Color(0xFFFFC9A8),
+              ),
+              child: Text(action!, style: const TextStyle(fontSize: 15)),
+            ),
+        ],
       ),
     ),
   );
