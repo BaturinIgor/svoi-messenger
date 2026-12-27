@@ -27,9 +27,11 @@ class CallLayer extends StatelessWidget {
             excluding: hidden,
             child: ExcludeSemantics(
               excluding: hidden,
+              // Полоска рисуется последней: иначе экран приложения прятал бы
+              // её от программ чтения вслух.
               child: Column(
+                verticalDirection: VerticalDirection.up,
                 children: [
-                  small ? _Strip(call) : const SizedBox.shrink(),
                   Expanded(
                     // Место под часами уже занято полоской.
                     child: MediaQuery.removePadding(
@@ -38,6 +40,7 @@ class CallLayer extends StatelessWidget {
                       child: child!,
                     ),
                   ),
+                  small ? _Strip(call) : const SizedBox.shrink(),
                 ],
               ),
             ),

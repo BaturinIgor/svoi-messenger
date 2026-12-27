@@ -68,6 +68,9 @@ ThemeData buildTheme(Brightness brightness) {
         color: scheme.onSurface,
       ),
     ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: dark ? const Color(0xFF3F5CFF) : cobalt,

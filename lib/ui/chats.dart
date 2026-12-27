@@ -51,7 +51,7 @@ class ChatsPage extends StatelessWidget {
               return Column(
                 children: [
                   SafeArea(bottom: false, child: _Header(client)),
-                  if (tall) const _Faces(),
+                  if (tall) _Faces(rooms.where((r) => r.isDirectChat).toList()),
                   Expanded(
                     child: Material(
                       color: surface,
@@ -166,7 +166,8 @@ class _HeaderState extends State<_Header> {
 /// Крупные лица всех родных: одно касание до звонка. Чат с человеком
 /// заводится сам, когда понадобится.
 class _Faces extends StatefulWidget {
-  const _Faces();
+  final List<Room> rooms;
+  const _Faces(this.rooms);
 
   @override
   State<_Faces> createState() => _FacesState();
@@ -204,7 +205,7 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final rooms = Session.instance.chats.where((r) => r.isDirectChat).toList();
+    final rooms = widget.rooms;
     final known = {for (final r in rooms) r.directChatMatrixID};
     final others = _people.where((p) => !known.contains(p.userId));
     if (rooms.isEmpty && others.isEmpty) return const SizedBox.shrink();
