@@ -256,6 +256,7 @@ class TrustBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final guard = Session.instance.guard;
     final trust = guard.of(room)!;
+    if (trust.open) return const _OpenRoom();
     final changed = trust.changed.firstOrNull;
     final person = changed ?? trust.newcomers.first;
     final mine = person == room.client.userID;
@@ -285,7 +286,8 @@ class TrustBanner extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 changed == null
-                    ? 'Он увидит новые сообщения. Если вы его не знаете, '
+                    ? 'Логин: ${UserId(person).localpart}. Этот человек увидит '
+                          'новые сообщения. Если вы его не знаете, '
                           'ничего не пишите и спросите родных.'
                     : mine
                     ? 'Так бывает, если вы вошли на другом телефоне без '
@@ -328,4 +330,25 @@ class TrustBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+class _OpenRoom extends StatelessWidget {
+  const _OpenRoom();
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Theme.of(context).colorScheme.surface,
+    child: const SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 16, 20, 16),
+        child: Text(
+          'Этот чат не зашифрован, поэтому писать и звонить здесь нельзя. '
+          'Приложение таких чатов не создаёт. Сообщите тому, кто следит за '
+          'сервером, и начните новый чат кнопкой «Написать».',
+          style: TextStyle(fontSize: 16, height: 1.4),
+        ),
+      ),
+    ),
+  );
 }

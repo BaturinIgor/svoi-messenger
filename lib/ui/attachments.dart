@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:gal/gal.dart';
 import 'package:matrix/matrix.dart';
@@ -371,6 +372,8 @@ class _VideoPageState extends State<VideoPage> {
   void initState() {
     super.initState();
     unawaited(VoicePlayer.instance.stop());
+    // Только видео удобно смотреть, повернув телефон.
+    unawaited(SystemChrome.setPreferredOrientations(const []));
     unawaited(_load());
   }
 
@@ -396,6 +399,9 @@ class _VideoPageState extends State<VideoPage> {
 
   @override
   void dispose() {
+    unawaited(
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]),
+    );
     unawaited(_player?.dispose());
     super.dispose();
   }

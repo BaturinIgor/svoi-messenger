@@ -61,7 +61,9 @@ class VoiceRecorder extends ChangeNotifier {
   String? _path;
   bool _disposed = false;
 
-  bool get active => _watch.isRunning;
+  /// Запись идёт или остановилась на пределе и ждёт решения.
+  bool active = false;
+  bool get full => active && !_watch.isRunning;
   Duration get length => _watch.elapsed;
   List<int> get levels => _levels;
 
@@ -90,11 +92,17 @@ class VoiceRecorder extends ChangeNotifier {
     _watch
       ..reset()
       ..start();
+    active = true;
     _loudness = _recorder
         .onAmplitudeChanged(const Duration(milliseconds: 100))
         .listen((a) {
           // Тише -45 дБ слышен только шум комнаты.
+          if (full) return;
           _levels.add((((a.current + 45) / 45).clamp(0, 1) * 1024).round());
+          if (_watch.elapsed >= longest) {
+            _watch.stop();
+            unawaited(_recorder.pause());
+          }
           notifyListeners();
         });
     notifyListeners();
@@ -126,6 +134,7 @@ class VoiceRecorder extends ChangeNotifier {
   }
 
   void _end() {
+    active = false;
     _watch.stop();
     unawaited(_loudness?.cancel());
     _loudness = null;

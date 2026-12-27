@@ -8,6 +8,7 @@ void main() {
       'dom.example/abcd-1234',
       ' https://Dom.example/abcd-1234 ',
       'https://dom.example/#abcd-1234',
+      'Привет! Вот приглашение: dom.example/abcd-1234 Жду тебя',
     ]) {
       final invite = Invite.parse(text);
       expect(invite?.server, 'dom.example', reason: text);

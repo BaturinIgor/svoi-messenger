@@ -9,9 +9,13 @@ class RoomTrust {
 
   /// Люди, которых не было при прошлом открытии чата.
   final Set<String> newcomers;
-  const RoomTrust(this.changed, this.newcomers);
 
-  bool get ok => changed.isEmpty && newcomers.isEmpty;
+  /// Чат без шифрования. Приложение таких не создаёт, его мог подставить
+  /// только сервер.
+  final bool open;
+  const RoomTrust(this.changed, this.newcomers, {this.open = false});
+
+  bool get ok => !open && changed.isEmpty && newcomers.isEmpty;
 }
 
 /// Помнит ключи родных. Сервер раздаёт ключи, поэтому именно он мог бы
@@ -22,7 +26,15 @@ class TrustBook {
   final Set<String> _verified;
   final Map<String, Set<String>> _rooms;
 
-  TrustBook() : _keys = {}, _verified = {}, _rooms = {};
+  /// Устройства, которые хоть раз подтвердил владелец: по ним узнаются
+  /// сообщения со старых, уже удалённых телефонов.
+  final Map<String, String> _devices;
+
+  /// С какого времени этот телефон получает ключи сообщений сам, а не из
+  /// резервной копии.
+  DateTime? since;
+
+  TrustBook() : _keys = {}, _verified = {}, _rooms = {}, _devices = {};
 
   TrustBook.fromJson(Map<String, Object?> json)
     : _keys = (json['keys'] as Map).cast<String, String>(),
@@ -30,12 +42,20 @@ class TrustBook {
       _rooms = (json['rooms'] as Map).map(
         (room, people) =>
             MapEntry(room as String, (people as List).cast<String>().toSet()),
-      );
+      ),
+      _devices = (json['devices'] as Map? ?? const {})
+          .cast<String, String>()
+          .map(MapEntry.new),
+      since = json['since'] is int
+          ? DateTime.fromMillisecondsSinceEpoch(json['since'] as int)
+          : null;
 
   Map<String, Object?> toJson() => {
     'keys': _keys,
     'verified': _verified.toList(),
     'rooms': _rooms.map((room, people) => MapEntry(room, people.toList())),
+    'devices': _devices,
+    'since': ?since?.millisecondsSinceEpoch,
   };
 
   bool knows(String roomId) => _rooms.containsKey(roomId);
@@ -71,6 +91,16 @@ class TrustBook {
     _keys[person] = key;
     _verified.remove(person);
   }
+
+  /// Запоминает подтверждённое устройство. Возвращает true, если оно новое.
+  bool rememberDevice(String deviceKey, String person) {
+    // Первый владелец остаётся навсегда: ключ устройства не переходит к другим.
+    if (_devices.containsKey(deviceKey)) return false;
+    _devices[deviceKey] = person;
+    return true;
+  }
+
+  String? ownerOf(String deviceKey) => _devices[deviceKey];
 
   void setVerified(String person, String key, bool value) {
     acceptKey(person, key);

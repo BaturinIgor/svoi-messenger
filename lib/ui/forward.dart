@@ -28,7 +28,7 @@ Future<void> forwardMessage(
       }
       return;
     }
-    await room.sendEvent({
+    final sent = await room.sendEvent({
       for (final MapEntry(:key, :value) in event.content.entries)
         if (!const {'m.relates_to', 'm.new_content'}.contains(key)) key: value,
       if (event.messageType == MessageTypes.Text) 'body': edited ?? event.body,
@@ -37,7 +37,12 @@ Future<void> forwardMessage(
           event.senderFromMemoryOrFallback.calcDisplayname(),
     });
     if (context.mounted) {
-      showMessage(context, 'Переслано: ${roomTitle(room)}');
+      showMessage(
+        context,
+        sent == null
+            ? 'Нет связи. Отправим, когда она появится'
+            : 'Переслано: ${roomTitle(room)}',
+      );
     }
   } catch (e) {
     Logs().w('Не переслалось', e);
@@ -50,9 +55,7 @@ class _Targets extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rooms = Session.instance.client.rooms
-        .where((r) => r.membership == Membership.join && !r.isSpace)
-        .toList();
+    final rooms = Session.instance.chats;
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(

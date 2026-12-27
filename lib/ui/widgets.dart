@@ -126,7 +126,7 @@ String duration(int seconds) =>
 /// Текст сообщения для списка чатов и цитат.
 String preview(Event event) {
   if (event.redacted) return 'Сообщение удалено';
-  if (event.room.encrypted && !Session.instance.guard.looksGenuine(event)) {
+  if (!Session.instance.guard.looksGenuine(event)) {
     return 'Скрыто: отправитель не подтверждён';
   }
   return switch (event.type) {
@@ -157,6 +157,7 @@ String callSummary(Event event) {
   return switch (event.content['reason']) {
     'missed' => 'Пропущенный ${what.toLowerCase()}',
     'declined' => '$what отклонён',
+    'busy' => '$what: было занято',
     _ => seconds > 0 ? '$what, ${duration(seconds)}' : what,
   };
 }

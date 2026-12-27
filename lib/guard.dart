@@ -8,6 +8,18 @@ import 'package:matrix/matrix.dart';
 
 import 'trust.dart';
 
+/// Кто на самом деле прислал сообщение.
+enum Origin {
+  /// Устройство подтвердил сам отправитель.
+  genuine,
+
+  /// Доказать нельзя: незнакомое устройство или непринятая смена ключа.
+  unsure,
+
+  /// Подставлено сервером.
+  fake,
+}
+
 /// Связывает книгу ключей с чатами: проверяет их перед отправкой и отличает
 /// настоящие сообщения от подставленных сервером.
 class Guard extends ChangeNotifier {
@@ -16,7 +28,7 @@ class Guard extends ChangeNotifier {
   final FlutterSecureStorage _secure;
   TrustBook _book = TrustBook();
   final _rooms = <String, RoomTrust>{};
-  final _genuine = <String, bool>{};
+  final _genuine = <String, Origin>{};
   final _asked = <String>{};
   Future<void> _saving = Future.value();
 
@@ -26,6 +38,12 @@ class Guard extends ChangeNotifier {
     final saved = await _secure.read(key: _place);
     if (saved == null) return;
     _book = TrustBook.fromJson(jsonDecode(saved) as Map<String, Object?>);
+    if (_book.since == null) await _startNow();
+  }
+
+  Future<void> _startNow() {
+    _book.since = DateTime.now();
+    return _save();
   }
 
   Future<void> forget() async {
@@ -70,6 +88,20 @@ class Guard extends ChangeNotifier {
 
   /// Сверяет ключи и состав чата. Без этой проверки ничего не отправляется.
   Future<RoomTrust> check(Room room) async {
+    // Сервер мог подставить открытый чат вместо настоящего. Туда не уходит
+    // ничего: ни текст, ни ключ звонка.
+    if (!room.encrypted) {
+      const open = RoomTrust({}, {}, open: true);
+      _rooms[room.id] = open;
+      notifyListeners();
+      return open;
+    }
+    final partner = room.directChatMatrixID;
+    if (partner != null && !_book.knows(room.id)) {
+      // В личном чате двое. Третий, которого добавил сервер, должен быть
+      // замечен и при самом первом открытии.
+      _book.expect(room.id, {partner, _client.userID!});
+    }
     final people = {
       ...await _members(room),
       ?room.directChatMatrixID,
@@ -86,9 +118,15 @@ class Guard extends ChangeNotifier {
       if (key != null && !key.blocked) await key.setBlocked(true);
     }
     if (jsonEncode(_book) != before) await _save();
+    if (trust.changed.isNotEmpty) _forgetOrigins();
     _rooms[room.id] = trust;
     notifyListeners();
     return trust;
+  }
+
+  void _forgetOrigins() {
+    _genuine.clear();
+    _asked.clear();
   }
 
   Future<void> expect(Room room, Iterable<String> people) {
@@ -115,8 +153,7 @@ class Guard extends ChangeNotifier {
         : _book.setVerified(person, value, verified);
     if (key.blocked) await key.setBlocked(false);
     await _save();
-    _genuine.clear();
-    _asked.clear();
+    _forgetOrigins();
     for (final id in _rooms.keys.toList()) {
       final room = _client.getRoomById(RoomId(id));
       if (room != null) await check(room);
@@ -128,6 +165,7 @@ class Guard extends ChangeNotifier {
   Future<void> acceptOwnKey() async {
     await _client.updateUserDeviceKeys(additionalUsers: {_client.userID!});
     await acceptKey(_client.userID!);
+    await _startNow();
   }
 
   String? codeWith(String person) {
@@ -137,77 +175,93 @@ class Guard extends ChangeNotifier {
     return safetyCode(_client.userID!, mine, person, theirs);
   }
 
-  /// Пришло ли событие зашифрованным. Свои неотправленные ещё не шифрованы.
-  static bool wasEncrypted(Event event) =>
-      event.redacted ||
-      !event.status.isSynced ||
+  /// Своё сообщение, которое ещё в пути. Отметку об отправке мог приписать и
+  /// сервер, поэтому чужим сообщениям она ничего не даёт.
+  bool _onItsWay(Event event) =>
+      event.senderId == _client.userID && !event.status.isSynced;
+
+  static bool _wasEncrypted(Event event) =>
       event.type == EventTypes.Encrypted ||
       event.originalSource?.type == EventTypes.Encrypted;
 
-  /// Настоящее ли сообщение. Проверка устройства идёт в фоне: пока она не
-  /// закончилась, сообщение считается настоящим.
-  bool looksGenuine(Event event) {
-    if (!wasEncrypted(event)) {
-      if (event.senderId != _client.userID) return false;
-      // Если ответ на отправку пришёл позже самой синхронизации, библиотека
-      // подменяет в открытом чате своё сообщение черновиком без пометки о
-      // шифровании. Настоящий вид сообщения остаётся в базе.
-      final id = 'own ${event.eventId}';
-      if (_asked.add(id)) {
-        unawaited(
-          _storedEncrypted(event).then((genuine) {
-            _genuine[id] = genuine;
-            if (!genuine) notifyListeners();
-          }, onError: (Object _) => _asked.remove(id)),
-        );
-      }
-      return _genuine[id] ?? true;
-    }
-    if (event.type == EventTypes.Encrypted || event.redacted) return true;
-    if (!event.status.isSynced) return true;
-    if (_asked.add(event.eventId)) {
+  /// Можно ли показывать сообщение. Подставленное сервером нельзя.
+  bool looksGenuine(Event event) => _originOf(event) != Origin.fake;
+
+  /// Показывать ли пометку «Отправитель не подтверждён».
+  bool isUnsure(Event event) => _originOf(event) == Origin.unsure;
+
+  /// Проверка устройства идёт в фоне: пока она не закончилась, сообщение
+  /// показывается без пометки.
+  Origin _originOf(Event event) {
+    if (event.redacted || _onItsWay(event)) return Origin.genuine;
+    if (event.type == EventTypes.Encrypted) return Origin.genuine;
+    final encrypted = _wasEncrypted(event);
+    if (!encrypted && event.senderId != _client.userID) return Origin.fake;
+    // Если ответ на отправку пришёл позже самой синхронизации, библиотека
+    // подменяет в открытом чате своё сообщение черновиком без пометки о
+    // шифровании. Настоящий вид сообщения остаётся в базе.
+    final id = encrypted ? event.eventId : 'own ${event.eventId}';
+    if (_asked.add(id)) {
       unawaited(
-        isFromOwner(event).then((genuine) {
-          _genuine[event.eventId] = genuine;
-          if (!genuine) notifyListeners();
-        }, onError: (Object _) => _asked.remove(event.eventId)),
+        (encrypted ? origin(event) : _storedOrigin(event)).then((found) {
+          _genuine[id] = found;
+          if (found != Origin.genuine) notifyListeners();
+        }, onError: (Object _) => _asked.remove(id)),
       );
     }
-    return _genuine[event.eventId] ?? true;
+    return _genuine[id] ?? Origin.genuine;
   }
 
-  Future<bool> _storedEncrypted(Event shown) async {
+  Future<Origin> _storedOrigin(Event shown) async {
     final stored = await _client.database.getEventById(
       shown.eventId,
       shown.room,
     );
     return stored != null &&
-        stored.originalSource?.type == EventTypes.Encrypted &&
-        stored.type == shown.type &&
-        const DeepCollectionEquality().equals(stored.content, shown.content) &&
-        await isFromOwner(stored);
+            _wasEncrypted(stored) &&
+            stored.type == shown.type &&
+            const DeepCollectionEquality().equals(stored.content, shown.content)
+        ? origin(stored)
+        : Origin.fake;
   }
 
-  /// Отправлено ли событие с устройства, которое подтвердил сам владелец.
-  /// Устройство могли давно удалить: для старых сообщений это не ошибка,
-  /// а для звонка ([strict]) повод не доверять.
-  Future<bool> isFromOwner(Event event, {bool strict = false}) async {
-    if (!wasEncrypted(event)) return false;
+  /// Точно ли событие отправлено с устройства, которое подтвердил владелец.
+  Future<bool> isFromOwner(Event event) async =>
+      await origin(event) == Origin.genuine;
+
+  Future<Origin> origin(Event event) async {
+    if (!_wasEncrypted(event)) return Origin.fake;
     final session = event.originalSource?.content.tryGet<String>('session_id');
     final keys = _client.encryption?.keyManager;
-    if (session == null || keys == null) return !strict;
-    final senderKey = (await keys.loadInboundGroupSession(
-      event.room.id,
-      session,
-    ))?.senderKey;
-    if (senderKey == null || senderKey.isEmpty) return !strict;
+    if (session == null || keys == null) return Origin.unsure;
+    final found = await keys.loadInboundGroupSession(event.room.id, session);
+    final senderKey = found?.senderKey;
+    if (found == null || senderKey == null || senderKey.isEmpty) {
+      return Origin.unsure;
+    }
+    // Ключ из резервной копии: положить её мог и сервер, вместе с чужим
+    // именем. Для истории до входа другого источника нет, для новых
+    // сообщений это повод не верить.
+    final copied = found.content.containsKey('sender_key');
+    final since = _book.since;
+    if (copied && since != null && event.originServerTs.isAfter(since)) {
+      return Origin.unsure;
+    }
+    final known = _book.ownerOf(senderKey);
+    if (known != null) {
+      return known == event.senderId ? Origin.genuine : Origin.fake;
+    }
     var device = _client.getUserDeviceKeysByCurve25519Key(senderKey);
     if (device == null || !_signed(device)) {
       await _client.updateUserDeviceKeys(additionalUsers: {event.senderId});
       device = _client.getUserDeviceKeysByCurve25519Key(senderKey);
     }
-    if (device == null) return !strict;
-    return device.userId == event.senderId && _signed(device);
+    // Устройство могли давно удалить: для старых сообщений это не подмена.
+    if (device == null) return copied ? Origin.genuine : Origin.unsure;
+    if (device.userId != event.senderId || !_signed(device)) return Origin.fake;
+    if (isChanged(event.senderId)) return Origin.unsure;
+    if (_book.rememberDevice(senderKey, event.senderId)) await _save();
+    return Origin.genuine;
   }
 
   bool _signed(DeviceKeys device) =>

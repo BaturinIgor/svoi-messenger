@@ -1,0 +1,119 @@
+import 'dart:async';
+
+import 'package:matrix/matrix.dart';
+
+import 'guard.dart';
+import 'net.dart';
+
+/// Досылает неотправленное, как только вернулась связь. Человеку не нужно
+/// заходить в чат и нажимать на каждое сообщение.
+class Outbox {
+  Outbox(this._client, this._guard);
+  final Client _client;
+  final Guard _guard;
+
+  /// Само не ушло с трёх раз: дальше решает человек, пока связь не прервётся
+  /// и не вернётся.
+  static const _limit = 3;
+  final _tries = <String, int>{};
+  bool _running = false;
+  bool _wasDown = true;
+  bool _listening = false;
+
+  void listen() {
+    if (_listening) return;
+    _listening = true;
+    _client.onSyncStatus.stream.listen((update) {
+      if (update.status == SyncStatus.error) {
+        _wasDown = true;
+      } else if (update.status == SyncStatus.finished && _wasDown) {
+        _wasDown = false;
+        _tries.clear();
+        unawaited(flush());
+      }
+    });
+    Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!_wasDown) unawaited(flush());
+    });
+  }
+
+  static String _idOf(Event event) =>
+      event.transactionId ?? event.eventId.toString();
+
+  Future<void> flush() async {
+    if (_running || !_client.isLogged()) return;
+    _running = true;
+    try {
+      for (final room in _client.rooms.toList()) {
+        if (room.membership == Membership.join) await _flushRoom(room);
+      }
+    } catch (e) {
+      Logs().w('Досылка прервалась', e);
+    } finally {
+      _running = false;
+    }
+  }
+
+  Future<void> _flushRoom(Room room) async {
+    final events = await _client.database.getEventList(room, onlySending: true);
+    final stuck = [
+      for (final event in events)
+        if (!event.status.isSent && !Net.isActive(_idOf(event)))
+          if (event.status.isError ||
+              // Приложение закрыли посреди отправки.
+              !room.sendingQueueEventsByTxId.contains(_idOf(event)))
+            event,
+    ]..sort((a, b) => a.originServerTs.compareTo(b.originServerTs));
+    if (stuck.isEmpty || !(await _guard.check(room)).ok) return;
+    for (final event in stuck) {
+      final id = _idOf(event);
+      if (Net.isCancelled(id)) {
+        await event.cancelSend();
+        continue;
+      }
+      final tries = _tries[id] = (_tries[id] ?? 0) + 1;
+      if (tries <= _limit && !await retry(event)) return;
+    }
+  }
+
+  /// Отправляет файл под именем [id]. Отменённый человеком исчезает из чата.
+  Future<void> send(
+    Room room,
+    String id,
+    Future<EventId?> Function() body,
+  ) async {
+    try {
+      await Net.sending(id, body);
+    } catch (_) {
+      if (!Net.isCancelled(id)) rethrow;
+      final event = await room.getEventById(EventId(id));
+      if (event != null && !event.status.isSent) await event.cancelSend();
+    }
+  }
+
+  /// Возвращает false, если и на этот раз не ушло.
+  Future<bool> retry(Event event) async {
+    final id = _idOf(event);
+    if (Net.isActive(id)) return true;
+    try {
+      // Приложение закрыли посреди отправки: библиотека повторяет только то, что
+      // считает ошибкой.
+      // ignore: invalid_use_of_internal_member
+      event.status = EventStatus.error;
+      return await Net.sending(id, event.sendAgain) != null;
+    } catch (e) {
+      if (Net.isCancelled(id)) {
+        await event.cancelSend();
+        return true;
+      }
+      Logs().w('Повтор не удался', e);
+      return false;
+    }
+  }
+
+  /// Убирает сообщение, которое ещё не ушло.
+  Future<void> cancel(Event event) async {
+    Net.cancel(_idOf(event));
+    await event.cancelSend();
+  }
+}

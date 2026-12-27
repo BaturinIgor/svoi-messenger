@@ -3,7 +3,9 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../net.dart';
 import '../photos.dart';
+import '../session.dart';
 import 'widgets.dart';
 
 String photoTag(Event event) => 'photo-${event.transactionId ?? event.eventId}';
@@ -194,6 +196,48 @@ class _PhotoPageState extends State<PhotoPage> {
 }
 
 /// Фото расшифровывается на телефоне; в ленте показывается уменьшенная копия.
+/// Круг, который заполняется по мере отправки. Касание отменяет её.
+class SendingMark extends StatelessWidget {
+  final Event event;
+  const SendingMark(this.event, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Отправляется. Отменить',
+    excludeSemantics: true,
+    child: Material(
+      color: const Color(0x8C000000),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Session.instance.outbox.cancel(event),
+        child: SizedBox.square(
+          dimension: 52,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              ValueListenableBuilder(
+                valueListenable: Net.progressOf(
+                  event.transactionId ?? event.eventId.toString(),
+                ),
+                builder: (context, progress, _) => CircularProgressIndicator(
+                  strokeWidth: 3,
+                  color: Colors.white,
+                  value: progress == null || progress.total == 0
+                      ? null
+                      : progress.sent / progress.total,
+                ),
+              ),
+              const Icon(Icons.close_rounded, size: 22, color: Colors.white),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class Photo extends StatefulWidget {
   final Event event;
   final bool preview;
@@ -266,25 +310,7 @@ class _PhotoState extends State<Photo> {
           children: [
             image,
             if (widget.event.status == EventStatus.sending)
-              const Center(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Color(0x8C000000),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.all(12),
-                    child: SizedBox.square(
-                      dimension: 26,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        color: Colors.white,
-                        semanticsLabel: 'Отправляется',
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              Center(child: SendingMark(widget.event)),
           ],
         ),
       ),

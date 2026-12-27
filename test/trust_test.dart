@@ -57,4 +57,14 @@ void main() {
     expect(code, isNot(safetyCode('@a:s', 'k1', '@b:s', 'k3')));
     expect(code, isNot(safetyCode('@a:s', 'k3', '@b:s', 'k2')));
   });
+
+  test('владелец устройства запоминается и не меняется молча', () {
+    var book = TrustBook()..rememberDevice('ключ', '@mama:s');
+    book = TrustBook.fromJson(
+      jsonDecode(jsonEncode(book.toJson())) as Map<String, Object?>,
+    );
+    expect(book.ownerOf('ключ'), '@mama:s');
+    book.rememberDevice('ключ', '@chuzhoy:s');
+    expect(book.ownerOf('ключ'), '@mama:s');
+  });
 }

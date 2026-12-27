@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as vod;
 import 'package:http/http.dart' as http;
 import 'package:matrix/encryption.dart';
@@ -15,8 +14,12 @@ import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 import 'guard.dart';
 import 'lock.dart';
 import 'media.dart';
+import 'net.dart';
+import 'net_web.dart' if (dart.library.io) 'net_io.dart';
+import 'outbox.dart';
 import 'photos.dart';
 import 'prefs.dart';
+import 'store.dart';
 import 'voice.dart';
 
 /// Что сейчас должен видеть человек.
@@ -30,14 +33,29 @@ class UserError implements Exception {
   String toString() => message;
 }
 
+/// Ключ восстановления введён с ошибкой или от другого аккаунта.
+class WrongKey extends UserError {
+  const WrongKey()
+    : super('Ключ не подошёл. Проверьте, что он введён целиком.');
+}
+
 /// Приглашение вида «сервер/код». Понимает и ссылку, и строку без https.
 class Invite {
   final String server;
   final String code;
   const Invite(this.server, this.code);
 
+  /// Приглашение часто копируют вместе с письмом, поэтому ищем его в тексте.
+  static final _inside = RegExp(
+    r'(?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?/#?[A-Za-z0-9._~-]+',
+    caseSensitive: false,
+  );
+
   static Invite? parse(String raw) {
-    var text = raw.trim().replaceFirst(RegExp(r'^https?://'), '');
+    final found = RegExp(r'\s').hasMatch(raw.trim())
+        ? _inside.firstMatch(raw)?.group(0)
+        : null;
+    var text = (found ?? raw).trim().replaceFirst(RegExp(r'^https?://'), '');
     text = text.replaceFirst('/#', '/').replaceAll(RegExp(r'\s'), '');
     final slash = text.indexOf('/');
     if (slash <= 0 || slash == text.length - 1) return null;
@@ -61,18 +79,14 @@ class Session extends ChangeNotifier {
   Session._();
   static final Session instance = Session._();
 
-  // На iPhone ключи не уходят в резервную копию и на другие устройства.
-  static const _secure = FlutterSecureStorage(
-    iOptions: IOSOptions(
-      accessibility: KeychainAccessibility.first_unlock_this_device,
-    ),
-  );
   static const _databaseKey = 'database_key';
   static const _recoveryKey = 'recovery_key';
   static const _keyConfirmed = 'recovery_key_confirmed';
 
   late final Client client;
-  late final Guard guard = Guard(client, _secure);
+  late final Guard guard = Guard(client, secureStore);
+  late final Outbox outbox = Outbox(client, guard);
+  bool _opened = false;
   Stage stage = Stage.loading;
 
   /// Ключ восстановления, пока его показывают после регистрации.
@@ -81,14 +95,40 @@ class Session extends ChangeNotifier {
   /// Нужен серверу для подтверждения ключей сразу после входа, дальше стирается.
   String? _password;
 
-  Future<void> start() async {
-    await vod.init();
+  /// [onOpen] вызывается до первых новостей с сервера, чтобы вызов, который
+  /// пришёл первым, не прошёл мимо.
+  Future<void> start(VoidCallback onOpen) async {
+    _onOpen = onOpen;
+    try {
+      if (!_opened) await _open(onOpen);
+      _opened = true;
+      await client.init(waitForFirstSync: false);
+    } catch (e, s) {
+      Logs().e('Приложение не запустилось', e, s);
+      setupError =
+          'Не получилось открыть переписку. Она цела. Попробуйте ещё раз '
+          'или перезапустите телефон.';
+      return notifyListeners();
+    }
+    if (!client.isLogged()) return _go(Stage.welcome);
+    outbox.listen();
+    await _afterLogin(fresh: false);
+  }
+
+  VoidCallback? _onOpen;
+  static bool _vodReady = false;
+
+  Future<void> _open(VoidCallback onOpen) async {
+    if (!_vodReady) await vod.init();
+    _vodReady = true;
     await Media.clear();
     // Подробный журнал библиотеки содержит ключи звонков, поэтому он выключен.
     Logs().level = Level.warning;
     client = Client(
       'Свои',
       database: await _openDatabase(),
+      httpClient: Net(plainClient()),
+      sendTimelineEventTimeout: const Duration(minutes: 5),
       // Без фоновых потоков: на iPhone расшифровка фото в них не
       // заканчивалась, и вместо снимка вечно крутилось ожидание. Шифрует код
       // на Rust, даже большое фото занимает у него доли секунды.
@@ -111,9 +151,7 @@ class Session extends ChangeNotifier {
         _go(Stage.welcome);
       }
     });
-    await client.init(waitForFirstSync: false);
-    if (!client.isLogged()) return _go(Stage.welcome);
-    await _afterLogin(fresh: false);
+    onOpen();
   }
 
   Future<DatabaseApi> _openDatabase() async {
@@ -122,7 +160,7 @@ class Session extends ChangeNotifier {
     return MatrixSdkDatabase.init(
       'svoi',
       database: await _openEncrypted('${dir.path}/svoi.db'),
-      maxFileSize: 20 * 1024 * 1024,
+      maxFileSize: 100 * 1024 * 1024,
       fileStorageLocation: (await getApplicationCacheDirectory()).uri,
       deleteFilesAfterDuration: const Duration(days: 30),
     );
@@ -131,14 +169,18 @@ class Session extends ChangeNotifier {
   /// База лежит на телефоне зашифрованной, ключ хранит система. Фото в кэше
   /// остаются такими, какими пришли с сервера, то есть тоже зашифрованными.
   Future<cipher.Database> _openEncrypted(String path) async {
-    var key = await _secure.read(key: _databaseKey);
+    var key = await secureStore.read(key: _databaseKey);
     if (key == null) {
       // Базу без ключа не прочитать: такое бывает после переноса с другого
-      // телефона. Переписка вернётся с сервера после входа.
-      if (await File(path).exists()) await cipher.deleteDatabase(path);
+      // телефона. Переписка вернётся с сервера после входа, а старый файл
+      // на всякий случай остаётся рядом.
+      if (await File(path).exists()) {
+        await File(path)
+            .rename('$path.${DateTime.now().millisecondsSinceEpoch}');
+      }
       final random = Random.secure();
       key = base64Encode(List.generate(32, (_) => random.nextInt(256)));
-      await _secure.write(key: _databaseKey, value: key);
+      await secureStore.write(key: _databaseKey, value: key);
     }
     return cipher.openDatabase(path, password: key);
   }
@@ -218,6 +260,7 @@ class Session extends ChangeNotifier {
     } catch (e) {
       Logs().w('Имя не сохранилось', e);
     }
+    outbox.listen();
     await _afterLogin(fresh: true);
   }
 
@@ -235,25 +278,30 @@ class Session extends ChangeNotifier {
         initialDeviceDisplayName: _deviceName,
       );
     } on MatrixException catch (e) {
-      throw UserError(_explain(e));
+      throw UserError(_explain(e, login: true));
     }
     _password = password;
+    outbox.listen();
     await _afterLogin(fresh: true);
   }
 
   String get _deviceName => 'Свои, ${defaultTargetPlatform.name}';
 
-  String _explain(MatrixException e) => switch (e.errcode) {
-    'M_USER_IN_USE' => 'Этот логин уже занят, выберите другой.',
-    'M_INVALID_USERNAME' => 'Логин может состоять из латинских букв и цифр.',
-    'M_WEAK_PASSWORD' => 'Пароль слишком простой, придумайте длиннее.',
-    'M_LIMIT_EXCEEDED' => 'Слишком много попыток. Подождите минуту.',
-    'M_FORBIDDEN' || 'M_UNAUTHORIZED' =>
-      e.requireAdditionalAuthentication
-          ? 'Код приглашения не подошёл.'
-          : 'Не подошёл код приглашения, логин или пароль.',
-    _ => 'Сервер ответил: ${e.errorMessage}',
-  };
+  String _explain(MatrixException e, {bool login = false}) =>
+      switch (e.errcode) {
+        'M_USER_IN_USE' => 'Этот логин уже занят, выберите другой.',
+        'M_INVALID_USERNAME' =>
+          'Логин может состоять из латинских букв и цифр.',
+        'M_WEAK_PASSWORD' => 'Пароль слишком простой, придумайте длиннее.',
+        'M_LIMIT_EXCEEDED' => 'Слишком много попыток. Подождите минуту.',
+        'M_FORBIDDEN' ||
+        'M_UNAUTHORIZED' when login => 'Неправильный логин или пароль.',
+        'M_FORBIDDEN' || 'M_UNAUTHORIZED' =>
+          e.requireAdditionalAuthentication
+              ? 'Код приглашения не подошёл.'
+              : 'Не подошёл код приглашения, логин или пароль.',
+        _ => 'Сервер ответил: ${e.errorMessage}',
+      };
 
   /// Готовит шифрование. Пока оно не готово, чаты не показываются: иначе
   /// первые сообщения могли бы уйти на устройство без ключей.
@@ -263,20 +311,31 @@ class Session extends ChangeNotifier {
       await client.roomsLoading;
       await client.accountDataLoading;
       await client.userDeviceKeysLoading;
-      if (fresh || client.prevBatch == null) {
+      // Ключ уже проверен на этом телефоне: чаты видны и без связи.
+      final known =
+          !fresh && await secureStore.read(key: _keyConfirmed) != null;
+      if (fresh || client.prevBatch == null && !known) {
         await client.firstSyncReceived;
         await client.updateUserDeviceKeys();
       }
       final state = await client.getCryptoIdentityState();
       if (state.connected) {
-        final confirmed = await _secure.read(key: _keyConfirmed);
-        recoveryKey = await _secure.read(key: _recoveryKey);
+        final confirmed = await secureStore.read(key: _keyConfirmed);
+        recoveryKey = await secureStore.read(key: _recoveryKey);
         unawaited(_checkIfAdmin());
         return _go(
           recoveryKey != null && confirmed == null ? Stage.showKey : Stage.home,
         );
       }
-      if (state.initialized) return _go(Stage.restoreKey);
+      if (state.initialized) {
+        final saved = await secureStore.read(key: _recoveryKey);
+        if (saved == null || fresh) return _go(Stage.restoreKey);
+        try {
+          return await restoreKey(saved);
+        } on WrongKey {
+          return _go(Stage.restoreKey);
+        }
+      }
       await createKey();
     } catch (e, s) {
       Logs().e('Шифрование не настроилось', e, s);
@@ -292,6 +351,9 @@ class Session extends ChangeNotifier {
   Future<void> retrySetup() async {
     setupError = null;
     notifyListeners();
+    if (!_opened || client.onLoginStateChanged.value == null) {
+      return start(_onOpen!);
+    }
     await _afterLogin(fresh: false);
   }
 
@@ -299,16 +361,17 @@ class Session extends ChangeNotifier {
   /// устройстве останется недоступной.
   Future<void> createKey() async {
     final key = await client.initCryptoIdentity();
-    await _secure.delete(key: _keyConfirmed);
-    await _secure.write(key: _recoveryKey, value: key);
+    // Сначала в память: даже если запись не удастся, человек увидит ключ.
     recoveryKey = key;
+    await secureStore.delete(key: _keyConfirmed);
+    await secureStore.write(key: _recoveryKey, value: key);
     _password = null;
     await guard.acceptOwnKey();
     _go(Stage.showKey);
   }
 
   Future<void> confirmKeySaved() async {
-    await _secure.write(key: _keyConfirmed, value: '1');
+    await secureStore.write(key: _keyConfirmed, value: '1');
     await _welcomeHome();
   }
 
@@ -324,28 +387,54 @@ class Session extends ChangeNotifier {
       await client.restoreCryptoIdentity(clean);
     } catch (e) {
       Logs().w('Ключ не подошёл', e);
-      throw const UserError(
-        'Ключ не подошёл. Проверьте, что он введён целиком.',
-      );
+      if (_isNetwork(e)) {
+        throw const UserError('Нет связи с сервером. Попробуйте ещё раз.');
+      }
+      throw const WrongKey();
     }
-    await _secure.write(key: _recoveryKey, value: clean);
-    await _secure.write(key: _keyConfirmed, value: '1');
+    await secureStore.write(key: _recoveryKey, value: clean);
+    await secureStore.write(key: _keyConfirmed, value: '1');
     recoveryKey = clean;
     _password = null;
     await guard.acceptOwnKey();
     await _welcomeHome();
   }
 
+  static bool _isNetwork(Object e) =>
+      e is http.ClientException || e is IOException || e is TimeoutException;
+
   Future<void> logout() async {
-    await client.logout();
-    await _secure.delete(key: _recoveryKey);
-    await _secure.delete(key: _keyConfirmed);
-    await guard.forget();
-    await AppLock.instance.forget();
-    Prefs.instance.change(() => Prefs.instance.recentStickers = const []);
-    recoveryKey = null;
-    isAdmin = false;
-    _go(Stage.welcome);
+    try {
+      await client.logout();
+    } finally {
+      // Библиотека стирает переписку, даже если сервер не ответил. Ключ от неё
+      // остаться не должен.
+      if (!client.isLogged()) {
+        await secureStore.delete(key: _recoveryKey);
+        await secureStore.delete(key: _keyConfirmed);
+        await guard.forget();
+        await AppLock.instance.forget();
+        Prefs.instance.forgetPerson();
+        recoveryKey = null;
+        isAdmin = false;
+        _go(Stage.welcome);
+      }
+    }
+  }
+
+  /// Чаты семьи. Служебную комнату управления сервером не показываем.
+  List<Room> get chats => [
+    for (final room in client.rooms)
+      if (room.membership == Membership.join &&
+          !room.isSpace &&
+          !_isService(room))
+        room,
+  ];
+
+  bool _isService(Room room) {
+    bool service(String? id) => id != null && UserId(id).localpart == 'conduit';
+    return service(room.directChatMatrixID) ||
+        service(room.getState(EventTypes.RoomCreate)?.senderId);
   }
 
   final _joining = <String>{};

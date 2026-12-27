@@ -28,6 +28,18 @@ abstract class Media {
     }
   }
 
+  /// Стирает копию, которую галерея сделала для приложения. Сам снимок в
+  /// галерее лежит в другом месте и не меняется.
+  static Future<void> forget(String path) async {
+    if (kIsWeb || path.isEmpty) return;
+    try {
+      if (!p.isWithin((await getTemporaryDirectory()).path, path)) return;
+      await File(path).delete();
+    } on FileSystemException {
+      // Уже стёрта.
+    }
+  }
+
   /// Имя присылает собеседник, поэтому пути и служебные знаки отбрасываем.
   static String safeName(String name) {
     final base = p.basename(name.replaceAll('\\', '/'));

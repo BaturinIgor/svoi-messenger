@@ -46,9 +46,7 @@ class ChatsPage extends StatelessWidget {
           child: StreamBuilder(
             stream: client.onSync.stream,
             builder: (context, _) {
-              final rooms = client.rooms
-                  .where((r) => r.membership == Membership.join && !r.isSpace)
-                  .toList();
+              final rooms = Session.instance.chats;
               final family = rooms.where((r) => r.isDirectChat).toList();
               return Column(
                 children: [
@@ -440,6 +438,16 @@ class _ChatRow extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (last != null && last.status.isError)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Icon(
+                            Icons.error_rounded,
+                            size: 20,
+                            color: scheme.error,
+                            semanticLabel: 'Не отправлено',
+                          ),
+                        ),
                       if (unread > 0)
                         Container(
                           margin: const EdgeInsets.only(left: 8),

@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:local_auth_android/local_auth_android.dart';
 
+import 'calls.dart';
 import 'prefs.dart';
+import 'store.dart';
 
 /// Блокировка приложения отпечатком, лицом или кодом самого телефона.
 class AppLock extends ChangeNotifier with WidgetsBindingObserver {
@@ -13,7 +15,6 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   static final AppLock instance = AppLock._();
 
   static const _place = 'app_lock';
-  static const _secure = FlutterSecureStorage();
   final _auth = LocalAuthentication();
 
   /// Есть ли на телефоне хоть какая-то своя блокировка.
@@ -30,9 +31,18 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     if (kIsWeb) return;
     available = await _supported();
-    enabled = available && await _secure.read(key: _place) == 'on';
+    enabled = available && await _wanted();
     locked = enabled;
     notifyListeners();
+  }
+
+  Future<bool> _wanted() async {
+    try {
+      return await secureStore.read(key: _place) == 'on';
+    } catch (_) {
+      // Не прочиталось: безопаснее спросить, чем открыть переписку.
+      return true;
+    }
   }
 
   Future<bool> _supported() async {
@@ -45,12 +55,12 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
 
   /// После первого входа блокировка включается сама, если телефон её умеет.
   Future<void> enableByDefault() async {
-    if (!available || await _secure.read(key: _place) != null) return;
+    if (!available || await secureStore.read(key: _place) != null) return;
     await _write(true);
   }
 
   Future<void> forget() async {
-    await _secure.delete(key: _place);
+    await secureStore.delete(key: _place);
     enabled = locked = false;
     notifyListeners();
   }
@@ -66,7 +76,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _write(bool value) async {
-    await _secure.write(key: _place, value: value ? 'on' : 'off');
+    await secureStore.write(key: _place, value: value ? 'on' : 'off');
     enabled = value;
     notifyListeners();
   }
@@ -83,6 +93,13 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
       return await _auth.authenticate(
         localizedReason: reason,
         persistAcrossBackgrounding: true,
+        authMessages: const [
+          AndroidAuthMessages(
+            signInTitle: 'Свои',
+            signInHint: '',
+            cancelButton: 'Отмена',
+          ),
+        ],
       );
     } catch (_) {
       return false;
@@ -103,13 +120,14 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!enabled) return;
     final visible = state == AppLifecycleState.resumed;
     if (visible) {
-      final away = _leftAt == null
-          ? Duration.zero
-          : DateTime.now().difference(_leftAt!).abs();
-      if (away >= Duration(minutes: Prefs.instance.lockMinutes)) {
+      final left = _leftAt;
+      // Не уходили, только закрылся запрос отпечатка: снова спрашивать незачем.
+      if (enabled &&
+          left != null &&
+          DateTime.now().difference(left).abs() >=
+              Duration(minutes: Prefs.instance.lockMinutes)) {
         locked = true;
         FocusManager.instance.primaryFocus?.unfocus();
       }
@@ -123,7 +141,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// Пока закрыто, кнопка «Назад» не листает спрятанные экраны.
+  /// Под замком и под звонком кнопка «Назад» не листает спрятанные экраны.
   @override
-  Future<bool> didPopRoute() async => locked;
+  Future<bool> didPopRoute() async => locked || Calls.instance.current != null;
 }

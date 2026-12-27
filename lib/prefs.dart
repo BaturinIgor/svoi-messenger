@@ -1,15 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'store.dart';
 
 /// Настройки этого телефона. Меняются сразу, хранятся одной записью.
 class Prefs extends ChangeNotifier {
   Prefs._();
   static final instance = Prefs._();
 
-  static const _secure = FlutterSecureStorage();
   static const _place = 'settings';
   static const recentLimit = 15;
 
@@ -43,11 +43,14 @@ class Prefs extends ChangeNotifier {
   int lockMinutes = 1;
   List<String> recentStickers = const [];
 
+  /// Недописанные сообщения по чатам.
+  Map<String, String> drafts = {};
+
   Color get bubbleColor => bubbles[bubble];
 
   Future<void> load() async {
     try {
-      final saved = await _secure.read(key: _place);
+      final saved = await secureStore.read(key: _place);
       if (saved != null) read(jsonDecode(saved) as Map<String, Object?>);
     } catch (_) {
       // Испорченная запись не повод не открыть приложение.
@@ -74,6 +77,13 @@ class Prefs extends ChangeNotifier {
       'stickers',
       const [],
     ).whereType<String>().take(recentLimit).toList();
+    drafts = {
+      for (final MapEntry(:key, :value) in take<Map<String, Object?>>(
+        'drafts',
+        const {},
+      ).entries)
+        if (value is String) key: value,
+    };
   }
 
   Map<String, Object?> toJson() => {
@@ -87,17 +97,33 @@ class Prefs extends ChangeNotifier {
     'ringtone': ringtone,
     'lock': lockMinutes,
     'stickers': recentStickers,
+    'drafts': drafts,
   };
 
   void change(VoidCallback edit) {
     edit();
     notifyListeners();
-    unawaited(
-      _secure
-          .write(key: _place, value: jsonEncode(toJson()))
-          .catchError((Object _) {}),
-    );
+    _save();
   }
+
+  void _save() => unawaited(
+    secureStore
+        .write(key: _place, value: jsonEncode(toJson()))
+        .catchError((Object _) {}),
+  );
+
+  /// Черновик на вид приложения не влияет, перерисовывать нечего.
+  void saveDraft(String room, String text) {
+    if ((drafts[room] ?? '') == text) return;
+    text.trim().isEmpty ? drafts.remove(room) : drafts[room] = text;
+    _save();
+  }
+
+  /// После выхода из аккаунта от человека на телефоне ничего не остаётся.
+  void forgetPerson() => change(() {
+    recentStickers = const [];
+    drafts = {};
+  });
 
   void usedSticker(String id) => change(
     () => recentStickers = [

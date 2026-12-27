@@ -919,6 +919,8 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
     LocalTrackPublication publication,
     String backupCodec,
   ) async {
+    // СВОИ: запасной поток публикуется без шифратора, а просит его сервер.
+    if (room.e2eeManager != null) return;
     if (publication.track is! LocalVideoTrack) {
       throw Exception('multi-codec simulcast is supported only for video');
     }

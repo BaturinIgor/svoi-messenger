@@ -662,9 +662,8 @@ class Room extends DisposableChangeNotifier with EventsEmittable<RoomEvent> {
         await _flushPendingTracks(participant: participant);
       }
 
-      if (e2eeManager != null && event.response.sifTrailer.isNotEmpty) {
-        await e2eeManager!.keyProvider.setSifTrailer(Uint8List.fromList(event.response.sifTrailer));
-      }
+      // СВОИ: метку, с которой кадр проходит без расшифровки, назначает сервер.
+      // Она не принимается: в звонке не бывает незашифрованных кадров.
 
       logger.fine('Room Connect completed');
 

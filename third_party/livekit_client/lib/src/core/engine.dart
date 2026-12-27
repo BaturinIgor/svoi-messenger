@@ -1220,6 +1220,11 @@ class Engine extends Disposable with EventsEmittable<EngineEvent> {
 
       _emitDataPacket(newDp, encryptionType: dp.encryptedPacket.encryptionType.toLkType());
     } else {
+      // СВОИ: в зашифрованном звонке открытый пакет мог подставить сервер.
+      if ((_e2eeManager?.isDataChannelEncryptionEnabled ?? false) &&
+          dp.whichValue() == lk_models.DataPacket_Value.user) {
+        return;
+      }
       // Handle sequence numbers for reliable packets (plaintext)
       if (dp.kind == lk_models.DataPacket_Kind.RELIABLE && dp.hasSequence()) {
         final participantKey = _reliableParticipantKey(dp);

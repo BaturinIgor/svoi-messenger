@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
@@ -16,6 +17,7 @@ import 'ui/widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await initializeDateFormatting('ru');
   await lk.LiveKitClient.initialize();
   await Future.wait([Prefs.instance.load(), Stickers.instance.load()]);
@@ -23,8 +25,7 @@ Future<void> main() async {
   final lock = AppLock.instance.start();
   runApp(const SvoiApp());
   await lock;
-  await Session.instance.start();
-  Calls.instance.listen();
+  await Session.instance.start(Calls.instance.listen);
 }
 
 class SvoiApp extends StatefulWidget {

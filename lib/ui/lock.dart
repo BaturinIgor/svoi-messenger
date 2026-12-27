@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../calls.dart';
 import '../lock.dart';
 import 'scene.dart';
 import 'theme.dart';
@@ -47,9 +48,19 @@ class _LockPageState extends State<_LockPage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(AppLock.instance.unlock()),
-    );
+    Calls.instance.addListener(_ask);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
+  }
+
+  /// Во время звонка запрос отпечатка только мешал бы: спросим после.
+  void _ask() {
+    if (Calls.instance.current == null) unawaited(AppLock.instance.unlock());
+  }
+
+  @override
+  void dispose() {
+    Calls.instance.removeListener(_ask);
+    super.dispose();
   }
 
   @override

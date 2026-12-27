@@ -117,9 +117,11 @@ class _ProfilePageState extends State<ProfilePage> {
     final navigator = Navigator.of(context);
     try {
       await Session.instance.logout();
-      navigator.popUntil((route) => route.isFirst);
     } catch (_) {
-      if (mounted) showMessage(context, 'Не получилось. Проверьте интернет.');
+      if (mounted) showMessage(context, 'Сервер не ответил');
+    }
+    if (!Session.instance.client.isLogged()) {
+      navigator.popUntil((route) => route.isFirst);
     }
   }
 

@@ -51,6 +51,7 @@ dependencies:
     sdk: flutter
   sqflite_sqlcipher: ^3.4.1
   local_auth: ^3.0.4
+  local_auth_android: ^2.4.0
   crypto: ^3.0.8
   http: ^1.7.0
   collection: ^1.19.1

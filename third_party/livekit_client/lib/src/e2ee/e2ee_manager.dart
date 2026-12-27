@@ -99,8 +99,11 @@ class E2EEManager {
         })
         ..on<TrackSubscribedEvent>((event) async {
           final codec = event.publication.mimeType.split('/')[1];
-          if (event.publication.encryptionType == EncryptionType.kNone || isAV1Codec(codec)) {
-            // no need to setup frame cryptor
+          // СВОИ: пометку «без шифрования» присылает сервер, верить ей нельзя.
+          // Расшифровщик ставится всегда, а AV1 он не умеет: такую дорожку
+          // не воспроизводим.
+          if (isAV1Codec(codec)) {
+            await event.track.stop();
             return;
           }
           final frameCryptor = await _addRtpReceiver(
