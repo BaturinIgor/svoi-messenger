@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -409,31 +411,98 @@ class RecoveryKeyCard extends StatelessWidget {
   );
 }
 
-class ShowKeyPage extends StatelessWidget {
+class ShowKeyPage extends StatefulWidget {
   const ShowKeyPage({super.key});
 
   @override
+  State<ShowKeyPage> createState() => _ShowKeyPageState();
+}
+
+/// Ключ теряют чаще всего потому, что нажали «сохранён» не глядя. Поэтому
+/// последние четыре знака надо ввести с того места, куда его записали.
+class _ShowKeyPageState extends State<ShowKeyPage> {
+  final _tail = TextEditingController();
+  bool _checking = false;
+  String? _error;
+
+  String get _key => Session.instance.recoveryKey ?? '';
+
+  @override
+  void dispose() {
+    _tail.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    String plain(String text) =>
+        text.replaceAll(RegExp(r'\s'), '').toLowerCase();
+    final typed = plain(_tail.text);
+    if (typed.length < 4 || !plain(_key).endsWith(typed)) {
+      setState(() => _error = 'Не совпало. Посмотрите конец своей записи');
+      return;
+    }
+    unawaited(Session.instance.confirmKeySaved());
+  }
+
+  @override
   Widget build(BuildContext context) => FormPage(
-    children: [
-      const Text(
-        'Сохраните этот ключ',
-        style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
-      ),
-      const SizedBox(height: 12),
-      const Text(
-        'Он понадобится, если вы смените телефон. Без ключа старые сообщения '
-        'не вернуть: их не может открыть никто, даже тот, кто держит сервер. '
-        'Запишите ключ на бумаге или сохраните в менеджере паролей.',
-        style: TextStyle(fontSize: 16, height: 1.45),
-      ),
-      const SizedBox(height: 24),
-      RecoveryKeyCard(Session.instance.recoveryKey ?? ''),
-      const SizedBox(height: 16),
-      FilledButton(
-        onPressed: Session.instance.confirmKeySaved,
-        child: const Text('Ключ сохранён'),
-      ),
-    ],
+    children: _checking
+        ? [
+            const Text(
+              'Проверим запись',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Введите последние 4 знака ключа оттуда, куда вы его '
+              'сохранили.',
+              style: TextStyle(fontSize: 16, height: 1.45),
+            ),
+            const SizedBox(height: 24),
+            TextField(
+              controller: _tail,
+              autofocus: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              onSubmitted: (_) => _confirm(),
+              decoration: InputDecoration(
+                labelText: 'Последние 4 знака',
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: _confirm, child: const Text('Готово')),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => setState(() {
+                _checking = false;
+                _error = null;
+                _tail.clear();
+              }),
+              child: const Text('Показать ключ ещё раз'),
+            ),
+          ]
+        : [
+            const Text(
+              'Сохраните этот ключ',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Он понадобится, если вы смените телефон. Без ключа старые '
+              'сообщения не вернуть: их не может открыть никто, даже тот, кто '
+              'держит сервер. Запишите ключ на бумаге или сохраните в '
+              'менеджере паролей.',
+              style: TextStyle(fontSize: 16, height: 1.45),
+            ),
+            const SizedBox(height: 24),
+            RecoveryKeyCard(_key),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () => setState(() => _checking = true),
+              child: const Text('Ключ сохранён'),
+            ),
+          ],
   );
 }
 

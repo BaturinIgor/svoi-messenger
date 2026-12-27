@@ -58,6 +58,7 @@ object Phone {
         loader.ensureInitializationComplete(app, null)
         val fresh = FlutterEngine(app)
         val messenger = fresh.dartExecutor.binaryMessenger
+        Files.listen(app, messenger)
         channel = MethodChannel(messenger, "svoi/phone").apply {
             setMethodCallHandler { call, result ->
                 handle(call)

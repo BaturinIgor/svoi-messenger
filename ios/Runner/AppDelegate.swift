@@ -7,6 +7,7 @@ import UserNotifications
   /// Приложение живёт и без экрана: вызов будит его, когда iPhone заблокирован.
   let engine = FlutterEngine(name: "svoi", project: nil, allowHeadlessExecution: true)
   private(set) var phone: Phone!
+  private var files: Files!
 
   override func application(
     _ application: UIApplication,
@@ -15,6 +16,7 @@ import UserNotifications
     // Вызов iOS отдаёт сразу после запуска, до плагинов и экрана.
     engine.run()
     phone = Phone(messenger: engine.binaryMessenger)
+    files = Files(messenger: engine.binaryMessenger)
     GeneratedPluginRegistrant.register(with: engine)
     let call = FlutterMethodChannel(name: "svoi/call", binaryMessenger: engine.binaryMessenger)
     call.setMethodCallHandler { request, result in

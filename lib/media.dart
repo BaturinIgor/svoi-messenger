@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -38,6 +39,30 @@ abstract class Media {
     } on FileSystemException {
       // Уже стёрта.
     }
+  }
+
+  static const _files = MethodChannel('svoi/files');
+
+  /// Показывает файл. false: на этом телефоне открыть его нечем.
+  static Future<bool> show(File file) async =>
+      !kIsWeb &&
+      (await _files.invokeMethod<bool>('open', {'path': file.path}) ?? false);
+
+  /// Уменьшенная копия большого видео или null, если выигрыша нет.
+  static Future<File?> shrink(String path) async {
+    if (kIsWeb) return null;
+    try {
+      final before = await File(path).length();
+      if (before < 10 * 1024 * 1024) return null;
+      final small = await _files.invokeMethod<String>('shrink', {'path': path});
+      if (small == null) return null;
+      final file = File(small);
+      if (await file.length() < before) return file;
+      await file.delete();
+    } catch (e) {
+      Logs().w('Видео не уменьшилось', e);
+    }
+    return null;
   }
 
   /// Имя присылает собеседник, поэтому пути и служебные знаки отбрасываем.

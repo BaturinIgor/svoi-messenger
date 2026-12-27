@@ -266,7 +266,8 @@ class TrustBanner extends StatelessWidget {
       color: scheme.surface,
       child: SafeArea(
         top: false,
-        child: Padding(
+        // Крупный шрифт на маленьком экране: до кнопок можно долистать.
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,

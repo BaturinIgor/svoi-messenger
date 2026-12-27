@@ -524,22 +524,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         : null;
     for (final (i, file) in files.indexed) {
       try {
+        final video = !asIs && isVideo(file);
+        final lighter = video ? await Media.shrink(file.path) : null;
         // Размер проверяем до чтения: большое видео не влезет в память.
-        if (await file.size() > Media.limit) {
+        if ((await lighter?.length() ?? await file.size()) > Media.limit) {
           if (mounted) showMessage(context, 'Файл больше 95 МБ не отправить');
           continue;
         }
-        final bytes = await file.read();
+        final bytes = await (lighter?.readAsBytes() ?? file.read());
         final id = room.client.generateUniqueTransactionId();
         final MatrixFile full;
         MatrixImageFile? small;
-        if (!asIs && isVideo(file)) {
-          final video = await Media.video(
-            file.path,
+        if (video) {
+          final ready = await Media.video(
+            lighter?.path ?? file.path,
             bytes,
-            Media.safeName(file.name),
+            lighter == null ? Media.safeName(file.name) : 'video.mp4',
           );
-          (full, small) = (video.full, video.small);
+          (full, small) = (ready.full, ready.small);
           if (small != null) Photos.rememberSmall(id, small.bytes);
         } else if (!asIs) {
           final photo = await Photos.prepare(bytes, 'photo.jpg');
@@ -549,6 +551,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           full = PlainFile(bytes: bytes, name: Media.safeName(file.name));
         }
         unawaited(Media.forget(file.path));
+        if (lighter != null) unawaited(Media.forget(lighter.path));
         final sending = _upload(
           id,
           () => room.sendFileEvent(

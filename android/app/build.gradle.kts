@@ -45,6 +45,9 @@ kotlin {
 dependencies {
     // Нужна теме окна: без неё запрос отпечатка падает на Android 7 и 8.
     implementation("androidx.appcompat:appcompat:1.7.1")
+    // Сжатие видео. Версия та же, что у проигрывателя video_player.
+    implementation("androidx.media3:media3-transformer:1.9.2")
+    implementation("androidx.media3:media3-effect:1.9.2")
 }
 
 flutter {

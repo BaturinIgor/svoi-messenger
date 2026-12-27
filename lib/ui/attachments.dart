@@ -225,7 +225,14 @@ class _FileTileState extends State<FileTile> {
   Future<void> _open() async {
     if (_busy || _waiting(widget.event)) return;
     setState(() => _busy = true);
-    await shareFile(context, widget.event);
+    var shown = false;
+    try {
+      shown = await Media.show(await Media.open(widget.event));
+    } catch (e) {
+      Logs().w('Файл не показался', e);
+    }
+    // Нечем открыть: пусть человек сам выберет программу или сохранит.
+    if (!shown && mounted) await shareFile(context, widget.event);
     if (mounted) setState(() => _busy = false);
   }
 
