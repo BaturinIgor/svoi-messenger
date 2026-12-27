@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 
 import 'calls.dart';
+import 'lock.dart';
 import 'prefs.dart';
 import 'session.dart';
 
@@ -222,7 +223,9 @@ class Phone {
   );
 
   void _onMessage(Event event) {
-    if (_visible && openRoom == event.room.id) return;
+    if (_visible && !AppLock.instance.locked && openRoom == event.room.id) {
+      return;
+    }
     final settings = Prefs.instance;
     final names = settings.pushNames;
     final sender = event.senderFromMemoryOrFallback.calcDisplayname();

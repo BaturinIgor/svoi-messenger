@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../calls.dart';
 import '../guard.dart';
 import '../links.dart';
+import '../lock.dart';
 import '../media.dart';
 import '../photos.dart';
 import '../phone.dart';
@@ -101,6 +102,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _guard.addListener(_onGuard);
+    AppLock.instance.addListener(_markRead);
     _keysWatch = room.client.onSync.stream
         .where(
           (sync) =>
@@ -245,6 +247,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _markRead() {
     final state = WidgetsBinding.instance.lifecycleState;
     if (state != null && state != AppLifecycleState.resumed) return;
+    // Под замком переписку никто не видит.
+    if (AppLock.instance.locked) return;
     // Читает старое или открыл поверх другой экран: новое ещё не видел.
     if (_farDown || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final newest = _timeline?.events
@@ -801,6 +805,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final drop = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Удалить запись?'),
         content: const Text('Голосовое ещё не отправлено.'),
         actions: [
@@ -823,38 +828,35 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _attach() => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (icon, title, action) in [
-            (
-              Icons.photo_library_rounded,
-              'Фото и видео',
-              () => _pickMedia(ImageSource.gallery),
-            ),
-            (
-              Icons.photo_camera_rounded,
-              'Сфотографировать',
-              () => _pickMedia(ImageSource.camera),
-            ),
-            (
-              Icons.videocam_rounded,
-              'Снять видео',
-              () => _pickMedia(ImageSource.camera, film: true),
-            ),
-            (Icons.insert_drive_file_rounded, 'Файл', _pickFiles),
-          ])
-            ListTile(
-              leading: Icon(icon),
-              title: Text(title),
-              onTap: () {
-                Navigator.pop(sheet);
-                unawaited(action());
-              },
-            ),
-        ],
-      ),
+    builder: (sheet) => SheetBody(
+      children: [
+        for (final (icon, title, action) in [
+          (
+            Icons.photo_library_rounded,
+            'Фото и видео',
+            () => _pickMedia(ImageSource.gallery),
+          ),
+          (
+            Icons.photo_camera_rounded,
+            'Сфотографировать',
+            () => _pickMedia(ImageSource.camera),
+          ),
+          (
+            Icons.videocam_rounded,
+            'Снять видео',
+            () => _pickMedia(ImageSource.camera, film: true),
+          ),
+          (Icons.insert_drive_file_rounded, 'Файл', _pickFiles),
+        ])
+          ListTile(
+            leading: Icon(icon),
+            title: Text(title),
+            onTap: () {
+              Navigator.pop(sheet);
+              unawaited(action());
+            },
+          ),
+      ],
     ),
   );
 
@@ -862,6 +864,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
+          scrollable: true,
           title: const Text('Удалить у всех?'),
           content: const Text('Вернуть сообщение будет нельзя.'),
           actions: [
@@ -919,24 +922,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _callAgain() => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (icon, title, video) in const [
-            (Icons.call_rounded, 'Позвонить', false),
-            (Icons.videocam_rounded, 'Позвонить по видео', true),
-          ])
-            ListTile(
-              leading: Icon(icon),
-              title: Text(title),
-              onTap: () {
-                Navigator.pop(sheet);
-                unawaited(Calls.instance.start(room, video: video));
-              },
-            ),
-        ],
-      ),
+    builder: (sheet) => SheetBody(
+      children: [
+        for (final (icon, title, video) in const [
+          (Icons.call_rounded, 'Позвонить', false),
+          (Icons.videocam_rounded, 'Позвонить по видео', true),
+        ])
+          ListTile(
+            leading: Icon(icon),
+            title: Text(title),
+            onTap: () {
+              Navigator.pop(sheet);
+              unawaited(Calls.instance.start(room, video: video));
+            },
+          ),
+      ],
     ),
   );
 
@@ -950,141 +950,136 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: Row(
-              children: [
-                for (final emoji in Prefs.reactions)
-                  Expanded(
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () {
-                        Navigator.pop(sheet);
-                        unawaited(_react(event, emoji));
-                      },
-                      child: SizedBox(
-                        height: 52,
-                        child: Center(
-                          child: Text(
-                            emoji,
-                            textScaler: TextScaler.noScaling,
-                            style: const TextStyle(fontSize: 32),
-                          ),
+    builder: (sheet) => SheetBody(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: Row(
+            children: [
+              for (final emoji in Prefs.reactions)
+                Expanded(
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      unawaited(_react(event, emoji));
+                    },
+                    child: SizedBox(
+                      height: 52,
+                      child: Center(
+                        child: Text(
+                          emoji,
+                          textScaler: TextScaler.noScaling,
+                          style: const TextStyle(fontSize: 32),
                         ),
                       ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.reply_rounded),
+          title: const Text('Ответить'),
+          onTap: () {
+            Navigator.pop(sheet);
+            setState(() => _replyTo = event);
+            _focus.requestFocus();
+          },
+        ),
+        if (event.messageType == MessageTypes.Text &&
+            event.senderId == room.client.userID &&
+            event.status.isSynced)
           ListTile(
-            leading: const Icon(Icons.reply_rounded),
-            title: const Text('Ответить'),
+            leading: const Icon(Icons.edit_rounded),
+            title: const Text('Изменить'),
             onTap: () {
               Navigator.pop(sheet);
-              setState(() => _replyTo = event);
+              setState(() {
+                _replyTo = null;
+                if (_editing == null) _beforeEdit = _input.text;
+                _editing = event;
+                _input.text = _editOf(event) ?? _bodyOf(event);
+              });
               _focus.requestFocus();
             },
           ),
-          if (event.messageType == MessageTypes.Text &&
-              event.senderId == room.client.userID &&
-              event.status.isSynced)
-            ListTile(
-              leading: const Icon(Icons.edit_rounded),
-              title: const Text('Изменить'),
-              onTap: () {
-                Navigator.pop(sheet);
-                setState(() {
-                  _replyTo = null;
-                  if (_editing == null) _beforeEdit = _input.text;
-                  _editing = event;
-                  _input.text = _editOf(event) ?? _bodyOf(event);
-                });
-                _focus.requestFocus();
-              },
+        if (event.status.isSynced)
+          ListTile(
+            leading: const Icon(Icons.shortcut_rounded),
+            title: const Text('Переслать'),
+            onTap: () {
+              Navigator.pop(sheet);
+              unawaited(forwardMessage(context, event, edited: _editOf(event)));
+            },
+          ),
+        if (event.hasAttachment &&
+            const {
+              MessageTypes.Image,
+              MessageTypes.Video,
+            }.contains(event.messageType))
+          ListTile(
+            leading: const Icon(Icons.download_rounded),
+            title: const Text('Сохранить в галерею'),
+            onTap: () {
+              Navigator.pop(sheet);
+              unawaited(saveToGallery(context, [event]));
+            },
+          ),
+        if (_together(event) case final album when album.length > 1)
+          ListTile(
+            leading: const Icon(Icons.photo_library_rounded),
+            title: Text('Сохранить все: ${album.length}'),
+            onTap: () {
+              Navigator.pop(sheet);
+              unawaited(saveToGallery(context, album));
+            },
+          ),
+        if (event.messageType == MessageTypes.Text)
+          ListTile(
+            leading: const Icon(Icons.copy_rounded),
+            title: const Text('Скопировать'),
+            onTap: () {
+              Navigator.pop(sheet);
+              unawaited(
+                Clipboard.setData(
+                  ClipboardData(text: _editOf(event) ?? _bodyOf(event)),
+                ),
+              );
+            },
+          ),
+        if (!room.isDirectChat &&
+            event.senderId == room.client.userID &&
+            event.status.isSent)
+          ListTile(
+            leading: const Icon(Icons.done_all_rounded),
+            title: Text(switch (_readers(event)) {
+              '' => 'Пока никто не прочитал',
+              final names => 'Прочитали: $names',
+            }),
+          ),
+        if (event.senderId == room.client.userID)
+          ListTile(
+            leading: const Icon(Icons.delete_outline_rounded),
+            title: Text(
+              event.status.isSent ? 'Удалить у всех' : 'Не отправлять',
             ),
-          if (event.status.isSynced)
-            ListTile(
-              leading: const Icon(Icons.shortcut_rounded),
-              title: const Text('Переслать'),
-              onTap: () {
-                Navigator.pop(sheet);
-                unawaited(
-                  forwardMessage(context, event, edited: _editOf(event)),
-                );
-              },
-            ),
-          if (event.hasAttachment &&
-              const {
-                MessageTypes.Image,
-                MessageTypes.Video,
-              }.contains(event.messageType))
-            ListTile(
-              leading: const Icon(Icons.download_rounded),
-              title: const Text('Сохранить в галерею'),
-              onTap: () {
-                Navigator.pop(sheet);
-                unawaited(saveToGallery(context, [event]));
-              },
-            ),
-          if (_together(event) case final album when album.length > 1)
-            ListTile(
-              leading: const Icon(Icons.photo_library_rounded),
-              title: Text('Сохранить все: ${album.length}'),
-              onTap: () {
-                Navigator.pop(sheet);
-                unawaited(saveToGallery(context, album));
-              },
-            ),
-          if (event.messageType == MessageTypes.Text)
-            ListTile(
-              leading: const Icon(Icons.copy_rounded),
-              title: const Text('Скопировать'),
-              onTap: () {
-                Navigator.pop(sheet);
-                unawaited(
-                  Clipboard.setData(
-                    ClipboardData(text: _editOf(event) ?? _bodyOf(event)),
-                  ),
-                );
-              },
-            ),
-          if (!room.isDirectChat &&
-              event.senderId == room.client.userID &&
-              event.status.isSent)
-            ListTile(
-              leading: const Icon(Icons.done_all_rounded),
-              title: Text(switch (_readers(event)) {
-                '' => 'Пока никто не прочитал',
-                final names => 'Прочитали: $names',
-              }),
-            ),
-          if (event.senderId == room.client.userID)
-            ListTile(
-              leading: const Icon(Icons.delete_outline_rounded),
-              title: Text(
-                event.status.isSent ? 'Удалить у всех' : 'Не отправлять',
-              ),
-              onTap: () async {
-                Navigator.pop(sheet);
-                if (event.status.isSent && !await _sureToDelete()) return;
-                try {
-                  if (event.status.isSent) {
-                    await event.redactEvent();
-                  } else {
-                    await Session.instance.outbox.cancel(event);
-                  }
-                } catch (_) {
-                  if (mounted) showMessage(context, 'Не удалось удалить');
+            onTap: () async {
+              Navigator.pop(sheet);
+              if (event.status.isSent && !await _sureToDelete()) return;
+              try {
+                if (event.status.isSent) {
+                  await event.redactEvent();
+                } else {
+                  await Session.instance.outbox.cancel(event);
                 }
-              },
-            ),
-        ],
-      ),
+              } catch (_) {
+                if (mounted) showMessage(context, 'Не удалось удалить');
+              }
+            },
+          ),
+      ],
     ),
   );
 
@@ -1093,6 +1088,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (Phone.instance.openRoom == room.id) Phone.instance.openRoom = null;
     WidgetsBinding.instance.removeObserver(this);
     _guard.removeListener(_onGuard);
+    AppLock.instance.removeListener(_markRead);
     unawaited(_keysWatch?.cancel());
     _typingTimer?.cancel();
     _keepDraft();

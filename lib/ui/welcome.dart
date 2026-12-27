@@ -570,6 +570,7 @@ class _RestoreKeyPageState extends State<RestoreKeyPage> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Начать без старых сообщений?'),
         content: const Text(
           'Прежняя переписка пропадёт навсегда, вернуть её будет нельзя. '

@@ -156,7 +156,7 @@ ThemeData buildTheme(Brightness brightness) {
       ChatColors(
         mine: Prefs.instance.bubbleColor,
         onMine: Colors.white,
-        theirs: dark ? const Color(0xFF212A54) : Colors.white,
+        theirs: dark ? const Color(0xFF2B3668) : Colors.white,
         glass: dark ? const Color(0xD9161D3D) : const Color(0xE0FFFFFF),
       ),
     ],

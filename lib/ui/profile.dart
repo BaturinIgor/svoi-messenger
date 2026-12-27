@@ -50,6 +50,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Ваше имя'),
         content: TextField(
           controller: field,
@@ -99,6 +100,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Выйти из аккаунта?'),
         content: const Text(
           'Чтобы вернуться и прочитать старые сообщения, понадобятся логин, '

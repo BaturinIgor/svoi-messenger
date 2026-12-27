@@ -70,6 +70,7 @@ class _MembersListState extends State<MembersList> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text('Убрать из группы: ${user.calcDisplayname()}?'),
         content: const Text('Новые сообщения группы этот человек не увидит.'),
         actions: [

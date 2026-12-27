@@ -708,30 +708,27 @@ class _ChatRow extends StatelessWidget {
       }
 
       final muted = room.pushRuleState == PushRuleState.dontNotify;
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.push_pin_rounded),
-              title: Text(room.isFavourite ? 'Открепить' : 'Закрепить наверху'),
-              onTap: () => run(() => room.setFavourite(!room.isFavourite)),
+      return SheetBody(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.push_pin_rounded),
+            title: Text(room.isFavourite ? 'Открепить' : 'Закрепить наверху'),
+            onTap: () => run(() => room.setFavourite(!room.isFavourite)),
+          ),
+          ListTile(
+            leading: Icon(
+              muted
+                  ? Icons.notifications_active_rounded
+                  : Icons.notifications_off_rounded,
             ),
-            ListTile(
-              leading: Icon(
-                muted
-                    ? Icons.notifications_active_rounded
-                    : Icons.notifications_off_rounded,
-              ),
-              title: Text(muted ? 'Включить звук' : 'Без звука'),
-              onTap: () => run(
-                () => room.setPushRuleState(
-                  muted ? PushRuleState.notify : PushRuleState.dontNotify,
-                ),
+            title: Text(muted ? 'Включить звук' : 'Без звука'),
+            onTap: () => run(
+              () => room.setPushRuleState(
+                muted ? PushRuleState.notify : PushRuleState.dontNotify,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       );
     },
   );

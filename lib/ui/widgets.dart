@@ -289,3 +289,17 @@ String roomTitle(Room room) {
   final name = room.name.trim();
   return name.isEmpty ? 'Группа' : name;
 }
+
+/// Содержимое листа снизу. При крупном шрифте оно выше экрана и должно
+/// прокручиваться.
+class SheetBody extends StatelessWidget {
+  final List<Widget> children;
+  const SheetBody({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: SingleChildScrollView(
+      child: Column(mainAxisSize: MainAxisSize.min, children: children),
+    ),
+  );
+}
