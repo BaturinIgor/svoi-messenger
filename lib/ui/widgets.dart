@@ -148,6 +148,12 @@ String preview(Event event) {
                 ?.tryGet<String>('body') ??
             event.plaintextBody,
     },
+    // После пропуска в сети последним в чате может оказаться и не сообщение:
+    // строка в списке при этом не должна пустеть.
+    EventTypes.Reaction =>
+      'Реакция ${event.content.tryGetMap<String, Object?>('m.relates_to')?.tryGet<String>('key') ?? ''}'
+          .trim(),
+    CallEvents.join => 'Звонок',
     _ => '',
   };
 }

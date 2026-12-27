@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../media.dart';
 import '../calls.dart';
 import '../session.dart';
 import 'attachments.dart';
@@ -177,7 +177,7 @@ class _InfoPageState extends State<InfoPage> {
           actions: [
             TextButton(
               onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: fresh));
+                await Media.copySecret(fresh);
                 if (context.mounted) showMessage(context, 'Пароль скопирован');
               },
               child: const Text('Скопировать'),

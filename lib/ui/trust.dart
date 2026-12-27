@@ -310,7 +310,10 @@ class _Code extends StatelessWidget {
 /// Встаёт вместо поля ввода, пока человек не решит, доверять ли перемене.
 class TrustBanner extends StatelessWidget {
   final Room room;
-  const TrustBanner(this.room, {super.key});
+
+  /// Сколько записанного и выбранного ждёт ответа.
+  final int waiting;
+  const TrustBanner(this.room, {this.waiting = 0, super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -338,7 +341,7 @@ class TrustBanner extends StatelessWidget {
                     ? 'Новый человек в чате: $name'
                     : mine
                     ? 'Ваш ключ шифрования сменился'
-                    : '$name: сменился ключ шифрования',
+                    : '$name: новый телефон?',
                 style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w600,
@@ -354,15 +357,27 @@ class TrustBanner extends StatelessWidget {
                     ? 'Так бывает, если вы вошли на другом телефоне без '
                           'ключа восстановления. Если это были не вы, '
                           'смените пароль.'
-                    : 'Позвоните ему обычным звонком и спросите: «Ты сейчас '
-                          'заново входил в „Свои“?» Если да, всё в порядке. '
-                          'Пока сообщения не отправляются.',
+                    : 'У этого человека сменился ключ шифрования. Позвоните '
+                          'по обычной связи и спросите: «Ты сейчас заново '
+                          'входил в „Свои“?» Если да, всё в порядке. Пока '
+                          'сообщения не отправляются.',
                 style: TextStyle(
                   fontSize: 15,
                   height: 1.4,
                   color: scheme.onSurfaceVariant,
                 ),
               ),
+              if (waiting > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Ждёт отправки: $waiting. Уйдёт после вашего ответа.',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               if (changed != null && !mine)
                 FilledButton(

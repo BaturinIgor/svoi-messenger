@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../calls.dart';
 import '../guard.dart';
+import '../held.dart';
 import '../links.dart';
 import '../lock.dart';
 import '../media.dart';
@@ -133,6 +134,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     VoicePlayer.instance.next = _nextVoice;
     _scroll.addListener(_onScroll);
     unawaited(_load());
+    unawaited(_restoreHeld());
   }
 
   void _onGuard() {
@@ -850,11 +852,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     if (await _check()) return _sendRecorded(voice);
     final kept = voice;
-    _keep((page) => page._sendRecorded(kept));
+    final saved = await HeldVoices.save(room.id, kept);
+    _keep((page) => page._sendHeld(kept, saved));
+  }
+
+  Future<void> _sendHeld(Recorded voice, String? saved) async {
+    await _sendRecorded(voice);
+    // С этого места запись лежит в очереди отправки и уйдёт сама.
+    if (saved != null) await HeldVoices.remove(saved);
+  }
+
+  /// Голосовые, записанные до закрытия приложения, пока чат ждал ответа.
+  Future<void> _restoreHeld() async {
+    if (_held.containsKey(room.id)) return;
+    final voices = await HeldVoices.of(room.id);
+    if (voices.isEmpty || _held.containsKey(room.id)) return;
+    _held[room.id] = [
+      for (final held in voices) (page) => page._sendHeld(held.voice, held.id),
+    ];
+    if (mounted) _onGuard();
   }
 
   void _keep(Future<void> Function(_ChatPageState page) send) {
     (_held[room.id] ??= []).add(send);
+    if (mounted) setState(() {});
     if (mounted) showMessage(context, 'Уйдёт, когда вы ответите внизу чата');
   }
 
@@ -1230,7 +1251,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 bottom: MediaQuery.viewInsetsOf(context).bottom,
               ),
               child: !_recorder.active && _guard.of(room)?.ok == false
-                  ? TrustBanner(room)
+                  ? TrustBanner(room, waiting: _held[room.id]?.length ?? 0)
                   : Stack(
                       alignment: Alignment.bottomCenter,
                       children: [
@@ -2403,20 +2424,28 @@ class _ReactionRow extends StatelessWidget {
     final base = light ? Colors.white : Theme.of(context).colorScheme.primary;
     return Padding(
       padding: inset
-          ? const EdgeInsets.fromLTRB(12, 0, 12, 10)
-          : const EdgeInsets.fromLTRB(0, 6, 0, 2),
+          ? const EdgeInsets.fromLTRB(12, 0, 12, 3)
+          : EdgeInsets.zero,
       child: Wrap(
         spacing: 6,
-        runSpacing: 6,
+        runSpacing: 0,
         children: [
           for (final MapEntry(key: emoji, value: count) in counts.entries)
             Semantics(
               button: true,
+              selected: reactions[me] == emoji,
+              label: count == 1 ? 'Реакция $emoji' : 'Реакция $emoji, $count',
+              excludeSemantics: true,
               child: InkWell(
                 customBorder: const StadiumBorder(),
                 onTap: () => onReact(emoji),
                 onLongPress: onWho,
+                // Попасть должно быть легко: касание сразу ставит или
+                // снимает реакцию. Сама плашка остаётся небольшой.
                 child: Container(
+                  margin: const EdgeInsets.symmetric(vertical: 7),
+                  constraints: const BoxConstraints(minWidth: 44),
+                  alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 5,

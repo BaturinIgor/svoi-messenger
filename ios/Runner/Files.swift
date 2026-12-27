@@ -27,6 +27,14 @@ final class Files: NSObject, QLPreviewControllerDataSource {
         self?.work(args?["on"] as? Bool ?? false)
         return result(nil)
       }
+      if request.method == "secret" {
+        // Ключ и пароль не уходят на другие устройства с тем же Apple ID и
+        // сами исчезают из буфера.
+        UIPasteboard.general.setItems(
+          [["public.utf8-plain-text": args?["text"] as? String ?? ""]],
+          options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(180)])
+        return result(nil)
+      }
       guard let self, let path = args?["path"] as? String else { return result(nil) }
       let file = URL(fileURLWithPath: path)
       switch request.method {

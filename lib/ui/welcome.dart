@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../media.dart';
 import '../session.dart';
 import 'scene.dart';
 import 'theme.dart';
@@ -424,7 +425,7 @@ class RecoveryKeyCard extends StatelessWidget {
       const SizedBox(height: 8),
       TextButton.icon(
         onPressed: () async {
-          await Clipboard.setData(ClipboardData(text: recoveryKey));
+          await Media.copySecret(recoveryKey);
           if (context.mounted) showMessage(context, 'Ключ скопирован');
         },
         icon: const Icon(Icons.copy_rounded),

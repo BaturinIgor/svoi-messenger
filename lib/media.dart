@@ -53,6 +53,25 @@ abstract class Media {
 
   static const _files = MethodChannel('svoi/files');
 
+  /// Ключ или пароль в буфер: без показа во всплывающем окошке Android, без
+  /// передачи на другие устройства Apple и с исчезновением через три минуты
+  /// на iPhone.
+  static Future<void> copySecret(String text) async {
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android)) {
+      try {
+        final done = await _files.invokeMethod<Object?>('secret', {
+          'text': text,
+        });
+        if (done != false) return;
+      } catch (e) {
+        Logs().w('Буфер без пометки «секрет»', e);
+      }
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+  }
+
   /// iPhone даёт время дослать файл, если приложение свернули.
   static void busy(bool on) {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;

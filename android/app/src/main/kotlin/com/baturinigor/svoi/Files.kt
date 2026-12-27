@@ -1,6 +1,9 @@
 package com.baturinigor.svoi
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.os.PersistableBundle
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -30,6 +33,18 @@ object Files {
         MethodChannel(messenger, "svoi/files").setMethodCallHandler { call, result ->
             val path = call.argument<String>("path").orEmpty()
             when (call.method) {
+                "secret" -> try {
+                    // Android не покажет ключ во всплывающем окошке буфера.
+                    val clip = ClipData.newPlainText("", call.argument<String>("text").orEmpty())
+                    clip.description.extras = PersistableBundle().apply {
+                        putBoolean("android.content.extra.IS_SENSITIVE", true)
+                    }
+                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                        .setPrimaryClip(clip)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.success(false)
+                }
                 "open" -> result.success(open(context, path))
                 "shrink" -> try {
                     shrink(context, path, result)
