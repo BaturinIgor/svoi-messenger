@@ -1,19 +1,22 @@
 import Flutter
 import UIKit
+import UserNotifications
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate {
+  /// Приложение живёт и без экрана: вызов будит его, когда iPhone заблокирован.
+  let engine = FlutterEngine(name: "svoi", project: nil, allowHeadlessExecution: true)
+  private(set) var phone: Phone!
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
-  }
-
-  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    let call = FlutterMethodChannel(
-      name: "svoi/call", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    // Вызов iOS отдаёт сразу после запуска, до плагинов и экрана.
+    engine.run()
+    phone = Phone(messenger: engine.binaryMessenger)
+    GeneratedPluginRegistrant.register(with: engine)
+    let call = FlutterMethodChannel(name: "svoi/call", binaryMessenger: engine.binaryMessenger)
     call.setMethodCallHandler { request, result in
       let args = request.arguments as? [String: Any]
       switch request.method {
@@ -30,5 +33,45 @@ import UIKit
         result(FlutterMethodNotImplemented)
       }
     }
+    let done = super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    UNUserNotificationCenter.current().delegate = self
+    return done
+  }
+
+  override func application(
+    _ application: UIApplication,
+    didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+  ) {
+    phone.gotToken(deviceToken)
+    super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
+  }
+
+  override func application(
+    _ application: UIApplication,
+    didFailToRegisterForRemoteNotificationsWithError error: Error
+  ) {
+    NSLog("Свои: Apple не дала адрес для уведомлений: %@", error.localizedDescription)
+    super.application(application, didFailToRegisterForRemoteNotificationsWithError: error)
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    let room = notification.request.content.userInfo["room_id"] as? String
+    // Открытый чат и так на глазах.
+    completionHandler(room != nil && room == phone.openRoom ? [] : [.banner, .list, .sound, .badge])
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    if let room = response.notification.request.content.userInfo["room_id"] as? String {
+      phone.send("open", ["room": room])
+    }
+    completionHandler()
   }
 }

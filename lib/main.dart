@@ -1,14 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
+import 'package:matrix/matrix.dart' show RoomId;
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import 'calls.dart';
 import 'lock.dart';
+import 'phone.dart';
 import 'prefs.dart';
 import 'session.dart';
 import 'stickers.dart';
 import 'ui/call.dart';
+import 'ui/chat.dart';
 import 'ui/chats.dart';
 import 'ui/lock.dart';
 import 'ui/theme.dart';
@@ -25,7 +30,10 @@ Future<void> main() async {
   final lock = AppLock.instance.start();
   runApp(const SvoiApp());
   await lock;
-  await Session.instance.start(Calls.instance.listen);
+  await Session.instance.start(() {
+    Calls.instance.listen();
+    unawaited(Phone.instance.listen());
+  });
 }
 
 class SvoiApp extends StatefulWidget {
@@ -37,11 +45,30 @@ class SvoiApp extends StatefulWidget {
 
 class _SvoiAppState extends State<SvoiApp> {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+  final _navigator = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
     super.initState();
     Calls.instance.notice.addListener(_showNotice);
+    Phone.instance.wanted.addListener(_openWanted);
+    Session.instance.addListener(_openWanted);
+  }
+
+  /// Открывает чат из уведомления, как только переписка готова.
+  void _openWanted() {
+    final id = Phone.instance.wanted.value;
+    if (id == null || Session.instance.stage != Stage.home) return;
+    Phone.instance.wanted.value = null;
+    final room = Session.instance.client.getRoomById(RoomId(id));
+    if (room == null || Phone.instance.openRoom == id) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final navigator = _navigator.currentState;
+      if (navigator == null) return;
+      navigator
+        ..popUntil((route) => route.isFirst)
+        ..push(MaterialPageRoute<void>(builder: (_) => ChatPage(room)));
+    });
   }
 
   void _showNotice() {
@@ -65,6 +92,7 @@ class _SvoiAppState extends State<SvoiApp> {
     title: 'Свои',
     debugShowCheckedModeBanner: false,
     scaffoldMessengerKey: _messenger,
+    navigatorKey: _navigator,
     theme: buildTheme(Brightness.light),
     darkTheme: buildTheme(Brightness.dark),
     themeMode: Prefs.instance.theme,

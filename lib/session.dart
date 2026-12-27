@@ -18,6 +18,7 @@ import 'media.dart';
 import 'net.dart';
 import 'net_web.dart' if (dart.library.io) 'net_io.dart';
 import 'outbox.dart';
+import 'phone.dart';
 import 'photos.dart';
 import 'prefs.dart';
 import 'store.dart';
@@ -340,6 +341,7 @@ class Session extends ChangeNotifier {
         final confirmed = await secureStore.read(key: _keyConfirmed);
         recoveryKey = await secureStore.read(key: _recoveryKey);
         unawaited(_checkIfAdmin());
+        unawaited(Phone.instance.settle());
         return _go(
           recoveryKey != null && confirmed == null ? Stage.showKey : Stage.home,
         );
@@ -395,6 +397,7 @@ class Session extends ChangeNotifier {
   Future<void> _welcomeHome() async {
     await AppLock.instance.enableByDefault();
     unawaited(_checkIfAdmin());
+    unawaited(Phone.instance.settle());
     _go(Stage.home);
   }
 
@@ -469,6 +472,7 @@ class Session extends ChangeNotifier {
       e is http.ClientException || e is IOException || e is TimeoutException;
 
   Future<void> logout() async {
+    await Phone.instance.leave();
     try {
       await client.logout();
     } finally {
@@ -500,18 +504,6 @@ class Session extends ChangeNotifier {
     bool service(String? id) => id != null && UserId(id).localpart == 'conduit';
     return service(room.directChatMatrixID) ||
         service(room.getState(EventTypes.RoomCreate)?.senderId);
-  }
-
-  /// Сколько сообщений не прочитано. Сервер не видит, что внутри, и считает
-  /// ещё и служебные события звонка: их вычитаем.
-  int unreadIn(Room room) {
-    final all = room.notificationCount;
-    if (all == 0) {
-      Prefs.instance.forgetQuiet(room.id);
-      return 0;
-    }
-    final quiet = Prefs.instance.quiet[room.id] ?? 0;
-    return all > quiet ? all - quiet : 0;
   }
 
   final _joining = <String>{};

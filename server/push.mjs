@@ -1,0 +1,215 @@
+// Будит телефоны семьи: сообщения через APNs, звонки через VoIP (CallKit).
+// Содержимого сообщений здесь нет: сервер переписки сам его не видит.
+//
+// POST /_matrix/push/v1/notify   от Tuwunel, только изнутри сервера
+// POST /svoi/voip                телефон называет адрес для звонков
+// POST /svoi/voip/remove         телефон вышел из аккаунта
+// POST /svoi/ring                звонящий просит разбудить участников чата
+import http from 'node:http';
+import http2 from 'node:http2';
+import fs from 'node:fs';
+import { createPrivateKey, sign } from 'node:crypto';
+
+const env = process.env;
+const PORT = Number(env.PORT ?? 8090);
+const MATRIX = env.MATRIX ?? 'http://127.0.0.1:8008';
+const APNS = env.APNS ?? 'https://api.push.apple.com';
+const BUNDLE = 'com.baturinigor.svoi';
+const STORE = `${env.DATA ?? '/data'}/voip.json`;
+const { key: KEY, keyId: KEY_ID, team: TEAM } = JSON.parse(
+  fs.readFileSync(env.APNS_KEY ?? '/data/apns.json', 'utf8'),
+);
+const privateKey = createPrivateKey(KEY);
+
+/** @type {Record<string, {user: string, device: string}>} адрес → чей он */
+let voip = {};
+try {
+  voip = JSON.parse(fs.readFileSync(STORE, 'utf8'));
+} catch {
+  // Первый запуск: телефонов ещё нет.
+}
+const save = () => {
+  fs.writeFileSync(`${STORE}.new`, JSON.stringify(voip), { mode: 0o600 });
+  fs.renameSync(`${STORE}.new`, STORE);
+};
+
+// Пропуск для Apple живёт час, выпускать его чаще раза в 20 минут нельзя.
+let pass = { at: 0, text: '' };
+function bearer() {
+  const now = Math.floor(Date.now() / 1000);
+  if (now - pass.at > 2400) {
+    const part = (x) => Buffer.from(JSON.stringify(x)).toString('base64url');
+    const body = `${part({ alg: 'ES256', kid: KEY_ID })}.${part({ iss: TEAM, iat: now })}`;
+    const mark = sign('sha256', Buffer.from(body), {
+      key: privateKey,
+      dsaEncoding: 'ieee-p1363',
+    });
+    pass = { at: now, text: `${body}.${mark.toString('base64url')}` };
+  }
+  return pass.text;
+}
+
+let link;
+function apple() {
+  if (link && !link.closed && !link.destroyed) return link;
+  const fresh = http2.connect(APNS);
+  fresh.on('error', (e) => console.error('Apple:', e.message));
+  for (const end of ['goaway', 'close', 'error']) {
+    fresh.on(end, () => {
+      if (link === fresh) link = undefined;
+    });
+  }
+  // Пока никто не пишет, соединение не должно держать обрыв незамеченным.
+  fresh.setTimeout(60_000, () => fresh.close());
+  return (link = fresh);
+}
+
+/** Отправляет уведомление. Возвращает false, если телефона больше нет. */
+function push(token, headers, payload) {
+  return new Promise((resolve) => {
+    const request = apple().request({
+      ':method': 'POST',
+      ':path': `/3/device/${token}`,
+      authorization: `bearer ${bearer()}`,
+      ...headers,
+    });
+    let status = 0;
+    let text = '';
+    request.setTimeout(10_000, () => request.close());
+    request.on('response', (h) => (status = h[':status']));
+    request.on('data', (d) => (text += d));
+    request.on('error', (e) => console.error('Apple:', e.message));
+    request.on('close', () => {
+      if (status !== 200) console.error('Apple ответила', status, text);
+      const gone = status === 410 || text.includes('BadDeviceToken');
+      resolve(gone ? false : status === 200 || null);
+    });
+    request.end(JSON.stringify(payload));
+  });
+}
+
+const isToken = (x) => typeof x === 'string' && /^[0-9a-f]{32,200}$/i.test(x);
+const isId = (x) => typeof x === 'string' && x.length > 0 && x.length < 256;
+
+async function notify({ notification: n }) {
+  const rejected = [];
+  const unread = n.counts?.unread ?? 0;
+  await Promise.all(
+    (n.devices ?? []).map(async ({ pushkey, data }) => {
+      if (!isToken(pushkey)) return rejected.push(pushkey);
+      const aps = { badge: unread };
+      const loud = Boolean(n.event_id);
+      if (loud) {
+        const name = data?.names ? n.sender_display_name : undefined;
+        const group = data?.names ? n.room_name : undefined;
+        aps.alert = {
+          title: name ?? 'Свои',
+          ...(group && group !== name ? { subtitle: group } : {}),
+          body: 'Новое сообщение',
+        };
+        aps.sound = 'default';
+        aps['thread-id'] = n.room_id;
+        // Приложение, если живо, успеет скачать сообщение заранее.
+        aps['content-available'] = 1;
+      }
+      const alive = await push(
+        pushkey,
+        {
+          'apns-topic': BUNDLE,
+          'apns-push-type': loud ? 'alert' : 'background',
+          'apns-priority': loud ? '10' : '5',
+          'apns-expiration': String(Math.floor(Date.now() / 1000) + 86400),
+        },
+        { aps, room_id: n.room_id },
+      );
+      if (alive === false) rejected.push(pushkey);
+    }),
+  );
+  return { rejected };
+}
+
+/** Спрашивает Tuwunel от имени того, кто прислал запрос. */
+async function matrix(path, auth) {
+  const answer = await fetch(`${MATRIX}/_matrix/client/v3${path}`, {
+    headers: { authorization: auth },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!answer.ok) throw Object.assign(new Error('нет доступа'), { code: 403 });
+  return answer.json();
+}
+
+async function ring(body, auth) {
+  const { room_id, call_id, video, name } = body;
+  if (!isId(room_id) || !isId(call_id)) throw Object.assign(new Error('что звонит?'), { code: 400 });
+  const me = await matrix('/account/whoami', auth);
+  // Не участник чата эту страницу не получит, значит и позвонить не сможет.
+  const { joined } = await matrix(`/rooms/${encodeURIComponent(room_id)}/joined_members`, auth);
+  const title = isId(name) ? name : (joined[me.user_id]?.display_name ?? 'Свои');
+  const targets = Object.entries(voip).filter(
+    ([, who]) => who.user !== me.user_id && who.user in joined,
+  );
+  const results = await Promise.all(
+    targets.map(async ([token]) => {
+      const alive = await push(
+        token,
+        {
+          'apns-topic': `${BUNDLE}.voip`,
+          'apns-push-type': 'voip',
+          'apns-priority': '10',
+          // Опоздавший вызов никому не нужен.
+          'apns-expiration': '0',
+        },
+        { aps: {}, room_id, call_id, video: video === true, name: title },
+      );
+      if (alive === false) delete voip[token];
+      return alive;
+    }),
+  );
+  if (results.includes(false)) save();
+  return { woken: results.filter((r) => r === true).length };
+}
+
+async function register({ token }, auth) {
+  if (!isToken(token)) throw Object.assign(new Error('плохой адрес'), { code: 400 });
+  const me = await matrix('/account/whoami', auth);
+  for (const [old, who] of Object.entries(voip)) {
+    if (who.user === me.user_id && who.device === me.device_id) delete voip[old];
+  }
+  voip[token] = { user: me.user_id, device: me.device_id };
+  save();
+  return {};
+}
+
+function remove({ token }) {
+  if (delete voip[token]) save();
+  return {};
+}
+
+const routes = {
+  '/_matrix/push/v1/notify': notify,
+  '/svoi/voip': register,
+  '/svoi/voip/remove': remove,
+  '/svoi/ring': ring,
+};
+
+http
+  .createServer(async (request, response) => {
+    const reply = (code, body) => {
+      response.writeHead(code, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(body));
+    };
+    const route = request.method === 'POST' && Object.hasOwn(routes, request.url) && routes[request.url];
+    if (!route) return reply(404, {});
+    try {
+      let text = '';
+      for await (const part of request) {
+        text += part;
+        if (text.length > 65536) return reply(413, {});
+      }
+      reply(200, await route(JSON.parse(text), request.headers.authorization ?? ''));
+    } catch (e) {
+      console.error(request.url, e.message);
+      if (!response.headersSent) reply(e.code >= 400 && e.code < 500 ? e.code : 500, {});
+    }
+  })
+  .listen(PORT, '127.0.0.1', () => console.log('Уведомления готовы'));

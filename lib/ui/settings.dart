@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../lock.dart';
+import '../phone.dart';
 import '../prefs.dart';
 import '../trouble.dart';
 import 'scene.dart';
@@ -110,6 +113,23 @@ class SettingsPage extends StatelessWidget {
                   30: 'Через 30 минут',
                 },
                 onChanged: (v) => prefs.change(() => prefs.lockMinutes = v),
+              ),
+            ],
+            if (Phone.ios || Phone.android) ...[
+              const _Title('Уведомления'),
+              _Switch(
+                title: 'Показывать имя отправителя',
+                value: prefs.pushNames,
+                onChanged: (v) {
+                  prefs.change(() => prefs.pushNames = v);
+                  unawaited(Phone.instance.refresh());
+                },
+              ),
+              _Note(
+                Phone.ios
+                    ? 'Текста сообщений в уведомлениях нет. Имя проходит через '
+                          'серверы Apple.'
+                    : 'Текста сообщений в уведомлениях нет.',
               ),
             ],
             const _Title('Звонки'),

@@ -40,14 +40,14 @@ class Prefs extends ChangeNotifier {
   bool showRead = true;
   bool showTyping = true;
   bool ringtone = true;
+
+  /// Показывать ли в уведомлении, от кого сообщение.
+  bool pushNames = true;
   int lockMinutes = 1;
   List<String> recentStickers = const [];
 
   /// Недописанные сообщения по чатам.
   Map<String, String> drafts = {};
-
-  /// Служебные события звонков, которые сервер посчитал непрочитанными.
-  Map<String, int> quiet = {};
 
   Color get bubbleColor => bubbles[bubble];
 
@@ -75,6 +75,7 @@ class Prefs extends ChangeNotifier {
     showRead = take('read', true);
     showTyping = take('typing', true);
     ringtone = take('ringtone', true);
+    pushNames = take('pushNames', true);
     lockMinutes = take('lock', 1, const [0, 1, 5, 30].contains);
     recentStickers = take<List<Object?>>(
       'stickers',
@@ -86,13 +87,6 @@ class Prefs extends ChangeNotifier {
         const {},
       ).entries)
         if (value is String) key: value,
-    };
-    quiet = {
-      for (final MapEntry(:key, :value) in take<Map<String, Object?>>(
-        'quiet',
-        const {},
-      ).entries)
-        if (value is int) key: value,
     };
   }
 
@@ -108,7 +102,7 @@ class Prefs extends ChangeNotifier {
     'lock': lockMinutes,
     'stickers': recentStickers,
     'drafts': drafts,
-    'quiet': quiet,
+    'pushNames': pushNames,
   };
 
   void change(VoidCallback edit) {
@@ -130,20 +124,10 @@ class Prefs extends ChangeNotifier {
     _save();
   }
 
-  void addQuiet(String room) {
-    quiet[room] = (quiet[room] ?? 0) + 1;
-    _save();
-  }
-
-  void forgetQuiet(String room) {
-    if (quiet.remove(room) != null) _save();
-  }
-
   /// После выхода из аккаунта от человека на телефоне ничего не остаётся.
   void forgetPerson() => change(() {
     recentStickers = const [];
     drafts = {};
-    quiet = {};
   });
 
   void usedSticker(String id) => change(

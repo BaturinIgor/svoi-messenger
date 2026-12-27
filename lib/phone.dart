@@ -1,0 +1,259 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
+import 'package:matrix/matrix.dart';
+
+import 'calls.dart';
+import 'prefs.dart';
+import 'session.dart';
+
+/// Уведомления и вызовы, когда приложение закрыто.
+///
+/// iPhone будит Apple: о сообщении приходит обычное уведомление, о звонке
+/// системный экран вызова. На Android приложение само остаётся на связи с
+/// семейным сервером, и Google о переписке не знает ничего.
+class Phone {
+  Phone._();
+  static final Phone instance = Phone._();
+
+  static const _channel = MethodChannel('svoi/phone');
+  static final bool ios =
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  static final bool android =
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static const _appId = 'com.baturinigor.svoi.ios';
+
+  /// Служба уведомлений стоит на том же сервере, рядом с перепиской.
+  static final _gateway = Uri.parse(
+    'http://127.0.0.1:8090/_matrix/push/v1/notify',
+  );
+
+  Client get _client => Session.instance.client;
+
+  /// Чат, который просит открыть уведомление.
+  final ValueNotifier<String?> wanted = ValueNotifier(null);
+
+  /// Чат, который сейчас на экране: о нём не уведомляем.
+  String? get openRoom => _openRoom;
+  String? _openRoom;
+  set openRoom(String? id) {
+    _openRoom = id;
+    unawaited(_tell('room', {'room': id}));
+  }
+
+  /// Система отдала звонку звук. На iPhone до этого микрофон молчит.
+  final ValueNotifier<bool> sound = ValueNotifier(false);
+
+  String? _token;
+  String? _voip;
+  StreamSubscription<Event>? _messages;
+  StreamSubscription<Event>? _missed;
+
+  bool get _visible =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  /// Начинает слушать систему. Вызов мог разбудить приложение раньше, чем
+  /// оно запустилось: такие события ждут в очереди.
+  Future<void> listen() async {
+    if (!ios && !android) return;
+    _channel.setMethodCallHandler(_onCall);
+    await _tell('ready');
+  }
+
+  Future<void> _onCall(MethodCall call) async {
+    final args = (call.arguments as Map?)?.cast<String, Object?>() ?? const {};
+    final id = args['id'] as String?;
+    switch (call.method) {
+      case 'token':
+        _token = args['value'] as String?;
+        await _registerPusher();
+      case 'voip':
+        _voip = args['value'] as String?;
+        await _registerVoip();
+      case 'open':
+        wanted.value = args['room'] as String?;
+      case 'sound':
+        sound.value = args['on'] == true;
+      case 'woken' when id != null:
+        Calls.instance.woken(id);
+      case 'answer' when id != null:
+        await Calls.instance.answerFromSystem(id);
+      case 'end' when id != null:
+        await Calls.instance.endFromSystem(id);
+      case 'mute' when id != null:
+        await Calls.instance.muteFromSystem(id, args['on'] == true);
+    }
+  }
+
+  /// После входа: спрашивает разрешение и рассказывает серверу, кого будить.
+  Future<void> settle() async {
+    if (!ios && !android) return;
+    unawaited(_quietCalls());
+    await _tell('settle');
+    if (android) {
+      _messages ??= _client.onNotification.stream.listen(_onMessage);
+      _missed ??= _client.onTimelineEvent.stream
+          .where(
+            (e) =>
+                e.type == CallEvents.end &&
+                e.content['reason'] == 'missed' &&
+                e.senderId != _client.userID,
+          )
+          .listen(_onMessage);
+      return;
+    }
+    await _registerPusher();
+    await _registerVoip();
+  }
+
+  /// Выход из аккаунта: этот телефон больше не будить.
+  Future<void> leave() async {
+    unawaited(_messages?.cancel());
+    _messages = null;
+    unawaited(_missed?.cancel());
+    _missed = null;
+    await _tell('leave');
+    if (_token case final token?) {
+      await _try(
+        () => _client.deletePusher(PusherId(appId: _appId, pushkey: token)),
+      );
+    }
+    if (_voip case final voip?) {
+      await _try(() => _post('voip/remove', {'token': voip}));
+    }
+  }
+
+  Future<void> _registerPusher() async {
+    final token = _token;
+    if (token == null || !_client.isLogged()) return;
+    await _try(
+      () => _client.postPusher(
+        Pusher(
+          appId: _appId,
+          pushkey: token,
+          appDisplayName: 'Свои',
+          deviceDisplayName: 'iPhone',
+          kind: 'http',
+          lang: 'ru',
+          data: PusherData(
+            url: _gateway,
+            additionalProperties: {'names': Prefs.instance.pushNames},
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Переключатель «Имя в уведомлении» действует сразу.
+  Future<void> refresh() => _registerPusher();
+
+  Future<void> _registerVoip() async {
+    final token = _voip;
+    if (token == null || !_client.isLogged()) return;
+    await _try(() => _post('voip', {'token': token}));
+  }
+
+  /// Будит закрытые телефоны собеседников. Обычный вызов уже ушёл в чат,
+  /// поэтому неудача здесь звонку не мешает.
+  Future<void> ring(ActiveCall call) => _try(
+    () => _post('ring', {
+      'room_id': call.room.id,
+      'call_id': call.id,
+      'video': call.video,
+      if (!call.room.isDirectChat) 'name': call.room.getLocalizedDisplayname(),
+    }),
+  );
+
+  Future<void> _post(String path, Map<String, Object?> body) async {
+    final answer = await _client.httpClient
+        .post(
+          _client.homeserver!.resolve('/svoi/$path'),
+          headers: {
+            'authorization': 'Bearer ${_client.accessToken}',
+            'content-type': 'application/json',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (answer.statusCode != 200) {
+      throw http.ClientException('ответ ${answer.statusCode}');
+    }
+  }
+
+  /// Служебные события звонка не должны ни звенеть, ни считаться
+  /// непрочитанными. Сервер узнаёт их по пометке снаружи шифра.
+  Future<void> _quietCalls() => _try(
+    () => _client.setPushRule(
+      PushRuleKind.override,
+      'ru.svoi.call',
+      const [],
+      conditions: [
+        PushCondition(
+          kind: 'event_match',
+          key: r'content.m\.relates_to.rel_type',
+          pattern: CallEvents.quiet,
+        ),
+      ],
+    ),
+  );
+
+  void _onMessage(Event event) {
+    if (_visible && openRoom == event.room.id) return;
+    final settings = Prefs.instance;
+    final names = settings.pushNames;
+    final sender = event.senderFromMemoryOrFallback.calcDisplayname();
+    unawaited(
+      _tell('message', {
+        'room': event.room.id,
+        'title': !names
+            ? 'Свои'
+            : event.room.isDirectChat
+            ? sender
+            : '$sender, ${event.room.getLocalizedDisplayname()}',
+        'text': event.type == CallEvents.end
+            ? 'Пропущенный звонок'
+            : 'Новое сообщение',
+      }),
+    );
+  }
+
+  /// Чат прочитан: его уведомления больше не нужны.
+  Future<void> clear(Room room) async {
+    if (!ios && !android) return;
+    final unread = _client.rooms.fold(
+      0,
+      (sum, r) => sum + (r.id == room.id ? 0 : r.notificationCount),
+    );
+    await _tell('clear', {'room': room.id, 'unread': unread});
+  }
+
+  Future<void> incoming(ActiveCall call) => _tell('incoming', _about(call));
+  Future<void> outgoing(ActiveCall call) => _tell('outgoing', _about(call));
+  Future<void> answered(ActiveCall call) => _tell('answered', _about(call));
+  Future<void> talking(ActiveCall call) => _tell('talking', _about(call));
+  Future<void> ended(String id) => _tell('ended', {'id': id});
+
+  Map<String, Object?> _about(ActiveCall call) => {
+    'id': call.id,
+    'name': call.room.getLocalizedDisplayname(),
+    'video': call.video,
+  };
+
+  Future<void> _tell(String method, [Map<String, Object?>? args]) async {
+    if (!ios && !android) return;
+    await _try(() => _channel.invokeMethod<void>(method, args));
+  }
+
+  static Future<void> _try(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (e) {
+      Logs().w('Уведомления', e);
+    }
+  }
+}

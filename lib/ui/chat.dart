@@ -16,6 +16,7 @@ import '../guard.dart';
 import '../links.dart';
 import '../media.dart';
 import '../photos.dart';
+import '../phone.dart';
 import '../prefs.dart';
 import '../reactions.dart';
 import '../session.dart';
@@ -106,6 +107,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         .listen((_) => unawaited(_check()));
     unawaited(_check());
     WidgetsBinding.instance.addObserver(this);
+    Phone.instance.openRoom = room.id;
+    unawaited(Phone.instance.clear(room));
     _readBefore;
     _hadUnread;
     _input.text = Prefs.instance.drafts[room.id] ?? '';
@@ -174,6 +177,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     _lastRead = newest.eventId;
+    unawaited(Phone.instance.clear(room));
     unawaited(
       _timeline!
           .setReadMarker(public: Prefs.instance.showRead)
@@ -889,6 +893,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (Phone.instance.openRoom == room.id) Phone.instance.openRoom = null;
     WidgetsBinding.instance.removeObserver(this);
     _guard.removeListener(_onGuard);
     unawaited(_keysWatch?.cancel());

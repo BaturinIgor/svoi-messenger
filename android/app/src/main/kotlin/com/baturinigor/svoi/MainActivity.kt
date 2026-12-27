@@ -1,18 +1,17 @@
 package com.baturinigor.svoi
 
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
-    private var ear: PowerManager.WakeLock? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Phone.shown(this)
         // Переписка не видна в списке открытых приложений. До Android 13 это
         // возможно только вместе с запретом снимков экрана.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -20,45 +19,36 @@ class MainActivity : FlutterFragmentActivity() {
         } else {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+        if (savedInstanceState == null) read(intent)
     }
 
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "svoi/call").setMethodCallHandler { call, result ->
-            when (call.method) {
-                "start" -> {
-                    CallService.start(this, call.argument<String>("name").orEmpty(), call.argument<Boolean>("video") ?: false)
-                    result.success(null)
-                }
-                "ear" -> {
-                    atEar(call.argument<Boolean>("on") ?: false)
-                    result.success(null)
-                }
-                "stop" -> {
-                    atEar(false)
-                    CallService.stop(this)
-                    result.success(null)
-                }
-                else -> result.notImplemented()
-            }
-        }
+    /// Приложение одно и живёт дольше экрана: его держит служба связи.
+    override fun provideFlutterEngine(context: Context): FlutterEngine = Phone.engine(this)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        read(intent)
     }
 
-    // Датчик приближения гасит экран у уха: щека не нажмёт на кнопки.
-    private fun atEar(on: Boolean) {
-        if (!on) {
-            ear?.let { if (it.isHeld) it.release() }
-            ear = null
+    private fun read(intent: Intent) {
+        intent.getStringExtra(Phone.OPEN)?.let { Phone.send("open", mapOf("room" to it)) }
+        val answer = intent.getStringExtra(Phone.ANSWER)
+        val call = answer ?: intent.getStringExtra(Phone.CALL) ?: return
+        // Старое уведомление не должно открывать приложение поверх блокировки.
+        if (Phone.ringing != call) return
+        overLock(true)
+        if (answer != null) Phone.send("answer", mapOf("id" to answer))
+    }
+
+    /// Вызов виден и на заблокированном телефоне, но только пока он идёт.
+    fun overLock(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
             return
         }
-        if (ear != null) return
-        val power = getSystemService(PowerManager::class.java)
-        if (!power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
-        ear = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "svoi:call").apply { acquire(3 * 60 * 60 * 1000L) }
-    }
-
-    override fun onDestroy() {
-        atEar(false)
-        super.onDestroy()
+        @Suppress("DEPRECATION")
+        val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+        if (on) window.addFlags(flags) else window.clearFlags(flags)
     }
 }

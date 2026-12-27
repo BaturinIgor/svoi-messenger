@@ -220,7 +220,7 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
               _Face(
                 name: roomTitle(room),
                 photo: room.avatar,
-                fresh: Session.instance.unreadIn(room) > 0,
+                fresh: room.notificationCount > 0,
                 onTap: () => _choose(context, room),
               ),
             for (final person in others)
@@ -449,7 +449,7 @@ class _ChatRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final last = room.lastEvent;
     final name = roomTitle(room);
-    final unread = Session.instance.unreadIn(room);
+    final unread = room.notificationCount;
     final muted = room.pushRuleState == PushRuleState.dontNotify;
     final draft = Prefs.instance.drafts[room.id];
     final call = last?.type == CallEvents.end;

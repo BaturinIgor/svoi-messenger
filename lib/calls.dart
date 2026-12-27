@@ -1,3 +1,6 @@
+// Звук под управлением CallKit в LiveKit пока помечен пробным.
+// ignore_for_file: experimental_member_use
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -5,10 +8,12 @@ import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:matrix/matrix.dart';
 
 import 'call_service.dart';
+import 'phone.dart';
 import 'prefs.dart';
 import 'session.dart';
 import 'voice.dart';
@@ -22,6 +27,12 @@ abstract class CallEvents {
 
   /// Отказ от группового вызова: другие свои телефоны перестают звонить.
   static const decline = 'ru.svoi.call.decline';
+
+  /// Пометка «не уведомлять». Сервер видит её, но не само событие.
+  static const quiet = 'ru.svoi.quiet';
+  static const mark = {
+    'm.relates_to': {'rel_type': quiet},
+  };
 }
 
 enum CallPhase { incoming, connecting, ringing, talking, reconnecting }
@@ -110,7 +121,6 @@ class Calls extends ChangeNotifier {
   Timer? _ringTimer;
   Timer? _lostTimer;
   Timer? _buzz;
-  final _counted = <String>{};
   lk.EventsListener<lk.RoomEvent>? _listener;
 
   /// Каждая перемена звонка доходит и до системы, не только до экрана.
@@ -129,6 +139,53 @@ class Calls extends ChangeNotifier {
         atEar: !call.speaker,
       ),
     );
+  }
+
+  /// Вызов, на который ответили на экране блокировки раньше, чем из чата
+  /// пришёл его ключ.
+  String? _answeredEarly;
+  final _woken = <String, Timer>{};
+
+  /// iPhone уже показывает системный экран вызова. Если сам вызов из чата
+  /// так и не придёт, экран надо убрать.
+  void woken(String id) {
+    if (_ended.contains(id)) {
+      unawaited(Phone.instance.ended(id));
+      return;
+    }
+    if (current?.id == id) return;
+    _woken[id]?.cancel();
+    _woken[id] = Timer(ringTime, () {
+      _woken.remove(id);
+      if (current?.id != id) unawaited(Phone.instance.ended(id));
+    });
+    unawaited(_client.oneShotSync().catchError((Object _) {}));
+  }
+
+  Future<void> answerFromSystem(String id) async {
+    final call = current;
+    if (call?.id != id) {
+      _answeredEarly = id;
+      return;
+    }
+    if (call!.phase == CallPhase.incoming) await accept();
+  }
+
+  Future<void> endFromSystem(String id) async {
+    if (_answeredEarly == id) _answeredEarly = null;
+    final call = current;
+    if (call?.id != id) {
+      _ended.add(id);
+      return;
+    }
+    call!.phase == CallPhase.incoming ? await decline() : await hangUp();
+  }
+
+  Future<void> muteFromSystem(String id, bool muted) async {
+    final me = current?.media?.localParticipant;
+    if (current?.id != id || me == null) return;
+    await me.setMicrophoneEnabled(!muted);
+    notifyListeners();
   }
 
   void listen() {
@@ -203,6 +260,7 @@ class Calls extends ChangeNotifier {
     );
     current = call;
     notifyListeners();
+    unawaited(Phone.instance.outgoing(call));
     try {
       await _connect(call);
       if (current != call) return;
@@ -212,10 +270,12 @@ class Calls extends ChangeNotifier {
         'key': key,
         'video': video,
         'body': video ? 'Видеозвонок' : 'Звонок',
+        ...CallEvents.mark,
       }, type: CallEvents.start);
       if (current != call) return;
       // Библиотека не бросает ошибку, а молча возвращает пустой ответ.
       if (sent == null) throw Exception('вызов не ушёл');
+      unawaited(Phone.instance.ring(call));
       if (call.phase == CallPhase.connecting) {
         call.phase = CallPhase.ringing;
         unawaited(_play('dial'));
@@ -236,6 +296,7 @@ class Calls extends ChangeNotifier {
     if (call == null || call.phase != CallPhase.incoming) return;
     _ringTimer?.cancel();
     unawaited(_silence());
+    unawaited(Phone.instance.answered(call));
     unawaited(VoicePlayer.instance.stop());
     call.phase = CallPhase.connecting;
     notifyListeners();
@@ -243,7 +304,10 @@ class Calls extends ChangeNotifier {
       await _connect(call, camera: camera);
       if (current != call) return;
       unawaited(
-        call.room.sendEvent({'call_id': call.id}, type: CallEvents.join),
+        call.room.sendEvent({
+          'call_id': call.id,
+          ...CallEvents.mark,
+        }, type: CallEvents.join),
       );
       if (call.phase == CallPhase.connecting) {
         // Звонивший мог уже уйти. Одного в пустом звонке не оставляем.
@@ -269,7 +333,10 @@ class Calls extends ChangeNotifier {
     } else {
       _ongoing[call.room.id] = call;
       unawaited(
-        call.room.sendEvent({'call_id': call.id}, type: CallEvents.decline),
+        call.room.sendEvent({
+          'call_id': call.id,
+          ...CallEvents.mark,
+        }, type: CallEvents.decline),
       );
     }
     await _close(null);
@@ -311,12 +378,13 @@ class Calls extends ChangeNotifier {
         'seconds': seconds,
         'video': call.video,
         'body': 'Звонок завершён',
+        // О пропущенном звонке уведомить нужно, об остальных нет.
+        if (reason != 'missed') ...CallEvents.mark,
       }, type: CallEvents.end);
 
   void _onEvent(Event event) {
     final callId = event.content.tryGet<String>('call_id');
     if (callId == null) return;
-    _countQuiet(event);
     final call = current;
     switch (event.type) {
       case CallEvents.start:
@@ -334,17 +402,6 @@ class Calls extends ChangeNotifier {
     }
   }
 
-  /// Непрочитанным остаётся только пропущенный звонок.
-  void _countQuiet(Event event) {
-    if (event.senderId == _client.userID ||
-        !event.type.startsWith('ru.svoi.call.') ||
-        event.type == CallEvents.end && event.content['reason'] == 'missed' ||
-        !_counted.add(event.eventId)) {
-      return;
-    }
-    Prefs.instance.addQuiet(event.room.id);
-  }
-
   Future<void> _onEnd(Event event, String callId) async {
     // Номер звонка знает и сервер, поэтому чужому «концу» верить нельзя.
     try {
@@ -354,6 +411,10 @@ class Calls extends ChangeNotifier {
       return;
     }
     _ended.add(callId);
+    if (_woken.remove(callId) case final timer?) {
+      timer.cancel();
+      unawaited(Phone.instance.ended(callId));
+    }
     if (_ongoing[event.room.id]?.id == callId) {
       _ongoing.remove(event.room.id);
       notifyListeners();
@@ -413,11 +474,16 @@ class Calls extends ChangeNotifier {
       unawaited(VoicePlayer.instance.stop());
       current = call;
       minimized = false;
-      unawaited(_play('ring'));
-      _buzz?.cancel();
-      _buzz = Timer.periodic(const Duration(milliseconds: 1500), (_) {
-        unawaited(HapticFeedback.vibrate());
-      });
+      _woken.remove(call.id)?.cancel();
+      unawaited(Phone.instance.incoming(call));
+      // На iPhone звонит и вибрирует сама система.
+      if (!Phone.ios) {
+        unawaited(_play('ring'));
+        _buzz?.cancel();
+        _buzz = Timer.periodic(const Duration(milliseconds: 1500), (_) {
+          unawaited(HapticFeedback.vibrate());
+        });
+      }
       _ringTimer = Timer(ringTime, () {
         if (current == call && call.phase == CallPhase.incoming) {
           if (!call.room.isDirectChat) _ongoing[call.room.id] = call;
@@ -425,6 +491,10 @@ class Calls extends ChangeNotifier {
         }
       });
       notifyListeners();
+      if (_answeredEarly == call.id) {
+        _answeredEarly = null;
+        unawaited(accept());
+      }
     });
   }
 
@@ -515,21 +585,87 @@ class Calls extends ChangeNotifier {
       ..on<lk.RoomDisconnectedEvent>((_) {
         if (current == call) unawaited(_close('Связь прервалась'));
       });
+    await _waitForSound();
     await media.connect(access.url, access.token);
     if (current != call) return;
     if (!kIsWeb) await _setSpeaker(call.speaker);
     await media.localParticipant?.setMicrophoneEnabled(true);
     if (current != call) return;
-    if (call.video && camera) {
-      try {
-        await media.localParticipant?.setCameraEnabled(true);
-      } catch (e) {
-        Logs().w('Камера недоступна, продолжаем голосом', e);
-      }
-    }
+    if (call.video && camera) await _camera(call);
     if (current != call) return;
     await _introduce(media);
     if (media.remoteParticipants.isNotEmpty) _onTalking(call);
+  }
+
+  VoidCallback? _soundWatch;
+
+  /// На iPhone звук разговора включает и выключает система. Пока она его не
+  /// отдала, микрофон и динамик ждут. Если не отдала совсем, берём сами.
+  Future<void> _waitForSound() async {
+    if (!Phone.ios) return;
+    final audio = lk.AudioManager.instance;
+    final sound = Phone.instance.sound;
+    Future<void> follow() => audio.setEngineAvailability(
+      sound.value
+          ? lk.AudioEngineAvailability.defaultAvailability
+          : lk.AudioEngineAvailability.none,
+    );
+    void onChange() => unawaited(
+      follow().catchError((Object e) {
+        Logs().w('Звук звонка не переключился', e);
+      }),
+    );
+
+    await audio.setAudioSessionManagementMode(
+      lk.AudioSessionManagementMode.externalCallSystem,
+    );
+    await follow();
+    sound.addListener(onChange);
+    final fallback = Timer(const Duration(seconds: 5), () async {
+      if (sound.value) return;
+      Logs().w('Система не отдала звук, включаем сами');
+      sound.removeListener(onChange);
+      try {
+        await audio.setAudioSessionManagementMode(
+          lk.AudioSessionManagementMode.automatic,
+        );
+        await audio.setEngineAvailability(
+          lk.AudioEngineAvailability.defaultAvailability,
+        );
+      } catch (e) {
+        Logs().w('Звук не включился', e);
+      }
+    });
+    _soundWatch = () {
+      fallback.cancel();
+      sound.removeListener(onChange);
+    };
+  }
+
+  /// Ответить можно и на экране блокировки, но камера там запрещена: она
+  /// включится, когда приложение откроют.
+  Future<void> _camera(ActiveCall call) async {
+    Future<void> on() async {
+      try {
+        await call.media?.localParticipant?.setCameraEnabled(true);
+      } catch (e) {
+        Logs().w('Камера недоступна, продолжаем голосом', e);
+      }
+      notifyListeners();
+    }
+
+    final state = WidgetsBinding.instance.lifecycleState;
+    // Разбуженное вызовом приложение экрана ещё не имеет: состояние пустое.
+    if (kIsWeb || state == AppLifecycleState.resumed) {
+      return on();
+    }
+    late final AppLifecycleListener wait;
+    wait = AppLifecycleListener(
+      onResume: () {
+        wait.dispose();
+        if (current == call) unawaited(on());
+      },
+    );
   }
 
   Future<void> _introduce(lk.Room media) async {
@@ -549,7 +685,10 @@ class Calls extends ChangeNotifier {
     _lostTimer?.cancel();
     _ringTimer?.cancel();
     unawaited(_silence());
-    call.talkingSince ??= DateTime.now();
+    if (call.talkingSince == null) {
+      call.talkingSince = DateTime.now();
+      unawaited(Phone.instance.talking(call));
+    }
     _phase(call, CallPhase.talking);
   }
 
@@ -621,6 +760,9 @@ class Calls extends ChangeNotifier {
 
   Future<void> _close(String? message) async {
     final media = current?.media;
+    if (current?.id case final id?) unawaited(Phone.instance.ended(id));
+    _soundWatch?.call();
+    _soundWatch = null;
     current = null;
     _ringTimer?.cancel();
     _lostTimer?.cancel();
