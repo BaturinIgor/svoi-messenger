@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Чтобы открыть приложение могли только вы.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Камера нужна для видеозвонков и фотографий в чат.</string>
 	<key>NSMicrophoneUsageDescription</key>

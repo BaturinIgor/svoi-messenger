@@ -7,13 +7,15 @@ import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart';
 
 import '../calls.dart';
+import '../guard.dart';
 import '../session.dart';
 import 'theme.dart';
+import 'trust.dart';
 import 'widgets.dart';
 
-void openChat(BuildContext context, Room room) => Navigator.of(
-  context,
-).push(MaterialPageRoute(builder: (_) => ChatPage(room)));
+void openChat(BuildContext context, Room room) =>
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => ChatPage(room)));
 
 class ChatPage extends StatefulWidget {
   final Room room;
@@ -33,15 +35,44 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _typing = false;
   Timer? _typingTimer;
   String? _lastRead;
+  StreamSubscription<SyncUpdate>? _keysWatch;
 
   Room get room => widget.room;
+  Guard get _guard => Session.instance.guard;
 
   @override
   void initState() {
     super.initState();
+    _guard.addListener(_onGuard);
+    _keysWatch = room.client.onSync.stream
+        .where(
+          (sync) =>
+              (sync.deviceLists?.changed?.isNotEmpty ?? false) ||
+              (sync.rooms?.join?[room.id]?.timeline?.events?.any(
+                    (e) => e.type == EventTypes.RoomMember,
+                  ) ??
+                  false),
+        )
+        .listen((_) => unawaited(_check()));
+    unawaited(_check());
     WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(_onScroll);
     unawaited(_load());
+  }
+
+  void _onGuard() {
+    if (mounted) setState(() {});
+  }
+
+  /// Можно ли сейчас отправлять. Причину отказа показывает баннер.
+  Future<bool> _check() async {
+    try {
+      return (await _guard.check(room)).ok;
+    } catch (e) {
+      Logs().w('Ключи не проверились', e);
+      // Без связи с сервером остаётся последний известный итог.
+      return _guard.of(room)?.ok ?? false;
+    }
   }
 
   Future<void> _load() async {
@@ -134,6 +165,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final text = _input.text.trim();
     if (text.isEmpty) return;
     final reply = _replyTo;
+    if (!await _check() || !mounted || _input.text.trim() != text) return;
     _input.clear();
     _setTyping(false);
     setState(() => _replyTo = null);
@@ -154,7 +186,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         maxHeight: 1920,
         imageQuality: 85,
       );
-      if (picked == null) return;
+      if (picked == null || !await _check()) return;
       final file = await MatrixImageFile.create(
         bytes: await picked.readAsBytes(),
         name: 'photo.jpg',
@@ -248,6 +280,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _guard.removeListener(_onGuard);
+    unawaited(_keysWatch?.cancel());
     _typingTimer?.cancel();
     _setTyping(false);
     _timeline?.cancelSubscriptions();
@@ -267,25 +301,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       backgroundColor: colors.wall,
       appBar: AppBar(
         titleSpacing: 0,
-        title: Row(
-          children: [
-            Avatar(name: name, photo: room.avatar, size: 40),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 17),
+        title: Semantics(
+          button: true,
+          container: true,
+          child: InkWell(
+            onTap: () => openRoomInfo(context, room),
+            child: Row(
+              children: [
+                Avatar(name: name, photo: room.avatar, size: 40),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 17),
+                      ),
+                      _Status(room),
+                    ],
                   ),
-                  _Status(room),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
         actions: [
           IconButton(
@@ -347,21 +388,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                       older.type != CallEvents.end,
                                   showName: !room.isDirectChat,
                                   onLongPress: () => _openMenu(event),
+                                  onRetry: () async {
+                                    if (await _check()) await event.sendAgain();
+                                  },
                                 ),
                         ],
                       );
                     },
                   ),
           ),
-          _Composer(
-            input: _input,
-            focus: _focus,
-            replyTo: _replyTo,
-            onCancelReply: () => setState(() => _replyTo = null),
-            onChanged: _onTyping,
-            onPhoto: _pickPhoto,
-            onSend: _send,
-          ),
+          if (_guard.of(room)?.ok == false)
+            TrustBanner(room)
+          else
+            _Composer(
+              input: _input,
+              focus: _focus,
+              replyTo: _replyTo,
+              onCancelReply: () => setState(() => _replyTo = null),
+              onChanged: _onTyping,
+              onPhoto: _pickPhoto,
+              onSend: _send,
+            ),
         ],
       ),
     );
@@ -380,7 +427,14 @@ class _Status extends StatelessWidget {
           .where((u) => u.id != room.client.userID)
           .toList();
       final text = typing.isEmpty
-          ? (room.encrypted ? 'Зашифрован' : 'Не зашифрован')
+          ? !room.encrypted
+                ? 'Не зашифрован'
+                : room.isDirectChat &&
+                      Session.instance.guard.isVerified(
+                        room.directChatMatrixID!,
+                      )
+                ? 'Зашифрован, код сверен'
+                : 'Зашифрован'
           : room.isDirectChat
           ? 'печатает…'
           : '${typing.first.calcDisplayname()} печатает…';
@@ -460,7 +514,9 @@ class _Bubble extends StatelessWidget {
   final bool joined;
   final bool showName;
   final VoidCallback onLongPress;
+  final VoidCallback onRetry;
   const _Bubble({
+    required this.onRetry,
     required this.event,
     required this.timeline,
     required this.read,
@@ -475,11 +531,15 @@ class _Bubble extends StatelessWidget {
     final colors = ChatColors.of(context);
     final mine = event.senderId == event.room.client.userID;
     final muted = scheme.onSurfaceVariant;
+    final genuine =
+        !event.room.encrypted || Session.instance.guard.looksGenuine(event);
     final photo =
+        genuine &&
         !event.redacted &&
         event.messageType == MessageTypes.Image &&
         event.hasAttachment;
     final plain =
+        genuine &&
         !event.redacted &&
         event.type == EventTypes.Message &&
         event.messageType != MessageTypes.BadEncrypted;
@@ -532,7 +592,7 @@ class _Bubble extends StatelessWidget {
             child: InkWell(
               onLongPress: plain ? onLongPress : null,
               onTap: failed
-                  ? event.sendAgain
+                  ? onRetry
                   : photo
                   ? () => _openPhoto(context)
                   : null,
@@ -578,11 +638,13 @@ class _Bubble extends StatelessWidget {
                         spacing: 10,
                         children: [
                           Text(
-                            plain ? event.calcUnlocalizedBody(
-                              hideReply: true,
-                              hideEdit: true,
-                              plaintextBody: true,
-                            ) : preview(event),
+                            plain
+                                ? event.calcUnlocalizedBody(
+                                    hideReply: true,
+                                    hideEdit: true,
+                                    plaintextBody: true,
+                                  )
+                                : preview(event),
                             style: TextStyle(
                               fontSize: 17,
                               height: 1.35,

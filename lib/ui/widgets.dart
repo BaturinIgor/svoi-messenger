@@ -115,6 +115,9 @@ String duration(int seconds) =>
 /// Текст сообщения для списка чатов и цитат.
 String preview(Event event) {
   if (event.redacted) return 'Сообщение удалено';
+  if (event.room.encrypted && !Session.instance.guard.looksGenuine(event)) {
+    return 'Скрыто: отправитель не подтверждён';
+  }
   return switch (event.type) {
     CallEvents.start => event.content['video'] == true ? 'Видеозвонок' : 'Звонок',
     CallEvents.end => callSummary(event),

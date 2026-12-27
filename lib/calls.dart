@@ -84,6 +84,17 @@ class Calls extends ChangeNotifier {
 
   Future<void> start(Room room, {required bool video}) async {
     if (current != null) return;
+    try {
+      // Ключ звонка уходит в чат, поэтому правила те же, что для сообщений.
+      if (!(await _session.guard.check(room)).ok) {
+        notice.value = 'Сначала ответьте на вопрос внизу чата';
+        return;
+      }
+    } catch (e) {
+      notice.value = _explain(e);
+      return;
+    }
+    if (current != null) return;
     final random = Random.secure();
     final key = base64Encode(List.generate(32, (_) => random.nextInt(256)));
     final call = ActiveCall(
@@ -180,7 +191,7 @@ class Calls extends ChangeNotifier {
     final call = current;
     switch (event.type) {
       case CallEvents.start:
-        _onStart(event, callId);
+        unawaited(_onStart(event, callId));
       case CallEvents.join:
         // Ответил с другого своего телефона: здесь больше не звоним.
         if (event.senderId == _client.userID &&
@@ -199,14 +210,26 @@ class Calls extends ChangeNotifier {
     }
   }
 
-  void _onStart(Event event, String callId) {
+  Future<void> _onStart(Event event, String callId) async {
     final key = event.content.tryGet<String>('key');
     if (key == null || event.senderId == _client.userID) return;
     final age = DateTime.now().difference(event.originServerTs);
     if (age > ringTime || _ended.contains(callId)) return;
     if (current != null) return;
-    // Ключ звонка принимается только из зашифрованного сообщения.
-    if (event.originalSource?.type != EventTypes.Encrypted) return;
+    // Ключ звонка принимается только из зашифрованного сообщения, которое
+    // отправлено с подтверждённого устройства человека из этого чата.
+    try {
+      if (!await _session.guard.isFromOwner(event, strict: true)) return;
+      if (!(await _session.guard.check(event.room)).ok) {
+        final name = event.senderFromMemoryOrFallback.calcDisplayname();
+        notice.value = '$name звонит. Откройте чат: нужно проверить ключ.';
+        return;
+      }
+    } catch (e) {
+      Logs().w('Звонок не проверился', e);
+      return;
+    }
+    if (_ended.contains(callId) || current != null) return;
     final call = ActiveCall(
       id: callId,
       room: event.room,

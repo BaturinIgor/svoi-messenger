@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as vod;
+import 'package:http/http.dart' as http;
 import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
+
+import 'guard.dart';
+import 'lock.dart';
 
 /// Что сейчас должен видеть человек.
 enum Stage { loading, welcome, restoreKey, showKey, home }
@@ -37,15 +43,32 @@ class Invite {
   }
 }
 
+/// Приглашение, которое ещё никто не использовал.
+class IssuedInvite {
+  final String server;
+  final String code;
+  final DateTime? until;
+  const IssuedInvite(this.server, this.code, this.until);
+
+  String get text => '$server/$code';
+}
+
 class Session extends ChangeNotifier {
   Session._();
   static final Session instance = Session._();
 
-  static const _secure = FlutterSecureStorage();
+  // На iPhone ключи не уходят в резервную копию и на другие устройства.
+  static const _secure = FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.first_unlock_this_device,
+    ),
+  );
+  static const _databaseKey = 'database_key';
   static const _recoveryKey = 'recovery_key';
   static const _keyConfirmed = 'recovery_key_confirmed';
 
   late final Client client;
+  late final Guard guard = Guard(client, _secure);
   Stage stage = Stage.loading;
 
   /// Ключ восстановления, пока его показывают после регистрации.
@@ -67,8 +90,12 @@ class Session extends ChangeNotifier {
               compute,
               vodozemacInit: () => vod.init(),
             ),
+      // Ключи сообщений получают только устройства, которые подтвердил сам
+      // владелец. Иначе сервер мог бы подключить к переписке своё.
+      shareKeysWith: ShareKeysWith.crossVerified,
       onSoftLogout: (client) => client.refreshAccessToken(),
     );
+    await guard.load();
     client.onUiaRequest.stream.listen(_confirmWithPassword);
     client.onSync.stream.listen((_) => _acceptInvites());
     client.onLoginStateChanged.stream.listen((state) {
@@ -86,11 +113,26 @@ class Session extends ChangeNotifier {
     final dir = await getApplicationSupportDirectory();
     return MatrixSdkDatabase.init(
       'svoi',
-      database: await openDatabase('${dir.path}/svoi.sqlite'),
+      database: await _openEncrypted('${dir.path}/svoi.db'),
       maxFileSize: 20 * 1024 * 1024,
       fileStorageLocation: (await getApplicationCacheDirectory()).uri,
       deleteFilesAfterDuration: const Duration(days: 30),
     );
+  }
+
+  /// База лежит на телефоне зашифрованной, ключ хранит система. Фото в кэше
+  /// остаются такими, какими пришли с сервера, то есть тоже зашифрованными.
+  Future<cipher.Database> _openEncrypted(String path) async {
+    var key = await _secure.read(key: _databaseKey);
+    if (key == null) {
+      // Базу без ключа не прочитать: такое бывает после переноса с другого
+      // телефона. Переписка вернётся с сервера после входа.
+      if (await File(path).exists()) await cipher.deleteDatabase(path);
+      final random = Random.secure();
+      key = base64Encode(List.generate(32, (_) => random.nextInt(256)));
+      await _secure.write(key: _databaseKey, value: key);
+    }
+    return cipher.openDatabase(path, password: key);
   }
 
   void _go(Stage next) {
@@ -98,36 +140,35 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _confirmWithPassword(UiaRequest request) {
-    void answer(UiaRequestState state) {
-      if (state != UiaRequestState.waitForUser) return;
-      final password = _password;
-      if (password == null ||
-          !request.nextStages.contains(AuthenticationTypes.password)) {
-        return request.cancel();
-      }
-      unawaited(
-        request.completeStage(
-          AuthenticationPassword(
-            session: request.session,
-            password: password,
-            identifier: AuthenticationUserIdentifier(user: client.userID!),
-          ),
-        ),
-      );
-    }
+  UiaRequest? _answered;
 
-    request.onUpdate = answer;
-    answer(request.state);
+  /// Библиотека присылает запрос при каждой его перемене. Свой onUpdate сюда
+  /// ставить нельзя: через него она сама узнаёт об ответе сервера.
+  void _confirmWithPassword(UiaRequest request) {
+    if (request.state != UiaRequestState.waitForUser) return;
+    final password = _password;
+    if (password == null ||
+        identical(_answered, request) ||
+        !request.nextStages.contains(AuthenticationTypes.password)) {
+      return request.cancel();
+    }
+    _answered = request;
+    unawaited(
+      request.completeStage(
+        AuthenticationPassword(
+          session: request.session,
+          password: password,
+          identifier: AuthenticationUserIdentifier(user: client.userID!),
+        ),
+      ),
+    );
   }
 
   Future<void> _connect(String server) async {
     try {
       await client.checkHomeserver(Uri.https(server, ''));
     } catch (_) {
-      throw const UserError(
-        'Сервер не отвечает. Проверьте адрес и интернет.',
-      );
+      throw const UserError('Сервер не отвечает. Проверьте адрес и интернет.');
     }
   }
 
@@ -222,10 +263,9 @@ class Session extends ChangeNotifier {
       if (state.connected) {
         final confirmed = await _secure.read(key: _keyConfirmed);
         recoveryKey = await _secure.read(key: _recoveryKey);
+        unawaited(_checkIfAdmin());
         return _go(
-          recoveryKey != null && confirmed == null
-              ? Stage.showKey
-              : Stage.home,
+          recoveryKey != null && confirmed == null ? Stage.showKey : Stage.home,
         );
       }
       if (state.initialized) return _go(Stage.restoreKey);
@@ -255,11 +295,18 @@ class Session extends ChangeNotifier {
     await _secure.write(key: _recoveryKey, value: key);
     recoveryKey = key;
     _password = null;
+    await guard.acceptOwnKey();
     _go(Stage.showKey);
   }
 
   Future<void> confirmKeySaved() async {
     await _secure.write(key: _keyConfirmed, value: '1');
+    await _welcomeHome();
+  }
+
+  Future<void> _welcomeHome() async {
+    await AppLock.instance.enableByDefault();
+    unawaited(_checkIfAdmin());
     _go(Stage.home);
   }
 
@@ -269,20 +316,26 @@ class Session extends ChangeNotifier {
       await client.restoreCryptoIdentity(clean);
     } catch (e) {
       Logs().w('Ключ не подошёл', e);
-      throw const UserError('Ключ не подошёл. Проверьте, что он введён целиком.');
+      throw const UserError(
+        'Ключ не подошёл. Проверьте, что он введён целиком.',
+      );
     }
     await _secure.write(key: _recoveryKey, value: clean);
     await _secure.write(key: _keyConfirmed, value: '1');
     recoveryKey = clean;
     _password = null;
-    _go(Stage.home);
+    await guard.acceptOwnKey();
+    await _welcomeHome();
   }
 
   Future<void> logout() async {
     await client.logout();
     await _secure.delete(key: _recoveryKey);
     await _secure.delete(key: _keyConfirmed);
+    await guard.forget();
+    await AppLock.instance.forget();
     recoveryKey = null;
+    isAdmin = false;
     _go(Stage.welcome);
   }
 
@@ -295,9 +348,12 @@ class Session extends ChangeNotifier {
         continue;
       }
       unawaited(
-        room.join().catchError((Object e) {
-          Logs().w('Не удалось войти в чат', e);
-        }).whenComplete(() => _joining.remove(room.id)),
+        room
+            .join()
+            .catchError((Object e) {
+              Logs().w('Не удалось войти в чат', e);
+            })
+            .whenComplete(() => _joining.remove(room.id)),
       );
     }
   }
@@ -310,13 +366,12 @@ class Session extends ChangeNotifier {
           (p) => p.userId != client.userID && p.userId.localpart != 'conduit',
         )
         .toList()
-      ..sort((a, b) => nameOf(a).toLowerCase().compareTo(
-            nameOf(b).toLowerCase(),
-          ));
+      ..sort(
+        (a, b) => nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase()),
+      );
   }
 
-  static String nameOf(Profile p) =>
-      p.displayName ?? p.userId.localpart;
+  static String nameOf(Profile p) => p.displayName ?? p.userId.localpart;
 
   Future<Room> openDirectChat(String userId) async {
     final id = await client.startDirectChat(
@@ -334,7 +389,78 @@ class Session extends ChangeNotifier {
       preset: CreateRoomPreset.trustedPrivateChat,
       federated: false,
     );
-    return client.getRoomById(id)!;
+    final room = client.getRoomById(id)!;
+    await guard.expect(room, members);
+    return room;
+  }
+
+  /// Следит ли этот человек за сервером: первый зарегистрированный.
+  bool isAdmin = false;
+
+  Future<void> _checkIfAdmin() async {
+    try {
+      await _admin('GET', 'registration_tokens');
+      isAdmin = true;
+    } catch (_) {
+      isAdmin = false;
+    }
+    notifyListeners();
+  }
+
+  Future<Map<String, Object?>> _admin(
+    String method,
+    String path, [
+    Map<String, Object?>? body,
+  ]) async {
+    final request =
+        http.Request(
+            method,
+            client.homeserver!.resolve('/_synapse/admin/v1/$path'),
+          )
+          ..headers['authorization'] = 'Bearer ${client.accessToken}'
+          ..headers['content-type'] = 'application/json';
+    if (body != null) request.body = jsonEncode(body);
+    final answer = await http.Response.fromStream(
+      await client.httpClient
+          .send(request)
+          .timeout(const Duration(seconds: 20)),
+    );
+    if (answer.statusCode != 200) {
+      throw UserError('Сервер отказал: ${answer.statusCode}');
+    }
+    return jsonDecode(utf8.decode(answer.bodyBytes)) as Map<String, Object?>;
+  }
+
+  Future<void> createInvite() => _admin('POST', 'registration_tokens/new', {
+    'uses_allowed': 1,
+    'expiry_time': DateTime.now()
+        .add(const Duration(days: 7))
+        .millisecondsSinceEpoch,
+  });
+
+  Future<void> revokeInvite(IssuedInvite invite) => _admin(
+    'DELETE',
+    'registration_tokens/${Uri.encodeComponent(invite.code)}',
+  );
+
+  /// Только одноразовые: служебный код сервера сюда не попадает.
+  Future<List<IssuedInvite>> invites() async {
+    final answer = await _admin('GET', 'registration_tokens');
+    return [
+      for (final token
+          in (answer['registration_tokens'] as List)
+              .cast<Map<String, Object?>>())
+        if (token['uses_allowed'] == 1 && token['completed'] == 0)
+          IssuedInvite(
+            client.homeserver!.host,
+            token['token'] as String,
+            token['expiry_time'] is int
+                ? DateTime.fromMillisecondsSinceEpoch(
+                    token['expiry_time'] as int,
+                  )
+                : null,
+          ),
+    ].where((i) => i.until?.isAfter(DateTime.now()) ?? true).toList();
   }
 
   /// Разовый пропуск в звонок. Сервер выдаёт его только участникам чата.
@@ -346,9 +472,11 @@ class Session extends ChangeNotifier {
       RequestType.GET,
       '/client/v1/rtc/transports',
     );
-    final url = (transports['transports'] as List)
-        .cast<Map>()
-        .firstWhere((t) => t['type'] == 'livekit')['url'] as String;
+    final url =
+        (transports['transports'] as List).cast<Map>().firstWhere(
+              (t) => t['type'] == 'livekit',
+            )['url']
+            as String;
     final answer = await client.request(
       RequestType.POST,
       '/client/v1/rtc/livekit/get_token',

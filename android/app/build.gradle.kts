@@ -42,6 +42,11 @@ kotlin {
     }
 }
 
+dependencies {
+    // Нужна теме окна: без неё запрос отпечатка падает на Android 7 и 8.
+    implementation("androidx.appcompat:appcompat:1.7.1")
+}
+
 flutter {
     source = "../.."
 }

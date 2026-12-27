@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:matrix/matrix.dart';
 
+import '../lock.dart';
 import '../session.dart';
+import 'invites.dart';
 import 'welcome.dart';
 import 'widgets.dart';
 
@@ -69,6 +71,22 @@ class _ProfilePageState extends State<ProfilePage> {
     } catch (_) {
       if (mounted) showMessage(context, 'Имя не сохранилось');
     }
+  }
+
+  Future<void> _showKey(String key) async {
+    if (!await AppLock.instance.confirmIfEnabled('Показать ключ')) return;
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: RecoveryKeyCard(key),
+        ),
+      ),
+    );
   }
 
   Future<void> _logout() async {
@@ -158,15 +176,28 @@ class _ProfilePageState extends State<ProfilePage> {
                   leading: const Icon(Icons.key_outlined),
                   title: const Text('Ключ восстановления'),
                   subtitle: const Text('Нужен для входа на новом телефоне'),
-                  onTap: () => showModalBottomSheet<void>(
-                    context: context,
-                    showDragHandle: true,
-                    isScrollControlled: true,
-                    builder: (_) => SafeArea(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                        child: RecoveryKeyCard(key),
-                      ),
+                  onTap: () => _showKey(key),
+                ),
+              if (AppLock.instance.available)
+                ListenableBuilder(
+                  listenable: AppLock.instance,
+                  builder: (context, _) => SwitchListTile(
+                    secondary: const Icon(Icons.fingerprint_rounded),
+                    title: const Text('Блокировка'),
+                    subtitle: const Text(
+                      'Отпечаток, лицо или код телефона',
+                    ),
+                    value: AppLock.instance.enabled,
+                    onChanged: AppLock.instance.setEnabled,
+                  ),
+                ),
+              if (Session.instance.isAdmin)
+                ListTile(
+                  leading: const Icon(Icons.person_add_alt_rounded),
+                  title: const Text('Пригласить родных'),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const InvitesPage(),
                     ),
                   ),
                 ),

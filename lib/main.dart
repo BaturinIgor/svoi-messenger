@@ -3,9 +3,11 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import 'calls.dart';
+import 'lock.dart';
 import 'session.dart';
 import 'ui/call.dart';
 import 'ui/chats.dart';
+import 'ui/lock.dart';
 import 'ui/theme.dart';
 import 'ui/welcome.dart';
 import 'ui/widgets.dart';
@@ -14,7 +16,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('ru');
   await lk.LiveKitClient.initialize();
+  // Блокировка первой узнаёт о кнопке «Назад», поэтому стартует до экрана.
+  final lock = AppLock.instance.start();
   runApp(const SvoiApp());
+  await lock;
   await Session.instance.start();
   Calls.instance.listen();
 }
@@ -52,7 +57,9 @@ class _SvoiAppState extends State<SvoiApp> {
     locale: const Locale('ru'),
     supportedLocales: const [Locale('ru')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    builder: (context, child) => CallLayer(child: child!),
+    builder: (context, child) => CallLayer(
+      child: LockLayer(child: child!),
+    ),
     home: ListenableBuilder(
       listenable: Session.instance,
       builder: (context, _) => switch (Session.instance.stage) {
