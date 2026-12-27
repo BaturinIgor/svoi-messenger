@@ -108,6 +108,10 @@ class TrustBook {
   void acceptPerson(String roomId, String person) =>
       (_rooms[roomId] ??= {}).add(person);
 
+  /// Убранный из чата при возвращении снова считается новым.
+  void removePerson(String roomId, String person) =>
+      _rooms[roomId]?.remove(person);
+
   void acceptKey(String person, String key) {
     if (_keys[person] == key) return;
     _keys[person] = key;

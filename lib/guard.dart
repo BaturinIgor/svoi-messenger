@@ -208,6 +208,11 @@ class Guard extends ChangeNotifier {
     await check(room);
   }
 
+  Future<void> removePerson(Room room, String person) async {
+    _book.removePerson(room.id, person);
+    await _save();
+  }
+
   Future<void> acceptKey(String person) => _accept(person, null);
 
   Future<void> setVerified(String person, bool value) => _accept(person, value);

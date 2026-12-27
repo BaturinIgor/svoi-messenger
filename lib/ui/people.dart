@@ -74,10 +74,13 @@ class _PeoplePageState extends State<PeoplePage> {
     body: FutureBuilder(
       future: _people,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
+        final known = Session.instance.knownPeople;
+        if (snapshot.connectionState != ConnectionState.done && known.isEmpty) {
           return const Center(child: CircularProgressIndicator());
         }
-        final people = snapshot.data;
+        final people =
+            snapshot.data ??
+            (snapshot.hasError && known.isEmpty ? null : known);
         if (people == null || people.isEmpty) {
           return Center(
             child: Column(

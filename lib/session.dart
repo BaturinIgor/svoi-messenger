@@ -633,7 +633,8 @@ class Session extends ChangeNotifier {
       groupName: name,
       enableEncryption: true,
       invite: members,
-      preset: CreateRoomPreset.trustedPrivateChat,
+      // Хозяин группы один: только он убирает людей и меняет название.
+      preset: CreateRoomPreset.privateChat,
       federated: false,
     );
     final room = client.getRoomById(id)!;

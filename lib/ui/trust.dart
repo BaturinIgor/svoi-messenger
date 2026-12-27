@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -64,6 +66,38 @@ class _MembersListState extends State<MembersList> {
     }
   }
 
+  Future<void> _remove(User user) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Убрать из группы: ${user.calcDisplayname()}?'),
+        content: const Text('Новые сообщения группы этот человек не увидит.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              'Убрать',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await user.kick();
+      await Session.instance.guard.removePerson(room, user.id);
+      if (mounted) setState(() => _people = _load());
+    } catch (e) {
+      Logs().w('Человек не убран', e);
+      if (mounted) showMessage(context, 'Не получилось убрать');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _people,
@@ -112,7 +146,13 @@ class _MembersListState extends State<MembersList> {
                         ? 'Приглашён'
                         : _state(user.id),
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  trailing: user.canKick
+                      ? IconButton(
+                          tooltip: 'Убрать из группы',
+                          onPressed: () => unawaited(_remove(user)),
+                          icon: const Icon(Icons.person_remove_outlined),
+                        )
+                      : const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => SafetyPage(

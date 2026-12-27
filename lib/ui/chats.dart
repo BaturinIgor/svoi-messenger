@@ -174,7 +174,7 @@ class _Faces extends StatefulWidget {
 }
 
 class _FacesState extends State<_Faces> with WidgetsBindingObserver {
-  List<Profile> _people = const [];
+  List<Profile> _people = Session.instance.knownPeople;
 
   @override
   void initState() {
@@ -205,29 +205,33 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final rooms = widget.rooms;
-    final known = {for (final r in rooms) r.directChatMatrixID};
-    final others = _people.where((p) => !known.contains(p.userId));
-    if (rooms.isEmpty && others.isEmpty) return const SizedBox.shrink();
+    final known = {
+      for (final r in widget.rooms) r.directChatMatrixID ?? r.id: r,
+    };
+    // Порядок по имени, а не по последнему сообщению: лицо всегда там же, где
+    // его запомнила рука.
+    final faces = [
+      for (final MapEntry(key: id, value: room) in known.entries)
+        _Kin(id, roomTitle(room), room.avatar, room),
+      for (final p in _people)
+        if (!known.containsKey(p.userId))
+          _Kin(p.userId, Session.nameOf(p), p.avatarUrl, null),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    if (faces.isEmpty) return const SizedBox.shrink();
     return Container(
       alignment: Alignment.centerLeft,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (final room in rooms)
+            for (final kin in faces)
               _Face(
-                name: roomTitle(room),
-                photo: room.avatar,
-                fresh: room.notificationCount > 0,
-                onTap: () => _choose(context, room),
-              ),
-            for (final person in others)
-              _Face(
-                name: Session.nameOf(person),
-                photo: person.avatarUrl,
-                onTap: () => unawaited(_meet(person)),
+                name: kin.name,
+                photo: kin.photo,
+                fresh: (kin.room?.notificationCount ?? 0) > 0,
+                onTap: () => _choose(context, kin),
               ),
           ],
         ),
@@ -235,64 +239,89 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _meet(Profile person) async {
+  /// Чат заводится, только когда человек действительно звонит или пишет.
+  Future<void> _with(_Kin kin, void Function(Room room) action) async {
     try {
-      final room = await Session.instance.openDirectChat(person.userId);
-      if (mounted) _choose(context, room);
+      final room = kin.room ?? await Session.instance.openDirectChat(kin.id);
+      if (mounted) action(room);
     } catch (_) {
       if (mounted) showMessage(context, 'Не получилось. Проверьте интернет.');
     }
   }
 
-  void _choose(BuildContext context, Room room) => showModalBottomSheet<void>(
+  void _choose(BuildContext context, _Kin kin) => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (sheet) {
-      final name = roomTitle(room);
+      final name = kin.name;
       return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Avatar(name: name, photo: room.avatar, size: 96),
-              const SizedBox(height: 12),
-              Text(
-                name,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  _Act(Icons.call_rounded, 'Позвонить', mint, () {
-                    Navigator.pop(sheet);
-                    unawaited(Calls.instance.start(room, video: false));
-                  }),
-                  _Act(Icons.videocam_rounded, 'Видео', cobalt, () {
-                    Navigator.pop(sheet);
-                    unawaited(Calls.instance.start(room, video: true));
-                  }),
-                  _Act(
-                    Icons.chat_bubble_rounded,
-                    'Открыть чат',
-                    const Color(0xFF7A55E0),
-                    () {
-                      Navigator.pop(sheet);
-                      openChat(context, room);
-                    },
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Avatar(name: name, photo: kin.photo, size: 96),
+                const SizedBox(height: 12),
+                Text(
+                  name,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
                   ),
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    _Act(Icons.call_rounded, 'Позвонить', mint, () {
+                      Navigator.pop(sheet);
+                      unawaited(
+                        _with(
+                          kin,
+                          (room) => Calls.instance.start(room, video: false),
+                        ),
+                      );
+                    }),
+                    _Act(Icons.videocam_rounded, 'Видео', cobalt, () {
+                      Navigator.pop(sheet);
+                      unawaited(
+                        _with(
+                          kin,
+                          (room) => Calls.instance.start(room, video: true),
+                        ),
+                      );
+                    }),
+                    _Act(
+                      Icons.chat_bubble_rounded,
+                      'Открыть чат',
+                      const Color(0xFF7A55E0),
+                      () {
+                        Navigator.pop(sheet);
+                        unawaited(
+                          _with(kin, (room) => openChat(context, room)),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       );
     },
   );
+}
+
+/// Родной человек в верхнем ряду. Чата с ним может ещё не быть.
+class _Kin {
+  final String id;
+  final String name;
+  final Uri? photo;
+  final Room? room;
+  const _Kin(this.id, this.name, this.photo, this.room);
 }
 
 class _Face extends StatelessWidget {
@@ -329,11 +358,15 @@ class _Face extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                name.split(' ').first,
-                maxLines: 1,
+                name,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                textScaler: MediaQuery.textScalerOf(context)
+                    .clamp(maxScaleFactor: 1.3),
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 14,
+                  height: 1.2,
                   fontWeight: FontWeight.w500,
                   color: Colors.white,
                 ),
@@ -561,7 +594,7 @@ class _ChatRow extends StatelessWidget {
                           constraints: const BoxConstraints(minWidth: 22),
                           decoration: ShapeDecoration(
                             shape: const StadiumBorder(),
-                            color: cobalt,
+                            color: muted ? scheme.onSurfaceVariant : cobalt,
                           ),
                           child: Text(
                             '$unread',
@@ -569,7 +602,7 @@ class _ChatRow extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: Colors.white,
+                              color: muted ? scheme.surface : Colors.white,
                             ),
                           ),
                         ),

@@ -116,7 +116,15 @@ class _SvoiAppState extends State<SvoiApp> {
     locale: const Locale('ru'),
     supportedLocales: const [Locale('ru')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    builder: (context, child) => CallLayer(child: LockLayer(child: child!)),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: _TextSize(
+          MediaQuery.textScalerOf(context),
+          Prefs.instance.textScale,
+        ),
+      ),
+      child: CallLayer(child: LockLayer(child: child!)),
+    ),
     home: ListenableBuilder(
       listenable: Session.instance,
       builder: (context, _) => switch (Session.instance.stage) {
@@ -128,6 +136,31 @@ class _SvoiAppState extends State<SvoiApp> {
       },
     ),
   );
+}
+
+/// Размер из настроек приложения поверх размера, выбранного в телефоне.
+/// Предел нужен, чтобы на маленьком экране помещались кнопки.
+@immutable
+class _TextSize extends TextScaler {
+  static const _most = 2.0;
+  final TextScaler phone;
+  final double own;
+  const _TextSize(this.phone, this.own);
+
+  @override
+  double scale(double fontSize) =>
+      (phone.scale(fontSize) * own).clamp(0, fontSize * _most).toDouble();
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => scale(14) / 14;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _TextSize && other.phone == phone && other.own == own;
+
+  @override
+  int get hashCode => Object.hash(phone, own);
 }
 
 class _LoadingPage extends StatelessWidget {

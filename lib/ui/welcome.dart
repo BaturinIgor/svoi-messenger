@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../session.dart';
 import 'scene.dart';
@@ -185,6 +187,7 @@ class _RegisterPageState extends State<RegisterPage> {
         login: login,
         password: _password.text,
       );
+      TextInput.finishAutofillContext();
       navigator.popUntil((route) => route.isFirst);
     } catch (e) {
       if (!mounted) return;
@@ -230,6 +233,7 @@ class _RegisterPageState extends State<RegisterPage> {
         controller: _login,
         autocorrect: false,
         textInputAction: TextInputAction.next,
+        autofillHints: const [AutofillHints.newUsername],
         onChanged: (_) => _loginEdited = true,
         decoration: const InputDecoration(
           labelText: 'Логин',
@@ -241,6 +245,7 @@ class _RegisterPageState extends State<RegisterPage> {
         controller: _password,
         onSubmitted: _submit,
         help: 'Не короче $minPassword знаков',
+        fresh: true,
       ),
       ErrorText(_error),
       BusyButton(label: 'Создать аккаунт', busy: _busy, onPressed: _submit),
@@ -289,6 +294,7 @@ class _LoginPageState extends State<LoginPage> {
         login: _login.text.trim().toLowerCase(),
         password: _password.text,
       );
+      TextInput.finishAutofillContext();
       navigator.popUntil((route) => route.isFirst);
     } catch (e) {
       if (!mounted) return;
@@ -320,6 +326,7 @@ class _LoginPageState extends State<LoginPage> {
         controller: _login,
         autocorrect: false,
         textInputAction: TextInputAction.next,
+        autofillHints: const [AutofillHints.username],
         decoration: const InputDecoration(labelText: 'Логин'),
       ),
       const SizedBox(height: 16),
@@ -337,12 +344,16 @@ class PasswordField extends StatefulWidget {
   final VoidCallback onSubmitted;
   final String label;
   final String? help;
+
+  /// Новый пароль телефон предложит запомнить, прежний подставит.
+  final bool fresh;
   const PasswordField({
     super.key,
     required this.controller,
     required this.onSubmitted,
     this.label = 'Пароль',
     this.help,
+    this.fresh = false,
   });
 
   @override
@@ -358,6 +369,9 @@ class _PasswordFieldState extends State<PasswordField> {
     obscureText: _hidden,
     autocorrect: false,
     enableSuggestions: false,
+    autofillHints: [
+      widget.fresh ? AutofillHints.newPassword : AutofillHints.password,
+    ],
     onSubmitted: (_) => widget.onSubmitted(),
     decoration: InputDecoration(
       labelText: widget.label,
@@ -407,6 +421,16 @@ class RecoveryKeyCard extends StatelessWidget {
         icon: const Icon(Icons.copy_rounded),
         label: const Text('Скопировать'),
       ),
+      if (!kIsWeb)
+        TextButton.icon(
+          onPressed: () => unawaited(
+            SharePlus.instance.share(
+              ShareParams(text: 'Ключ восстановления «Свои»:\n$recoveryKey'),
+            ),
+          ),
+          icon: const Icon(Icons.ios_share_rounded),
+          label: const Text('Сохранить в заметки или файл'),
+        ),
     ],
   );
 }
@@ -437,7 +461,7 @@ class _ShowKeyPageState extends State<ShowKeyPage> {
     String plain(String text) =>
         text.replaceAll(RegExp(r'\s'), '').toLowerCase();
     final typed = plain(_tail.text);
-    if (typed.length < 4 || !plain(_key).endsWith(typed)) {
+    if (typed.length != 4 || !plain(_key).endsWith(typed)) {
       setState(() => _error = 'Не совпало. Посмотрите конец своей записи');
       return;
     }

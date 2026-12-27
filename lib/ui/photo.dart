@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,9 @@ import 'package:matrix/matrix.dart';
 import '../net.dart';
 import '../photos.dart';
 import '../session.dart';
+import 'attachments.dart';
+import 'forward.dart';
+import 'pictures.dart' show captionOf;
 import 'widgets.dart';
 
 String photoTag(Event event) => 'photo-${event.transactionId ?? event.eventId}';
@@ -139,9 +144,9 @@ class _PhotoPageState extends State<PhotoPage> {
     );
     return AnnotatedRegion(
       value: SystemUiOverlayStyle.light,
-      child: Material(
-        color: Colors.black.withValues(alpha: 1 - away * .8),
-        child: Stack(
+      child: Scaffold(
+        backgroundColor: Colors.black.withValues(alpha: 1 - away * .8),
+        body: Stack(
           fit: StackFit.expand,
           children: [
             GestureDetector(
@@ -213,6 +218,17 @@ class _PhotoPageState extends State<PhotoPage> {
                 ),
               ),
             ),
+            AnimatedOpacity(
+              opacity: _bars && !_dragging ? 1 : 0,
+              duration: const Duration(milliseconds: 160),
+              child: IgnorePointer(
+                ignoring: !_bars,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: _PhotoBar(event),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -220,7 +236,74 @@ class _PhotoPageState extends State<PhotoPage> {
   }
 }
 
-/// Фото расшифровывается на телефоне; в ленте показывается уменьшенная копия.
+/// Подпись и действия под фото.
+class _PhotoBar extends StatelessWidget {
+  final Event event;
+  const _PhotoBar(this.event);
+
+  @override
+  Widget build(BuildContext context) {
+    final caption = captionOf(event);
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [Color(0xB3000000), Color(0x00000000)],
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 28, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (caption.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    caption,
+                    maxLines: 5,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 17, color: Colors.white),
+                  ),
+                ),
+              if (event.status.isSynced)
+                TextButtonTheme(
+                  data: TextButtonThemeData(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(48, 48),
+                    ),
+                  ),
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () =>
+                            unawaited(forwardMessage(context, event)),
+                        icon: const Icon(Icons.shortcut_rounded),
+                        label: const Text('Переслать'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () =>
+                            unawaited(saveToGallery(context, [event])),
+                        icon: const Icon(Icons.download_rounded),
+                        label: const Text('Сохранить'),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Круг, который заполняется по мере отправки. Касание отменяет её.
 class SendingMark extends StatelessWidget {
   final Event event;
@@ -263,6 +346,7 @@ class SendingMark extends StatelessWidget {
   );
 }
 
+/// Фото расшифровывается на телефоне; в ленте показывается уменьшенная копия.
 class Photo extends StatefulWidget {
   final Event event;
   final bool preview;

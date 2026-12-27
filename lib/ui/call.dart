@@ -171,28 +171,19 @@ class _CallScreen extends StatelessWidget {
                       _Title(call),
                       if (calls.banner != null)
                         _Hint(calls.banner!)
+                      else if (calls.weak)
+                        const _Hint('Слабая связь')
                       else if (!micOn)
                         const _Hint('Ваш микрофон выключен')
                       else if (silent)
                         const _Hint('У собеседника выключен микрофон'),
                       const Spacer(flex: 2),
                       if (cameraOn && _videoOf(me!) != null)
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(16),
-                              child: SizedBox(
-                                width: small ? 81 : 108,
-                                height: small ? 114 : 152,
-                                child: lk.VideoTrackRenderer(
-                                  _videoOf(me)!,
-                                  fit: lk.VideoViewFit.cover,
-                                ),
-                              ),
-                            ),
-                          ),
+                        _Myself(
+                          _videoOf(me)!,
+                          size: small
+                              ? const Size(81, 114)
+                              : const Size(108, 152),
                         ),
                       Padding(
                         padding: EdgeInsets.fromLTRB(12, 0, 12, small ? 4 : 28),
@@ -296,6 +287,55 @@ class _CallScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Своё окошко. Его можно отвести к другому краю, если закрывает лицо.
+class _Myself extends StatefulWidget {
+  final lk.VideoTrack track;
+  final Size size;
+  const _Myself(this.track, {required this.size});
+
+  @override
+  State<_Myself> createState() => _MyselfState();
+}
+
+class _MyselfState extends State<_Myself> {
+  static bool _left = false;
+
+  @override
+  Widget build(BuildContext context) => AnimatedAlign(
+    duration: const Duration(milliseconds: 220),
+    curve: Curves.easeOutCubic,
+    alignment: _left ? Alignment.centerLeft : Alignment.centerRight,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Semantics(
+        label: 'Моё видео',
+        child: GestureDetector(
+          onHorizontalDragUpdate: (details) {
+            final left = details.delta.dx < 0;
+            if (details.delta.dx.abs() > 1 && left != _left) {
+              setState(() => _left = left);
+            }
+          },
+          child: Container(
+            width: widget.size.width,
+            height: widget.size.height,
+            clipBehavior: Clip.antiAlias,
+            foregroundDecoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0x99FFFFFF), width: 1.5),
+            ),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
+            child: lk.VideoTrackRenderer(
+              widget.track,
+              fit: lk.VideoViewFit.cover,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Короткая строка под именем: чей микрофон выключен и что случилось.

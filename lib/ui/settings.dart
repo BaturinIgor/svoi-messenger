@@ -165,7 +165,6 @@ class _Sample extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ChatColors.of(context);
-    final size = 17 * Prefs.instance.textScale;
     Widget bubble(String text, {required bool mine}) => Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -178,7 +177,7 @@ class _Sample extends StatelessWidget {
         child: Text(
           text,
           style: TextStyle(
-            fontSize: size,
+            fontSize: 17,
             height: 1.35,
             color: mine ? colors.onMine : null,
           ),

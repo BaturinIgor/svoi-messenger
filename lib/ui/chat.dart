@@ -191,8 +191,48 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _onUpdate() {
     if (!mounted) return;
+    _holdPlace();
     setState(() {});
     _markRead();
+  }
+
+  /// Ключ строки: по нему видно, где она сейчас на экране.
+  GlobalKey _rowKey(Event event) => _rowKeys.putIfAbsent(
+    event.transactionId ?? event.eventId.toString(),
+    GlobalKey.new,
+  );
+  final _rowKeys = <String, GlobalKey>{};
+
+  double? _topOf(GlobalKey row) {
+    final box = row.currentContext?.findRenderObject();
+    return box is RenderBox && box.attached && box.hasSize
+        ? box.localToGlobal(Offset.zero).dy
+        : null;
+  }
+
+  /// Кто читает старое, не должен терять строку, когда приходит новое.
+  void _holdPlace() {
+    if (!_farDown || !_scroll.hasClients || _target != null) return;
+    final middle = MediaQuery.sizeOf(context).height / 2;
+    (GlobalKey, double)? anchor;
+    for (final event in _visible()) {
+      final row = _rowKey(event);
+      final top = _topOf(row);
+      if (top == null) continue;
+      if (anchor == null || (top - middle).abs() < (anchor.$2 - middle).abs()) {
+        anchor = (row, top);
+      }
+    }
+    if (anchor == null) return;
+    final (row, before) = anchor;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final after = _topOf(row);
+      // Во время прокрутки пальцем строка и так движется.
+      if (after == null || _scroll.position.isScrollingNotifier.value) return;
+      final moved = before - after;
+      if (moved.abs() > 1) _scroll.jumpTo(_scroll.position.pixels + moved);
+    });
   }
 
   @override
@@ -247,8 +287,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   /// Сообщение, к которому сейчас идём: по этому ключу видно, что дошли.
-  final _targetKey = GlobalKey();
   String? _target;
+  GlobalKey? _targetKey;
   bool _glow = false;
 
   /// Чат открывается там, где человек остановился в прошлый раз.
@@ -280,11 +320,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (mounted) showMessage(context, 'Это сообщение уже не найти');
       return;
     }
+    final targetKey = _targetKey = _rowKey(shown[lead]);
     setState(() => _target = shown[lead].eventId);
     await WidgetsBinding.instance.endOfFrame;
     for (var steps = 0; steps < 200; steps++) {
       if (!mounted || !_scroll.hasClients) return;
-      final there = _targetKey.currentContext;
+      final there = targetKey.currentContext;
       if (there != null && there.mounted) {
         await Scrollable.ensureVisible(
           there,
@@ -309,7 +350,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _glow = align == .5);
     await Future<void>.delayed(const Duration(milliseconds: 900));
-    if (mounted) setState(() => _glow = false);
+    if (mounted && _targetKey == targetKey) {
+      setState(() {
+        _glow = false;
+        _target = null;
+      });
+      _markRead();
+    }
   }
 
   /// Самая новая строка, которую список построил при последней прокрутке.
@@ -868,6 +915,37 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ),
   );
 
+  /// Случайное касание при прокрутке не должно звонить человеку.
+  void _callAgain() => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (icon, title, video) in const [
+            (Icons.call_rounded, 'Позвонить', false),
+            (Icons.videocam_rounded, 'Позвонить по видео', true),
+          ])
+            ListTile(
+              leading: Icon(icon),
+              title: Text(title),
+              onTap: () {
+                Navigator.pop(sheet);
+                unawaited(Calls.instance.start(room, video: video));
+              },
+            ),
+        ],
+      ),
+    ),
+  );
+
+  List<Event> _together(Event event) =>
+      _collapse(_visible()).albums.values
+          .where((group) => group.any((e) => e.eventId == event.eventId))
+          .firstOrNull ??
+      [event];
+
   void _openMenu(Event event) => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -950,7 +1028,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               title: const Text('Сохранить в галерею'),
               onTap: () {
                 Navigator.pop(sheet);
-                unawaited(saveToGallery(context, event));
+                unawaited(saveToGallery(context, [event]));
+              },
+            ),
+          if (_together(event) case final album when album.length > 1)
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded),
+              title: Text('Сохранить все: ${album.length}'),
+              onTap: () {
+                Navigator.pop(sheet);
+                unawaited(saveToGallery(context, album));
               },
             ),
           if (event.messageType == MessageTypes.Text)
@@ -1202,19 +1289,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (_hadUnread && older != null && older.eventId == _readBefore)
           const _NewLine(),
         _Arrive(
-          key: event.eventId == _target ? _targetKey : null,
+          key: _rowKey(event),
           animate:
               event.originServerTs.isAfter(_opened) &&
               _arrived.add(event.transactionId ?? event.eventId),
           glow: _glow && event.eventId == _target,
           child: event.type == CallEvents.end
-              ? _CallRow(
-                  event,
-                  onCall: () => Calls.instance.start(
-                    room,
-                    video: event.content['video'] == true,
-                  ),
-                )
+              ? _CallRow(event, onCall: _callAgain)
               : _SwipeToReply(
                   onReply: () {
                     setState(() => _replyTo = event);
@@ -1784,7 +1865,11 @@ class _Bubble extends StatelessWidget {
         !event.redacted &&
         event.type == EventTypes.Message &&
         event.messageType != MessageTypes.BadEncrypted;
-    final failed = event.status == EventStatus.error;
+    // Пока связь может вернуться, это ожидание, а не ошибка.
+    final waiting =
+        event.status == EventStatus.error &&
+        !Session.instance.outbox.gaveUp(event);
+    final failed = event.status == EventStatus.error && !waiting;
     final body = edit ?? _bodyOf(event);
     final sticker = plain ? Stickers.instance.assetOf(event) : null;
     final bigEmoji =
@@ -1796,7 +1881,6 @@ class _Bubble extends StatelessWidget {
     final bare = sticker != null || bigEmoji;
     final onBubble = mine && !bare;
     final text = onBubble ? colors.onMine : scheme.onSurface;
-    final scale = Prefs.instance.textScale;
     final caption = picture ? pictures.map(captionOf).join() : '';
     // На самом снимке время лежит тёмной плашкой, рамка ему не нужна.
     final onPhoto = picture && caption.isEmpty && reactions.isEmpty;
@@ -1812,14 +1896,14 @@ class _Bubble extends StatelessWidget {
         Text(
           '${edit == null ? '' : 'изменено '}'
           '${DateFormat.Hm().format(event.originServerTs)}',
-          style: TextStyle(fontSize: 12 * scale, color: muted),
+          style: TextStyle(fontSize: 12, color: muted),
         ),
         if (mine) ...[
           const SizedBox(width: 4),
           Icon(
             failed
                 ? Icons.error_outline_rounded
-                : event.status == EventStatus.sending
+                : waiting || event.status == EventStatus.sending
                 ? Icons.schedule_rounded
                 : read
                 ? Icons.done_all_rounded
@@ -1832,6 +1916,8 @@ class _Bubble extends StatelessWidget {
                 : muted,
             semanticLabel: failed
                 ? 'Не отправлено'
+                : waiting
+                ? 'Уйдёт, когда появится связь'
                 : event.status == EventStatus.sending
                 ? 'Отправляется'
                 : read
@@ -1870,10 +1956,12 @@ class _Bubble extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onLongPress: plain ? () => onLongPress(event) : null,
-              onDoubleTap: plain && !picture && !failed
+              onDoubleTap: plain && !picture && event.status.isSynced
                   ? () => onReact(Prefs.instance.quickReaction)
                   : null,
-              onTap: failed && !picture ? () => onRetry(event) : null,
+              onTap: (failed || waiting) && !picture
+                  ? () => onRetry(event)
+                  : null,
               child: Padding(
                 padding: bare
                     ? const EdgeInsets.symmetric(vertical: 4)
@@ -1896,7 +1984,7 @@ class _Bubble extends StatelessWidget {
                         child: Text(
                           sender,
                           style: TextStyle(
-                            fontSize: 14 * scale,
+                            fontSize: 14,
                             fontWeight: FontWeight.w600,
                             color: personColor(context, event.senderId),
                           ),
@@ -1989,7 +2077,7 @@ class _Bubble extends StatelessWidget {
                                     caption,
                                     links: true,
                                     style: TextStyle(
-                                      fontSize: 17 * scale,
+                                      fontSize: 17,
                                       height: 1.35,
                                       color: text,
                                     ),
@@ -2043,7 +2131,7 @@ class _Bubble extends StatelessWidget {
                             plain ? body : preview(event),
                             links: plain,
                             style: TextStyle(
-                              fontSize: 17 * Prefs.instance.textScale,
+                              fontSize: 17,
                               height: 1.35,
                               color: plain ? text : muted,
                             ),
@@ -2060,10 +2148,15 @@ class _Bubble extends StatelessWidget {
                         light: onBubble,
                         onReact: onReact,
                       ),
-                    if (failed && !picture)
+                    if ((failed || waiting) && !picture)
                       Text(
-                        'Не отправлено. Нажмите, чтобы повторить.',
-                        style: TextStyle(fontSize: 13, color: warning),
+                        failed
+                            ? 'Не отправлено. Нажмите, чтобы повторить.'
+                            : 'Уйдёт само, когда появится связь',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: failed ? warning : muted,
+                        ),
                       ),
                   ],
                 ),

@@ -100,6 +100,9 @@ class Outbox {
     }
   }
 
+  /// Само больше не уйдёт, нужен человек.
+  bool gaveUp(Event event) => (_tries[_idOf(event)] ?? 0) > _limit;
+
   /// Возвращает false, если и на этот раз не ушло.
   Future<bool> retry(Event event) async {
     final id = _idOf(event);

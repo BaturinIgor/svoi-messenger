@@ -35,12 +35,14 @@ Future<void> shareFile(BuildContext context, Event event) async {
   }
 }
 
-Future<void> saveToGallery(BuildContext context, Event event) async {
+Future<void> saveToGallery(BuildContext context, List<Event> events) async {
   try {
-    final path = (await Media.open(event)).path;
-    await (event.messageType == MessageTypes.Video
-        ? Gal.putVideo(path)
-        : Gal.putImage(path));
+    for (final event in events) {
+      final path = (await Media.open(event)).path;
+      await (event.messageType == MessageTypes.Video
+          ? Gal.putVideo(path)
+          : Gal.putImage(path));
+    }
     if (context.mounted) showMessage(context, 'Сохранено в галерею');
   } on GalException catch (e) {
     if (!context.mounted) return;
