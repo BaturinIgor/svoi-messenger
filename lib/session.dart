@@ -41,6 +41,13 @@ class WrongKey extends UserError {
     : super('Ключ не подошёл. Проверьте, что он введён целиком.');
 }
 
+/// Ключ восстановления из вставленного текста. Его сохраняют вместе с
+/// подписью, поэтому сам ключ ищем внутри заметки.
+String recoveryKeyIn(String text) {
+  final found = RegExp(r'Es(?:\s*[1-9A-HJ-NP-Za-km-z]){46}').firstMatch(text);
+  return (found?.group(0) ?? text).replaceAll(RegExp(r'\s'), '');
+}
+
 /// Приглашение вида «сервер/код». Понимает и ссылку, и строку без https.
 class Invite {
   final String server;
@@ -467,11 +474,13 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> restoreKey(String key) async {
-    final clean = key.trim();
+    final clean = recoveryKeyIn(key);
     try {
       // Прошлая попытка могла оборваться уже после того, как ключ подошёл.
+      final saved = await secureStore.read(key: _recoveryKey);
       final done =
-          clean == await secureStore.read(key: _recoveryKey) &&
+          saved != null &&
+          clean == recoveryKeyIn(saved) &&
           (await client.getCryptoIdentityState()).connected;
       if (!done) await client.restoreCryptoIdentity(clean);
     } catch (e) {
@@ -559,13 +568,22 @@ class Session extends ChangeNotifier {
   Future<void>? _wiping;
 
   Future<void> _wipe() => _wiping ??= () async {
-    await Phone.instance.leave();
-    if (Calls.instance.current != null) await Calls.instance.hangUp();
-    for (final key in const [_recoveryKey, _keyConfirmed]) {
-      await secureStore.delete(key: key);
+    // Сбой на одном шаге не должен оставить на телефоне всё остальное.
+    for (final step in <Future<void> Function()>[
+      Phone.instance.leave,
+      if (Calls.instance.current != null) Calls.instance.hangUp,
+      () => secureStore.delete(key: _recoveryKey),
+      () => secureStore.delete(key: _keyConfirmed),
+      guard.forget,
+      AppLock.instance.forget,
+      if (!kIsWeb) () async => (await Media.storage()).delete(recursive: true),
+    ]) {
+      try {
+        await step();
+      } catch (e) {
+        Logs().w('Не всё стёрлось', e);
+      }
     }
-    await guard.forget();
-    await AppLock.instance.forget();
     Prefs.instance.forgetPerson();
     recoveryKey = null;
     _password = null;

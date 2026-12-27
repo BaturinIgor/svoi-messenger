@@ -458,8 +458,8 @@ class _ShowKeyPageState extends State<ShowKeyPage> {
   }
 
   void _confirm() {
-    String plain(String text) =>
-        text.replaceAll(RegExp(r'\s'), '').toLowerCase();
+    // Большие и маленькие буквы в ключе различаются.
+    String plain(String text) => text.replaceAll(RegExp(r'\s'), '');
     final typed = plain(_tail.text);
     if (typed.length != 4 || !plain(_key).endsWith(typed)) {
       setState(() => _error = 'Не совпало. Посмотрите конец своей записи');
