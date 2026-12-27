@@ -14,6 +14,7 @@ import 'package:matrix/matrix.dart';
 
 import 'call_service.dart';
 import 'guard.dart' show Origin;
+import 'net.dart';
 import 'phone.dart';
 import 'prefs.dart';
 import 'session.dart';
@@ -161,6 +162,7 @@ class Calls extends ChangeNotifier {
     }
     unawaited(
       CallService.update(
+        id: call.id,
         name: call.room.getLocalizedDisplayname(),
         video: call.video,
         atEar: !call.speaker,
@@ -370,7 +372,22 @@ class Calls extends ChangeNotifier {
     try {
       // Человек ответил сам, теперь собеседник может читать этот чат.
       final checked = _session.guard.check(call.room, opened: true)..ignore();
-      await _connect(call, camera: camera);
+      try {
+        await _connect(call, camera: camera);
+      } catch (e) {
+        // Телефон только проснулся, и сеть могла ещё не подняться.
+        final denied = RegExp('permission|notallowed', caseSensitive: false);
+        if (current != call || e is UserError || denied.hasMatch('$e')) rethrow;
+        Logs().w('Вторая попытка войти в звонок', e);
+        final media = call.media;
+        call.media = null;
+        _soundWatch?.call();
+        _soundWatch = null;
+        await _leave(media).catchError((Object _) {});
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (current != call) return;
+        await _connect(call, camera: camera);
+      }
       if (!(await checked.timeout(const Duration(seconds: 20))).ok) {
         throw const UserError('Сначала подтвердите человека внизу чата');
       }
@@ -570,7 +587,7 @@ class Calls extends ChangeNotifier {
   Future<void> _onStart(Event event, String callId) async {
     final key = event.content.tryGet<String>('key');
     if (key == null || event.senderId == _client.userID) return;
-    final age = DateTime.now().difference(event.originServerTs);
+    final age = Net.now().difference(event.originServerTs);
     final late = age > ringTime;
     // Старый групповой звонок может ещё идти: звонить уже поздно, а войти нет.
     if (late && (event.room.isDirectChat || age > const Duration(hours: 3))) {
@@ -1043,15 +1060,19 @@ class Calls extends ChangeNotifier {
       notice.value = message;
     }
     notifyListeners();
+    await _leave(media);
+  }
+
+  /// Выходит из комнаты звонка. Сам звонок для телефона при этом не кончается.
+  Future<void> _leave(lk.Room? media) async {
     await _listener?.dispose();
     _listener = null;
-    if (media != null) {
-      media.removeListener(notifyListeners);
-      try {
-        await media.disconnect();
-      } finally {
-        await media.dispose();
-      }
+    if (media == null) return;
+    media.removeListener(notifyListeners);
+    try {
+      await media.disconnect();
+    } finally {
+      await media.dispose();
     }
   }
 

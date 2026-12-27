@@ -108,9 +108,51 @@ class _Strip extends StatelessWidget {
   );
 }
 
-class _CallScreen extends StatelessWidget {
+class _CallScreen extends StatefulWidget {
   final ActiveCall call;
   const _CallScreen(this.call);
+
+  @override
+  State<_CallScreen> createState() => _CallScreenState();
+}
+
+class _CallScreenState extends State<_CallScreen> {
+  ActiveCall get call => widget.call;
+
+  /// В видеозвонке имя и кнопки уходят сами, чтобы не закрывать лицо.
+  /// Касание возвращает их.
+  bool _hidden = false;
+  Timer? _hide;
+
+  void _wait() {
+    _hide?.cancel();
+    _hide = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _hidden = true);
+    });
+  }
+
+  void _touch() {
+    if (_hidden) setState(() => _hidden = false);
+    _wait();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _wait();
+  }
+
+  @override
+  void dispose() {
+    _hide?.cancel();
+    super.dispose();
+  }
+
+  Widget _fading(bool away, Widget child) => AnimatedOpacity(
+    opacity: away ? 0 : 1,
+    duration: const Duration(milliseconds: 220),
+    child: IgnorePointer(ignoring: away, child: child),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -122,6 +164,12 @@ class _CallScreen extends StatelessWidget {
     final anyVideo = others.any((p) => _videoOf(p) != null);
     final group = !call.room.isDirectChat;
     final incoming = call.phase == CallPhase.incoming;
+    // Экранному диктору прятать нечего: он кнопок просто не найдёт.
+    final away =
+        _hidden &&
+        anyVideo &&
+        call.phase == CallPhase.talking &&
+        !MediaQuery.accessibleNavigationOf(context);
     // На маленьком экране кнопка «Завершить» важнее крупного портрета.
     final small = MediaQuery.sizeOf(context).height < 720;
     final micOn = me?.isMicrophoneEnabled() ?? true;
@@ -142,145 +190,157 @@ class _CallScreen extends StatelessWidget {
               color: Colors.white,
               fontFamily: 'Golos',
             ),
-            child: Stack(
-              children: [
-                const Positioned.fill(child: _Night()),
-                if (others.isNotEmpty && (anyVideo || group))
-                  // В группе кнопки не должны закрывать нижние имена.
-                  Positioned.fill(
-                    bottom: others.length > 1 ? 150 : 0,
-                    child: _Grid(others),
-                  ),
-                SafeArea(
-                  minimum: const EdgeInsets.only(bottom: 12),
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 24),
-                      if (!anyVideo && !(group && others.isNotEmpty)) ...[
-                        const Spacer(),
-                        _Pulse(
-                          on: call.phase != CallPhase.talking,
-                          child: Avatar(
-                            name: roomTitle(call.room),
-                            photo: call.room.avatar,
-                            size: small ? 88 : 148,
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _touch(),
+              child: Stack(
+                children: [
+                  const Positioned.fill(child: _Night()),
+                  if (others.isNotEmpty && (anyVideo || group))
+                    // В группе кнопки не должны закрывать нижние имена.
+                    Positioned.fill(
+                      bottom: others.length > 1 ? 150 : 0,
+                      child: _Grid(others),
+                    ),
+                  SafeArea(
+                    minimum: const EdgeInsets.only(bottom: 12),
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 24),
+                        if (!anyVideo && !(group && others.isNotEmpty)) ...[
+                          const Spacer(),
+                          _Pulse(
+                            on: call.phase != CallPhase.talking,
+                            child: Avatar(
+                              name: roomTitle(call.room),
+                              photo: call.room.avatar,
+                              size: small ? 88 : 148,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        _fading(away, _Title(call)),
+                        if (calls.banner != null)
+                          _Hint(calls.banner!)
+                        else if (!micOn)
+                          const _Hint('Ваш микрофон выключен')
+                        else if (silent)
+                          const _Hint('У собеседника выключен микрофон')
+                        else if (calls.weak)
+                          const _Hint('Слабая связь'),
+                        const Spacer(flex: 2),
+                        if (cameraOn && _videoOf(me!) != null)
+                          _Myself(
+                            _videoOf(me)!,
+                            size: small
+                                ? const Size(81, 114)
+                                : const Size(108, 152),
+                          ),
+                        _fading(
+                          away,
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              12,
+                              0,
+                              12,
+                              small ? 4 : 28,
+                            ),
+                            child: incoming
+                                ? _Answers(call.video, [
+                                    _Round(
+                                      icon: Icons.call_end_rounded,
+                                      label: 'Отклонить',
+                                      color: coral,
+                                      big: true,
+                                      onTap: calls.decline,
+                                    ),
+                                    _Round(
+                                      icon: call.video
+                                          ? Icons.videocam_rounded
+                                          : Icons.call_rounded,
+                                      label: 'Ответить',
+                                      color: mint,
+                                      big: true,
+                                      onTap: calls.accept,
+                                    ),
+                                  ])
+                                : _Dock(
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceEvenly,
+                                      children: [
+                                        Expanded(
+                                          child: _Round(
+                                            icon: call.speaker
+                                                ? Icons.volume_up_rounded
+                                                : Icons.volume_down_rounded,
+                                            label: 'Динамик',
+                                            active: call.speaker,
+                                            onTap: calls.toggleSpeaker,
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: _Round(
+                                            icon: cameraOn
+                                                ? Icons.videocam_rounded
+                                                : Icons.videocam_off_rounded,
+                                            label: 'Камера',
+                                            active: cameraOn,
+                                            onTap: calls.toggleCamera,
+                                          ),
+                                        ),
+                                        if (cameraOn)
+                                          Expanded(
+                                            child: _Round(
+                                              icon: Icons.cameraswitch_rounded,
+                                              label: 'Сменить',
+                                              onTap: calls.flipCamera,
+                                            ),
+                                          ),
+                                        Expanded(
+                                          child: _Round(
+                                            icon: micOn
+                                                ? Icons.mic_rounded
+                                                : Icons.mic_off_rounded,
+                                            label: 'Микрофон',
+                                            active: micOn,
+                                            onTap: calls.toggleMic,
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: _Round(
+                                            icon: Icons.call_end_rounded,
+                                            label: 'Завершить',
+                                            color: coral,
+                                            onTap: calls.hangUp,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                           ),
                         ),
-                        const SizedBox(height: 8),
                       ],
-                      _Title(call),
-                      if (calls.banner != null)
-                        _Hint(calls.banner!)
-                      else if (!micOn)
-                        const _Hint('Ваш микрофон выключен')
-                      else if (silent)
-                        const _Hint('У собеседника выключен микрофон')
-                      else if (calls.weak)
-                        const _Hint('Слабая связь'),
-                      const Spacer(flex: 2),
-                      if (cameraOn && _videoOf(me!) != null)
-                        _Myself(
-                          _videoOf(me)!,
-                          size: small
-                              ? const Size(81, 114)
-                              : const Size(108, 152),
-                        ),
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(12, 0, 12, small ? 4 : 28),
-                        child: incoming
-                            ? _Answers(call.video, [
-                                _Round(
-                                  icon: Icons.call_end_rounded,
-                                  label: 'Отклонить',
-                                  color: coral,
-                                  big: true,
-                                  onTap: calls.decline,
-                                ),
-                                _Round(
-                                  icon: call.video
-                                      ? Icons.videocam_rounded
-                                      : Icons.call_rounded,
-                                  label: 'Ответить',
-                                  color: mint,
-                                  big: true,
-                                  onTap: calls.accept,
-                                ),
-                              ])
-                            : _Dock(
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceEvenly,
-                                  children: [
-                                    Expanded(
-                                      child: _Round(
-                                        icon: call.speaker
-                                            ? Icons.volume_up_rounded
-                                            : Icons.volume_down_rounded,
-                                        label: 'Динамик',
-                                        active: call.speaker,
-                                        onTap: calls.toggleSpeaker,
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: _Round(
-                                        icon: cameraOn
-                                            ? Icons.videocam_rounded
-                                            : Icons.videocam_off_rounded,
-                                        label: 'Камера',
-                                        active: cameraOn,
-                                        onTap: calls.toggleCamera,
-                                      ),
-                                    ),
-                                    if (cameraOn)
-                                      Expanded(
-                                        child: _Round(
-                                          icon: Icons.cameraswitch_rounded,
-                                          label: 'Сменить',
-                                          onTap: calls.flipCamera,
-                                        ),
-                                      ),
-                                    Expanded(
-                                      child: _Round(
-                                        icon: micOn
-                                            ? Icons.mic_rounded
-                                            : Icons.mic_off_rounded,
-                                        label: 'Микрофон',
-                                        active: micOn,
-                                        onTap: calls.toggleMic,
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: _Round(
-                                        icon: Icons.call_end_rounded,
-                                        label: 'Завершить',
-                                        color: coral,
-                                        onTap: calls.hangUp,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-                if (!incoming)
-                  SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: IconButton(
-                        tooltip: 'Свернуть звонок',
-                        onPressed: calls.minimize,
-                        icon: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          size: 34,
-                          color: Colors.white,
-                          shadows: [Shadow(blurRadius: 12)],
+                  if (!incoming)
+                    SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: IconButton(
+                          tooltip: 'Свернуть звонок',
+                          onPressed: calls.minimize,
+                          icon: const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 34,
+                            color: Colors.white,
+                            shadows: [Shadow(blurRadius: 12)],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

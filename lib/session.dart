@@ -411,8 +411,9 @@ class Session extends ChangeNotifier {
       await client.accountDataLoading;
       await client.userDeviceKeysLoading;
       // Ключ уже проверен на этом телефоне: чаты видны и без связи.
-      final known =
-          !fresh && await secureStore.read(key: _keyConfirmed) != null;
+      final saved = await secureStore.read(key: _keyConfirmed);
+      final known = !fresh && saved != null;
+      keyPending = known && saved == _later;
       if (fresh || client.prevBatch == null && !known) {
         await client.firstSyncReceived;
         await client.updateUserDeviceKeys();
@@ -523,10 +524,17 @@ class Session extends ChangeNotifier {
     _go(Stage.showKey);
   }
 
-  Future<void> confirmKeySaved() async {
-    await secureStore.write(key: _keyConfirmed, value: '1');
+  /// Человек отложил сохранение ключа: напоминаем строкой в списке чатов.
+  bool keyPending = false;
+  static const _later = 'later';
+
+  Future<void> confirmKeySaved({bool later = false}) async {
+    await secureStore.write(key: _keyConfirmed, value: later ? _later : '1');
+    keyPending = later;
     await _welcomeHome();
   }
+
+  void showKeyAgain() => _go(Stage.showKey);
 
   Future<void> _welcomeHome() async {
     await AppLock.instance.enableByDefault();
@@ -654,6 +662,7 @@ class Session extends ChangeNotifier {
     }
     Prefs.instance.forgetPerson();
     recoveryKey = null;
+    keyPending = false;
     setupError = null;
     _password = null;
     isAdmin = false;

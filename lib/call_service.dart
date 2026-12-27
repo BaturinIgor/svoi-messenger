@@ -19,16 +19,17 @@ abstract class CallService {
   }
 
   static Future<void> update({
+    required String id,
     required String name,
     required bool video,
     required bool atEar,
   }) async {
-    final state = '$name|$video|$atEar';
+    final state = '$id|$name|$video|$atEar';
     if (_last == state) return;
     _last = state;
     // У уха экран гасит датчик, иначе разговор виден и не должен гаснуть.
     await _quietly(() => WakelockPlus.toggle(enable: !atEar));
-    _again = () => _native('start', {'name': name, 'video': video});
+    _again = () => _native('start', {'id': id, 'name': name, 'video': video});
     await _again!();
     await _native('ear', {'on': atEar});
   }

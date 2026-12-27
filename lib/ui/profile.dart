@@ -131,14 +131,34 @@ class _ProfilePageState extends State<ProfilePage> {
     );
     if (sure != true || !mounted) return;
     final navigator = Navigator.of(context);
+    // На слабой связи выход занимает время: видно, что он идёт.
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: AlertDialog(
+            content: Row(
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(width: 20),
+                Expanded(child: Text('Выходим…')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
     try {
       await Session.instance.logout();
     } catch (_) {
       if (mounted) showMessage(context, 'Сервер не ответил');
     }
-    if (!Session.instance.client.isLogged()) {
-      navigator.popUntil((route) => route.isFirst);
-    }
+    // При удачном выходе окно закрывается вместе со всеми экранами.
+    Session.instance.client.isLogged()
+        ? navigator.pop()
+        : navigator.popUntil((route) => route.isFirst);
   }
 
   @override

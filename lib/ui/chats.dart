@@ -45,6 +45,7 @@ class ChatsPage extends StatelessWidget {
           ),
         ),
         body: SkyField(
+          light: const Alignment(1.15, -.75),
           child: StreamBuilder(
             stream: client.onSync.stream,
             builder: (context, _) {
@@ -507,13 +508,17 @@ class _NoticeLineState extends State<NoticeLine> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: Phone.instance.trouble,
-    builder: (context, trouble, _) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([Phone.instance.trouble, Session.instance]),
+    builder: (context, _) {
+      final session = Session.instance;
+      final trouble =
+          Phone.instance.trouble.value ?? (session.keyPending ? 'key' : null);
       final scheme = Theme.of(context).colorScheme;
       final text = switch (trouble) {
         'off' => 'Уведомления выключены: вы не узнаете о сообщениях',
         'screen' => 'Звонок не покажется на заблокированном экране',
+        'key' => 'Ключ восстановления ещё не сохранён',
         'server' => 'Закрытый телефон пока не зазвонит: сервер не ответил',
         'battery' => 'Телефон экономит заряд: звонки могут опаздывать',
         _ => null,
@@ -540,10 +545,14 @@ class _NoticeLineState extends State<NoticeLine> with WidgetsBindingObserver {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => unawaited(Phone.instance.fix()),
-                        child: Text(
-                          trouble == 'server' ? 'Повторить' : 'Исправить',
-                        ),
+                        onPressed: () => trouble == 'key'
+                            ? session.showKeyAgain()
+                            : unawaited(Phone.instance.fix()),
+                        child: Text(switch (trouble) {
+                          'server' => 'Повторить',
+                          'key' => 'Сохранить',
+                          _ => 'Исправить',
+                        }),
                       ),
                     ],
                   ),

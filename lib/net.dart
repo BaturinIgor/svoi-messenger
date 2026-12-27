@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart'
     show MatrixException, messageSendingStatusKey;
 
@@ -96,6 +97,7 @@ class Net extends http.BaseClient {
         throw SendCancelled();
       }
       final answer = await _inner.send(request).timeout(_patience);
+      checkClock(answer.headers['date']);
       return _alive(
         answer,
         _withEvents.any(path.contains)
@@ -115,6 +117,23 @@ class Net extends http.BaseClient {
     } finally {
       _giveTurn();
     }
+  }
+
+  /// Насколько часы телефона расходятся с сервером. Время сообщений ставит
+  /// сервер, и с неверными часами свежий вызов казался бы давно прошедшим.
+  static Duration _skew = Duration.zero;
+  static DateTime now() => DateTime.now().add(_skew);
+
+  static final _date = DateFormat('EEE, dd MMM yyyy HH:mm:ss', 'en_US');
+
+  @visibleForTesting
+  static void checkClock(String? date) {
+    if (date == null) return;
+    final server = _date.tryParse(date.replaceAll(' GMT', ''), true);
+    if (server == null) return;
+    final skew = server.difference(DateTime.now());
+    // В заголовке только целые секунды.
+    _skew = skew.abs() < const Duration(seconds: 3) ? Duration.zero : skew;
   }
 
   static const _withEvents = {

@@ -311,8 +311,11 @@ class _InfoPageState extends State<InfoPage> {
                     crossAxisSpacing: 3,
                   ),
                   itemCount: pictures.length,
-                  itemBuilder: (context, i) =>
-                      _Cell(pictures[i], key: ValueKey(pictures[i].eventId)),
+                  itemBuilder: (context, i) => _Cell(
+                    pictures[i],
+                    photos: pictures,
+                    key: ValueKey(pictures[i].eventId),
+                  ),
                 ),
               ],
               const SliverToBoxAdapter(child: SizedBox(height: 40)),
@@ -435,7 +438,10 @@ class _SafetyRow extends StatelessWidget {
 
 class _Cell extends StatelessWidget {
   final Event event;
-  const _Cell(this.event, {super.key});
+
+  /// Все снимки карточки: в открытом фото их можно листать.
+  final List<Event> photos;
+  const _Cell(this.event, {super.key, required this.photos});
 
   @override
   Widget build(BuildContext context) {
@@ -450,7 +456,7 @@ class _Cell extends StatelessWidget {
                   builder: (_) => VideoPage(event),
                 ),
               )
-            : openPhoto(context, event),
+            : openPhoto(context, event, photos: photos),
         child: Stack(
           fit: StackFit.expand,
           children: [

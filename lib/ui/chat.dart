@@ -846,8 +846,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  /// Долгий рассказ не должен пропасть от случайного касания корзины.
+  Future<void> _dropRecording() async {
+    if (_recorder.length < const Duration(seconds: 5) || await _surelyDrop()) {
+      await _recorder.cancel();
+    }
+  }
+
   /// Выход из чата не должен молча стереть недосказанное.
   Future<void> _leaveRecording() async {
+    if (!await _surelyDrop()) return;
+    await _recorder.cancel();
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<bool> _surelyDrop() async {
     final drop = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -857,7 +870,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Продолжить'),
+            child: const Text('Оставить'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
@@ -866,9 +879,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ],
       ),
     );
-    if (drop != true) return;
-    await _recorder.cancel();
-    if (mounted) Navigator.of(context).pop();
+    return drop ?? false;
   }
 
   void _attach() => showModalBottomSheet<void>(
@@ -1073,6 +1084,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               unawaited(saveToGallery(context, [event]));
             },
           ),
+        if (event.messageType == MessageTypes.File && event.status.isSent)
+          ListTile(
+            leading: const Icon(Icons.ios_share_rounded),
+            title: const Text('Сохранить или поделиться'),
+            onTap: () {
+              Navigator.pop(sheet);
+              unawaited(shareFile(context, event));
+            },
+          ),
         if (_together(event) case final album when album.length > 1)
           ListTile(
             leading: const Icon(Icons.photo_library_rounded),
@@ -1217,7 +1237,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           RecordingBar(
                             recorder: _recorder,
                             holding: _holding,
-                            onCancel: () => unawaited(_recorder.cancel()),
+                            onCancel: () => unawaited(_dropRecording()),
                             onSend: () => unawaited(_sendVoice()),
                           ),
                       ],

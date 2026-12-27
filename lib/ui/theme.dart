@@ -166,7 +166,14 @@ ThemeData buildTheme(Brightness brightness) {
 /// Кобальтовое поле с тёплым светом: шапка главных экранов.
 class SkyField extends StatelessWidget {
   final Widget child;
-  const SkyField({super.key, required this.child});
+
+  /// Откуда идёт тёплый свет. Он не должен прятаться под соседним листом.
+  final Alignment light;
+  const SkyField({
+    super.key,
+    required this.child,
+    this.light = const Alignment(1.1, 1.1),
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -184,7 +191,7 @@ class SkyField extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: RadialGradient(
-            center: const Alignment(1.1, 1.1),
+            center: light,
             radius: 1.1,
             colors: [
               peach.withValues(alpha: dark ? .3 : .6),

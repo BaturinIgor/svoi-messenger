@@ -132,12 +132,15 @@ class SettingsPage extends StatelessWidget {
                     : 'Текста сообщений в уведомлениях нет.',
               ),
             ],
-            const _Title('Звонки'),
-            _Switch(
-              title: 'Мелодия звонка',
-              value: prefs.ringtone,
-              onChanged: (v) => prefs.change(() => prefs.ringtone = v),
-            ),
+            // На iPhone звонит сама система, выключить её отсюда нельзя.
+            if (!Phone.ios) ...[
+              const _Title('Звонки'),
+              _Switch(
+                title: 'Мелодия звонка',
+                value: prefs.ringtone,
+                onChanged: (v) => prefs.change(() => prefs.ringtone = v),
+              ),
+            ],
             const _Title('Если что-то не работает'),
             const _Note(
               'В отчёте только технические ошибки с последнего запуска. '

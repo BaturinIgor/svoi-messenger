@@ -526,6 +526,12 @@ class _ShowKeyPageState extends State<ShowKeyPage> {
               onPressed: () => setState(() => _checking = true),
               child: const Text('Ключ сохранён'),
             ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () =>
+                  unawaited(Session.instance.confirmKeySaved(later: true)),
+              child: const Text('Сделаю позже'),
+            ),
           ],
   );
 }
