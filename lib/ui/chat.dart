@@ -96,6 +96,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   late final bool _hadUnread = room.notificationCount > 0;
   bool _farDown = false;
   StreamSubscription<SyncUpdate>? _keysWatch;
+  StreamSubscription<SyncUpdate>? _gapWatch;
 
   Room get room => widget.room;
   Guard get _guard => Session.instance.guard;
@@ -115,6 +116,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   false),
         )
         .listen((_) => unawaited(_check()));
+    // После долгого молчания сервер присылает только последние сообщения, и
+    // библиотека молча выбрасывает из открытой ленты всё остальное, вместе с
+    // ещё не ушедшими своими. Ленту собираем заново.
+    _gapWatch = room.client.onSync.stream
+        .where((sync) => sync.rooms?.join?[room.id]?.timeline?.limited == true)
+        .listen((_) => unawaited(_reload()));
     unawaited(_check());
     WidgetsBinding.instance.addObserver(this);
     Phone.instance.openRoom = room.id;
@@ -194,6 +201,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (_hadUnread) await _showUnread();
     _settled = true;
     if (mounted) _markRead();
+  }
+
+  Future<void> _reload() async {
+    try {
+      final fresh = await room.getTimeline(onUpdate: _onUpdate);
+      if (!mounted) return fresh.cancelSubscriptions();
+      _timeline?.cancelSubscriptions();
+      setState(() => _timeline = fresh);
+      Logs().i('Лента собрана заново после перерыва');
+      if (_visible().length < 20) unawaited(_loadHistory());
+      _markRead();
+    } catch (e) {
+      Logs().w('Лента не обновилась после перерыва', e);
+    }
   }
 
   void _onUpdate() {
@@ -1168,6 +1189,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _guard.removeListener(_onGuard);
     AppLock.instance.removeListener(_markRead);
     unawaited(_keysWatch?.cancel());
+    unawaited(_gapWatch?.cancel());
     _typingTimer?.cancel();
     _keepDraft();
     _recorder.dispose();
