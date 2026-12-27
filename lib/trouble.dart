@@ -14,7 +14,11 @@ String troubleReport() {
     kIsWeb
         ? 'Браузер'
         : '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
-    for (final e in Logs().outputEvents.reversed.take(60))
+    // Подробные записи библиотеки могут содержать ключи, их не берём.
+    for (final e
+        in Logs().outputEvents.reversed
+            .where((e) => e.level.index <= Level.warning.index)
+            .take(60))
       hidePrivate('${e.level.name}: ${e.title} ${e.exception ?? ''}'),
   ];
   return lines.join('\n');

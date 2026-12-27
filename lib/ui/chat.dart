@@ -13,6 +13,7 @@ import '../prefs.dart';
 import '../reactions.dart';
 import '../session.dart';
 import '../stickers.dart';
+import 'photo.dart';
 import 'scene.dart';
 import 'theme.dart';
 import 'trust.dart';
@@ -1041,7 +1042,10 @@ class _Bubble extends StatelessWidget {
                     if (photo) ...[
                       ClipRRect(
                         borderRadius: BorderRadius.circular(18),
-                        child: Photo(event, preview: true),
+                        child: Hero(
+                          tag: photoTag(event),
+                          child: Photo(event, preview: true),
+                        ),
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(8, 4, 6, 2),
@@ -1110,22 +1114,7 @@ class _Bubble extends StatelessWidget {
     );
   }
 
-  void _openPhoto(BuildContext context) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      fullscreenDialog: true,
-      builder: (_) => Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
-          backgroundColor: Colors.black,
-          foregroundColor: Colors.white,
-        ),
-        body: InteractiveViewer(
-          maxScale: 5,
-          child: Center(child: Photo(event, preview: false)),
-        ),
-      ),
-    ),
-  );
+  void _openPhoto(BuildContext context) => openPhoto(context, event);
 }
 
 class _ReactionRow extends StatelessWidget {
@@ -1233,94 +1222,6 @@ class _Quote extends StatelessWidget {
       );
     },
   );
-}
-
-/// Фото расшифровывается на телефоне; в ленте показывается уменьшенная копия.
-class Photo extends StatefulWidget {
-  final Event event;
-  final bool preview;
-  const Photo(this.event, {super.key, required this.preview});
-
-  @override
-  State<Photo> createState() => _PhotoState();
-}
-
-class _PhotoState extends State<Photo> {
-  late Future<Uint8List> _bytes = _load();
-
-  Future<Uint8List> _load() =>
-      Photos.load(widget.event, small: widget.preview).catchError((Object e) {
-        Logs().w('Фото не открылось', e);
-        throw e;
-      });
-
-  @override
-  Widget build(BuildContext context) {
-    final info = widget.event.infoMap;
-    final w = (info['w'] as num?)?.toDouble() ?? 4;
-    final h = (info['h'] as num?)?.toDouble() ?? 3;
-    final ratio = (w > 0 && h > 0 ? w / h : 4 / 3).clamp(.6, 2.2);
-    final image = FutureBuilder(
-      future: _bytes,
-      initialData: Photos.cached(widget.event, small: widget.preview),
-      builder: (context, snapshot) {
-        final bytes = snapshot.data;
-        if (bytes == null && snapshot.hasError) {
-          return Center(
-            child: TextButton.icon(
-              onPressed: () => setState(() => _bytes = _load()),
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Загрузить ещё раз'),
-            ),
-          );
-        }
-        if (bytes == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        return Image.memory(
-          bytes,
-          fit: widget.preview ? BoxFit.cover : BoxFit.contain,
-          gaplessPlayback: true,
-          semanticLabel: 'Фото',
-          errorBuilder: (_, _, _) =>
-              const Center(child: Icon(Icons.broken_image_outlined, size: 40)),
-        );
-      },
-    );
-    if (!widget.preview) return image;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 320),
-      child: AspectRatio(
-        aspectRatio: ratio.toDouble(),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            image,
-            if (widget.event.status == EventStatus.sending)
-              const Center(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Color(0x8C000000),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.all(12),
-                    child: SizedBox.square(
-                      dimension: 26,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        color: Colors.white,
-                        semanticsLabel: 'Отправляется',
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _Composer extends StatelessWidget {
