@@ -57,13 +57,34 @@ class Phone {
   /// возвращении в приложение.
   Future<void> look() async {
     if (!ios && !android) return;
-    await _try(
-      () async =>
-          trouble.value = await _channel.invokeMethod<String>('trouble'),
-    );
+    await _try(() async {
+      final asked = await _channel.invokeMethod<String>('trouble');
+      // Сервер мог не принять адрес телефона: без связи или пока его не
+      // обновили. Тогда закрытый телефон не зазвонит, и молчать об этом нельзя.
+      if (_refused.isNotEmpty) await _register();
+      trouble.value = asked ?? (_refused.isEmpty ? null : 'server');
+    });
   }
 
-  Future<void> fix() => _tell('fix');
+  Future<void> fix() => trouble.value == 'server' ? look() : _tell('fix');
+
+  /// Адреса этого телефона, которые сервер ещё не принял.
+  final _refused = <String>{};
+
+  Future<void> _register() async {
+    await _registerPusher();
+    await _registerVoip();
+  }
+
+  Future<void> _offer(String what, Future<void> Function() send) async {
+    try {
+      await send();
+      _refused.remove(what);
+    } catch (e) {
+      Logs().w('Сервер не принял адрес телефона: $what', e);
+      _refused.add(what);
+    }
+  }
 
   String? _token;
   String? _voip;
@@ -127,8 +148,8 @@ class Phone {
     unawaited(_quietCalls());
     await _tell('settle');
     if (android) return _listenMessages();
-    await _registerPusher();
-    await _registerVoip();
+    await _register();
+    await look();
   }
 
   /// Выход из аккаунта: этот телефон больше не будить.
@@ -137,6 +158,7 @@ class Phone {
     _messages = null;
     unawaited(_missed?.cancel());
     _missed = null;
+    _refused.clear();
     await _tell('leave');
     if (_token case final token?) {
       await _try(
@@ -151,7 +173,8 @@ class Phone {
   Future<void> _registerPusher() async {
     final token = _token;
     if (token == null || !_client.isLogged()) return;
-    await _try(
+    await _offer(
+      'push',
       () => _client.postPusher(
         Pusher(
           appId: _appId,
@@ -175,7 +198,7 @@ class Phone {
   Future<void> _registerVoip() async {
     final token = _voip;
     if (token == null || !_client.isLogged()) return;
-    await _try(() => _post('voip', {'token': token}));
+    await _offer('voip', () => _post('voip', {'token': token}));
   }
 
   /// Будит закрытые телефоны собеседников. Обычный вызов уже ушёл в чат,
@@ -266,7 +289,11 @@ class Phone {
     if (android) await _tell('minimized');
   }
 
-  Future<void> ended(String id) => _tell('ended', {'id': id});
+  Future<void> ended(String id) => _tell('ended', {
+    'id': id,
+    // Закончился чужой вызов, а разговор на экране идёт дальше.
+    'talking': ![null, id].contains(Calls.instance.current?.id),
+  });
 
   Map<String, Object?> _about(ActiveCall call) => {
     'id': call.id,

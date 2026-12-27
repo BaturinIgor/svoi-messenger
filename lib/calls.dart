@@ -192,7 +192,20 @@ class Calls extends ChangeNotifier {
       _woken.remove(id);
       if (current?.id != id) unawaited(Phone.instance.ended(id));
     });
-    unawaited(_client.oneShotSync().catchError((Object _) {}));
+    unawaited(_catchUp());
+  }
+
+  /// После сна телефона прежний запрос новостей висит на мёртвом соединении
+  /// до сорока секунд. Вызов столько не ждёт, поэтому спрашиваем заново.
+  Future<void> _catchUp() async {
+    try {
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        await _client.abortSync().timeout(const Duration(seconds: 3));
+      }
+    } catch (e) {
+      Logs().w('Прежний запрос не остановился', e);
+    }
+    _client.backgroundSync = true;
   }
 
   Future<void> answerFromSystem(String id) async {

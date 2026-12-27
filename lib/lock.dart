@@ -121,8 +121,10 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
       problem = switch (e.code) {
         LocalAuthExceptionCode.userCanceled ||
         LocalAuthExceptionCode.systemCanceled ||
-        LocalAuthExceptionCode.timeout ||
-        LocalAuthExceptionCode.authInProgress => null,
+        LocalAuthExceptionCode.timeout => null,
+        LocalAuthExceptionCode.authInProgress =>
+          'Прошлая проверка не закончилась. Смахните «Свои» в списке '
+              'приложений и откройте снова.',
         LocalAuthExceptionCode.temporaryLockout ||
         LocalAuthExceptionCode.biometricLockout =>
           'Слишком много попыток. Подождите минуту или разблокируйте '
@@ -160,6 +162,8 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
       // Экран уничтожен вместе с вопросом, ответа на него уже не будет.
       _asking = false;
       _question++;
+      // Плагин на Android может считать, что вопрос ещё на экране.
+      unawaited(_auth.stopAuthentication().catchError((Object _) => false));
       if (enabled) locked = true;
     }
     if (visible) {

@@ -514,6 +514,7 @@ class _NoticeLineState extends State<NoticeLine> with WidgetsBindingObserver {
       final text = switch (trouble) {
         'off' => 'Уведомления выключены: вы не узнаете о сообщениях',
         'screen' => 'Звонок не покажется на заблокированном экране',
+        'server' => 'Закрытый телефон пока не зазвонит: сервер не ответил',
         'battery' => 'Телефон экономит заряд: звонки могут опаздывать',
         _ => null,
       };
@@ -540,7 +541,9 @@ class _NoticeLineState extends State<NoticeLine> with WidgetsBindingObserver {
                       ),
                       TextButton(
                         onPressed: () => unawaited(Phone.instance.fix()),
-                        child: const Text('Исправить'),
+                        child: Text(
+                          trouble == 'server' ? 'Повторить' : 'Исправить',
+                        ),
                       ),
                     ],
                   ),

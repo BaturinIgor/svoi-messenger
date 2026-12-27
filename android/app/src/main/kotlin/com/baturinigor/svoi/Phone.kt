@@ -144,7 +144,7 @@ object Phone {
             "minimized" -> screen.get()?.overLock(false)
             "ended" -> {
                 hush(id)
-                screen.get()?.overLock(false)
+                if (call.argument<Boolean>("talking") != true) screen.get()?.overLock(false)
             }
         }
     }
