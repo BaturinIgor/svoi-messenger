@@ -44,10 +44,12 @@ class WelcomePage extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 14),
-                            const Text(
+                            Text(
                               'Сообщения и звонки только для вашей семьи. '
                               'Прочитать и услышать их можете только вы.',
-                              style: TextStyle(
+                              textScaler: MediaQuery.textScalerOf(context)
+                                  .clamp(maxScaleFactor: 1.2),
+                              style: const TextStyle(
                                 fontSize: 18,
                                 height: 1.4,
                                 color: Color(0xF2FFFFFF),
@@ -62,7 +64,10 @@ class WelcomePage extends StatelessWidget {
                               ),
                               onPressed: () =>
                                   _open(context, const RegisterPage()),
-                              child: const Text('У меня есть приглашение'),
+                              child: const Text(
+                                'У меня есть приглашение',
+                                textAlign: TextAlign.center,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             SizedBox(
@@ -73,7 +78,10 @@ class WelcomePage extends StatelessWidget {
                                 ),
                                 onPressed: () =>
                                     _open(context, const LoginPage()),
-                                child: const Text('Войти в свой аккаунт'),
+                                child: const Text(
+                                  'Войти в свой аккаунт',
+                                  textAlign: TextAlign.center,
+                                ),
                               ),
                             ),
                           ],

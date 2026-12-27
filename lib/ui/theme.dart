@@ -73,6 +73,7 @@ ThemeData buildTheme(Brightness brightness) {
         backgroundColor: dark ? const Color(0xFF3F5CFF) : cobalt,
         foregroundColor: Colors.white,
         minimumSize: const Size.fromHeight(56),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         shape: const StadiumBorder(),
         textStyle: const TextStyle(
           fontFamily: 'Golos',
