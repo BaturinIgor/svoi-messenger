@@ -30,6 +30,36 @@ jobs:
       ISSUER: ${{ secrets.ASC_ISSUER_ID }}
     steps:
       - uses: actions/checkout@v4
+      # Ключ проверяем до сборки: иначе ошибка в нём видна только через четверть часа.
+      - name: Ключ Apple
+        env:
+          KEY: ${{ secrets.ASC_PRIVATE_KEY || secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER" ] || [ -z "$KEY" ]; then echo "Секретов нет."; exit 0; fi
+          ruby <<'RUBY'
+          # encoding: utf-8
+          require 'openssl'; require 'json'; require 'net/http'
+          body = ENV['KEY'].delete("\r").lines.reject { |l| l.include?('PRIVATE KEY') }.join.gsub(/\s/, '')
+          pem = "-----BEGIN PRIVATE KEY-----\n#{body.scan(/.{1,64}/).join("\n")}\n-----END PRIVATE KEY-----\n"
+          begin
+            key = OpenSSL::PKey.read(pem)
+          rescue OpenSSL::PKey::PKeyError, ArgumentError
+            abort '::error::ASC_PRIVATE_KEY не читается: нужен весь текст файла AuthKey_….p8'
+          end
+          b64 = ->(x) { [x].pack('m0').tr('+/', '-_').delete('=') }
+          now = Time.now.to_i
+          head = { alg: 'ES256', kid: ENV['KEY_ID'].strip, typ: 'JWT' }
+          load = { iss: ENV['ISSUER'].strip, iat: now, exp: now + 600, aud: 'appstoreconnect-v1' }
+          data = [head, load].map { |h| b64.(JSON.generate(h)) }.join('.')
+          der = key.sign(OpenSSL::Digest.new('SHA256'), data)
+          raw = OpenSSL::ASN1.decode(der).value.map { |i| i.value.to_s(2).rjust(32, "\0") }.join
+          uri = URI("https://api.appstoreconnect.apple.com/v1/apps?filter%5BbundleId%5D=#{ENV['BUNDLE']}")
+          req = Net::HTTP::Get.new(uri, 'Authorization' => "Bearer #{data}.#{b64.(raw)}")
+          res = Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |h| h.request(req) }
+          abort "::error::Apple не приняла ключ: ответ #{res.code}" unless res.code == '200'
+          abort "::error::В App Store Connect нет приложения #{ENV['BUNDLE']}" if JSON.parse(res.body)['data'].empty?
+          puts 'Ключ принят, приложение найдено.'
+          RUBY
       - name: Xcode 26 или новее
         run: |
           X=$(ls -d /Applications/Xcode_*.app | grep -E '/Xcode_(2[6-9]|[3-9][0-9])[0-9.]*\.app$' | sort -V | tail -1)
