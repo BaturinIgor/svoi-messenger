@@ -8,6 +8,7 @@ import 'package:matrix/matrix.dart';
 
 import '../calls.dart';
 import '../guard.dart';
+import '../photos.dart';
 import '../prefs.dart';
 import '../reactions.dart';
 import '../session.dart';
@@ -251,29 +252,62 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ?.tryGet<String>('body');
   }
 
-  Future<void> _sendPhoto(ImageSource source) async {
+  Future<void> _sendPhotos(ImageSource source) async {
+    final picker = ImagePicker();
+    final List<XFile> picked;
     try {
-      final picked = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 1920,
-        maxHeight: 1920,
-        imageQuality: 85,
-      );
-      if (picked == null || !await _check()) return;
-      final file = await MatrixImageFile.create(
-        bytes: await picked.readAsBytes(),
-        name: 'photo.jpg',
-        mimeType: picked.mimeType ?? 'image/jpeg',
-        nativeImplementations: room.client.nativeImplementations,
-      );
-      await room.sendFileEvent(file);
-    } on PlatformException {
-      if (mounted) {
-        showMessage(context, 'Разрешите доступ к фото в настройках телефона');
+      if (source == ImageSource.camera) {
+        final shot = await picker.pickImage(
+          source: source,
+          maxWidth: 2048,
+          maxHeight: 2048,
+          imageQuality: 85,
+        );
+        picked = [?shot];
+      } else {
+        picked = await picker.pickMultiImage(
+          maxWidth: 2048,
+          maxHeight: 2048,
+          imageQuality: 85,
+          limit: 10,
+        );
       }
-    } catch (e) {
-      Logs().w('Фото не отправилось', e);
-      if (mounted) showMessage(context, 'Фото не отправилось');
+    } on PlatformException catch (e) {
+      Logs().w('Фото не открылись', e);
+      if (mounted) {
+        showMessage(
+          context,
+          source == ImageSource.camera
+              ? 'Разрешите доступ к камере в настройках телефона'
+              : 'Не получилось открыть фото',
+        );
+      }
+      return;
+    }
+    if (picked.isEmpty || !await _check()) return;
+    final reply = _replyTo;
+    if (mounted) setState(() => _replyTo = null);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    // Фото уходят по одному и в том порядке, в каком их выбрали.
+    for (final (i, file) in picked.indexed) {
+      try {
+        final photo = await Photos.prepare(
+          await file.readAsBytes(),
+          'photo.jpg',
+        );
+        final id = room.client.generateUniqueTransactionId();
+        Photos.remember(id, photo);
+        await room.sendFileEvent(
+          photo.full,
+          thumbnail: photo.small,
+          txid: id,
+          inReplyTo: i == 0 ? reply : null,
+        );
+      } catch (e) {
+        // Само фото остаётся в чате с кнопкой повтора.
+        Logs().w('Фото не отправилось', e);
+        if (mounted) showMessage(context, sendProblem(e));
+      }
     }
   }
 
@@ -289,7 +323,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             title: const Text('Выбрать фото'),
             onTap: () {
               Navigator.pop(sheet);
-              unawaited(_sendPhoto(ImageSource.gallery));
+              unawaited(_sendPhotos(ImageSource.gallery));
             },
           ),
           ListTile(
@@ -297,7 +331,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             title: const Text('Сфотографировать'),
             onTap: () {
               Navigator.pop(sheet);
-              unawaited(_sendPhoto(ImageSource.camera));
+              unawaited(_sendPhotos(ImageSource.camera));
             },
           ),
         ],
@@ -882,7 +916,7 @@ class _Bubble extends StatelessWidget {
         genuine &&
         !event.redacted &&
         event.messageType == MessageTypes.Image &&
-        event.hasAttachment;
+        (event.hasAttachment || !event.status.isSent);
     final plain =
         genuine &&
         !event.redacted &&
@@ -1214,10 +1248,11 @@ class Photo extends StatefulWidget {
 class _PhotoState extends State<Photo> {
   late Future<Uint8List> _bytes = _load();
 
-  Future<Uint8List> _load() async =>
-      (await widget.event.downloadAndDecryptAttachment(
-        getThumbnail: widget.preview && widget.event.hasThumbnail,
-      )).bytes;
+  Future<Uint8List> _load() =>
+      Photos.load(widget.event, small: widget.preview).catchError((Object e) {
+        Logs().w('Фото не открылось', e);
+        throw e;
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -1227,17 +1262,18 @@ class _PhotoState extends State<Photo> {
     final ratio = (w > 0 && h > 0 ? w / h : 4 / 3).clamp(.6, 2.2);
     final image = FutureBuilder(
       future: _bytes,
+      initialData: Photos.cached(widget.event, small: widget.preview),
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
+        final bytes = snapshot.data;
+        if (bytes == null && snapshot.hasError) {
           return Center(
-            child: IconButton(
-              tooltip: 'Загрузить ещё раз',
+            child: TextButton.icon(
               onPressed: () => setState(() => _bytes = _load()),
               icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Загрузить ещё раз'),
             ),
           );
         }
-        final bytes = snapshot.data;
         if (bytes == null) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -1246,13 +1282,43 @@ class _PhotoState extends State<Photo> {
           fit: widget.preview ? BoxFit.cover : BoxFit.contain,
           gaplessPlayback: true,
           semanticLabel: 'Фото',
+          errorBuilder: (_, _, _) =>
+              const Center(child: Icon(Icons.broken_image_outlined, size: 40)),
         );
       },
     );
     if (!widget.preview) return image;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 320),
-      child: AspectRatio(aspectRatio: ratio.toDouble(), child: image),
+      child: AspectRatio(
+        aspectRatio: ratio.toDouble(),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            image,
+            if (widget.event.status == EventStatus.sending)
+              const Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Color(0x8C000000),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox.square(
+                      dimension: 26,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: Colors.white,
+                        semanticsLabel: 'Отправляется',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

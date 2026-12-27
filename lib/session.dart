@@ -14,6 +14,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 
 import 'guard.dart';
 import 'lock.dart';
+import 'photos.dart';
 import 'prefs.dart';
 
 /// Что сейчас должен видеть человек.
@@ -85,12 +86,10 @@ class Session extends ChangeNotifier {
     client = Client(
       'Свои',
       database: await _openDatabase(),
-      nativeImplementations: kIsWeb
-          ? NativeImplementations.dummy
-          : NativeImplementationsIsolate(
-              compute,
-              vodozemacInit: () => vod.init(),
-            ),
+      // Без фоновых потоков: на iPhone расшифровка фото в них не
+      // заканчивалась, и вместо снимка вечно крутилось ожидание. Шифрует код
+      // на Rust, даже большое фото занимает у него доли секунды.
+      nativeImplementations: NativeImplementations.dummy,
       // Ключи сообщений получают только устройства, которые подтвердил сам
       // владелец. Иначе сервер мог бы подключить к переписке своё.
       shareKeysWith: ShareKeysWith.crossVerified,
@@ -100,6 +99,7 @@ class Session extends ChangeNotifier {
     client.onUiaRequest.stream.listen(_confirmWithPassword);
     client.onSync.stream.listen((_) => _acceptInvites());
     client.onLoginStateChanged.stream.listen((state) {
+      if (state == LoginState.loggedOut) Photos.clear();
       if (state == LoginState.loggedOut && stage != Stage.loading) {
         _go(Stage.welcome);
       }

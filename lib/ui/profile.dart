@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:matrix/matrix.dart';
 
 import '../lock.dart';
 import '../session.dart';
+import 'crop.dart';
 import 'invites.dart';
 import 'settings.dart';
 import 'theme.dart';
@@ -22,22 +22,22 @@ class _ProfilePageState extends State<ProfilePage> {
   Client get _client => Session.instance.client;
   late Future<Profile> _me = _client.fetchOwnProfile();
 
-  void _reload() => setState(() => _me = _client.fetchOwnProfile());
+  /// Библиотека помнит профиль сутки, поэтому после правки спрашиваем сервер.
+  void _reload() => setState(
+    () => _me = _client.getProfileFromUserId(
+      _client.userID!,
+      maxCacheAge: Duration.zero,
+    ),
+  );
 
   Future<void> _changePhoto() async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 640,
-      maxHeight: 640,
-      imageQuality: 85,
-    );
-    if (picked == null) return;
     try {
-      await _client.setAvatar(
-        MatrixImageFile(bytes: await picked.readAsBytes(), name: 'avatar.jpg'),
-      );
+      final face = await pickFace(context);
+      if (face == null) return;
+      await _client.setAvatar(MatrixImageFile(bytes: face, name: 'avatar.jpg'));
       if (mounted) _reload();
-    } catch (_) {
+    } catch (e) {
+      Logs().w('Аватар не сохранился', e);
       if (mounted) showMessage(context, 'Фото не сохранилось');
     }
   }

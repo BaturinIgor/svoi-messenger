@@ -1,9 +1,12 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../lock.dart';
 import '../prefs.dart';
+import '../trouble.dart';
 import 'scene.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -114,6 +117,19 @@ class SettingsPage extends StatelessWidget {
               title: 'Мелодия звонка',
               value: prefs.ringtone,
               onChanged: (v) => prefs.change(() => prefs.ringtone = v),
+            ),
+            const _Title('Если что-то не работает'),
+            const _Note(
+              'В отчёте только технические ошибки с последнего запуска. '
+              'Сообщений, фото и ключей в нём нет.',
+            ),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: troubleReport()));
+                if (context.mounted) showMessage(context, 'Отчёт скопирован');
+              },
+              icon: const Icon(Icons.copy_rounded),
+              label: const Text('Скопировать отчёт'),
             ),
           ],
         );

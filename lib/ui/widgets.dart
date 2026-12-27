@@ -161,6 +161,12 @@ void showMessage(BuildContext context, String text) =>
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
 
+/// Почему файл не ушёл, словами для человека.
+String sendProblem(Object e) => switch (e) {
+  FileTooBigMatrixException() => 'Файл слишком большой',
+  _ => 'Не отправилось. Проверьте интернет и нажмите на сообщение',
+};
+
 /// Страница с полями: прокручивается, не шире удобной для чтения.
 class FormPage extends StatelessWidget {
   final PreferredSizeWidget? appBar;

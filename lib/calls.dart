@@ -261,13 +261,29 @@ class Calls extends ChangeNotifier {
       discardFrameWhenCryptorNotReady: true,
     );
     await keys.setSharedKey(call.key);
+    final group = !call.room.isDirectChat;
     final media = lk.Room(
       roomOptions: lk.RoomOptions(
-        adaptiveStream: true,
-        dynacast: true,
+        // Вдвоём идёт один поток в полном качестве. Несколько размеров сразу
+        // нужны группе: каждому приходит тот, что подходит его экрану и связи.
+        adaptiveStream: group,
+        dynacast: group,
         encryption: lk.E2EEOptions(keyProvider: keys),
         defaultCameraCaptureOptions: const lk.CameraCaptureOptions(
-          params: lk.VideoParametersPresets.h540_169,
+          params: lk.VideoParametersPresets.h720_169,
+        ),
+        defaultVideoPublishOptions: lk.VideoPublishOptions(
+          // iPhone сжимает H.264 отдельной микросхемой, а VP8 процессором:
+          // телефон греется, и картинка дёргается.
+          videoCodec: defaultTargetPlatform == TargetPlatform.iOS && !kIsWeb
+              ? 'h264'
+              : 'vp8',
+          videoEncoding: lk.VideoEncoding(
+            maxBitrate: group ? 1500 * 1000 : 2500 * 1000,
+            maxFramerate: 30,
+          ),
+          simulcast: group,
+          degradationPreference: lk.DegradationPreference.balanced,
         ),
       ),
     );
