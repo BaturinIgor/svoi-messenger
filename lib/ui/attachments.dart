@@ -138,7 +138,7 @@ class VoiceTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            if (current)
+            if (current && player.playing)
               TextButton(
                 style: TextButton.styleFrom(
                   minimumSize: const Size(44, 44),
@@ -152,9 +152,10 @@ class VoiceTile extends StatelessWidget {
               )
             else
               SizedBox(
-                width: 44,
+                width: MediaQuery.textScalerOf(context).scale(44),
                 child: Text(
-                  duration(length.inSeconds),
+                  // На паузе видно, сколько осталось дослушать.
+                  duration((length - at).inSeconds),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 14,

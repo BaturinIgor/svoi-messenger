@@ -123,7 +123,7 @@ class _CallScreen extends StatelessWidget {
     final group = !call.room.isDirectChat;
     final incoming = call.phase == CallPhase.incoming;
     // На маленьком экране кнопка «Завершить» важнее крупного портрета.
-    final small = MediaQuery.sizeOf(context).height < 660;
+    final small = MediaQuery.sizeOf(context).height < 720;
     final micOn = me?.isMicrophoneEnabled() ?? true;
     final silent =
         !group &&
@@ -171,12 +171,12 @@ class _CallScreen extends StatelessWidget {
                       _Title(call),
                       if (calls.banner != null)
                         _Hint(calls.banner!)
-                      else if (calls.weak)
-                        const _Hint('Слабая связь')
                       else if (!micOn)
                         const _Hint('Ваш микрофон выключен')
                       else if (silent)
-                        const _Hint('У собеседника выключен микрофон'),
+                        const _Hint('У собеседника выключен микрофон')
+                      else if (calls.weak)
+                        const _Hint('Слабая связь'),
                       const Spacer(flex: 2),
                       if (cameraOn && _videoOf(me!) != null)
                         _Myself(

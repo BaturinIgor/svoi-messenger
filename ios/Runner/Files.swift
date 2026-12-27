@@ -16,7 +16,11 @@ final class Files: NSObject, QLPreviewControllerDataSource {
     // Открытый файл не должен остаться поверх замка.
     NotificationCenter.default.addObserver(
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
-    ) { [weak self] _ in self?.preview?.dismiss(animated: false) }
+    ) { [weak self] _ in self?.close() }
+    // Разговор рисует само приложение, под документом его не было бы видно.
+    NotificationCenter.default.addObserver(
+      forName: Phone.callStarted, object: nil, queue: .main
+    ) { [weak self] _ in self?.close() }
     channel.setMethodCallHandler { [weak self] request, result in
       let args = request.arguments as? [String: Any]
       if request.method == "busy" {
@@ -38,6 +42,11 @@ final class Files: NSObject, QLPreviewControllerDataSource {
       default: result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  /// Закрывает документ вместе со всем, что открыто поверх него.
+  private func close() {
+    preview?.presentingViewController?.dismiss(animated: false)
   }
 
   /// Просит iOS дать дослать начатое, когда приложение свернули.

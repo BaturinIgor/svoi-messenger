@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../session.dart';
 import 'attachments.dart';
 import 'photo.dart';
 
@@ -111,7 +112,9 @@ class Pictures extends StatelessWidget {
   }
 
   Widget _cell(BuildContext context, Event event) {
-    final failed = event.status.isError;
+    // Пока телефон досылает сам, рядом стоят часы: тревожить человека рано.
+    final failed =
+        event.status.isError && Session.instance.outbox.gaveUp(event);
     return Material(
       color: const Color(0x22808080),
       child: InkWell(

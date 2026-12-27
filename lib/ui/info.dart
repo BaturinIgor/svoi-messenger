@@ -388,18 +388,36 @@ class _SafetyRow extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Session.instance.guard,
     builder: (context, _) {
-      final verified = Session.instance.guard.isVerified(person);
+      final guard = Session.instance.guard;
+      final verified = guard.isVerified(person);
+      final changed = guard.isChanged(person);
       return Padding(
         padding: const EdgeInsets.only(top: 8),
         child: ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 20),
           leading: Icon(
-            verified ? Icons.verified_user_rounded : Icons.lock_rounded,
-            color: verified ? mint : null,
+            changed
+                ? Icons.gpp_maybe_rounded
+                : verified
+                ? Icons.verified_user_rounded
+                : Icons.lock_rounded,
+            color: changed
+                ? Theme.of(context).colorScheme.error
+                : verified
+                ? mint
+                : null,
           ),
-          title: Text(verified ? 'Код сверен' : 'Чат зашифрован'),
+          title: Text(
+            changed
+                ? 'Ключ сменился'
+                : verified
+                ? 'Код сверен'
+                : 'Чат зашифрован',
+          ),
           subtitle: Text(
-            verified
+            changed
+                ? 'Проверьте по телефону, что это $name'
+                : verified
                 ? 'Это точно $name, вас никто не подслушивает'
                 : 'Сверьте код, чтобы убедиться, что это $name',
           ),

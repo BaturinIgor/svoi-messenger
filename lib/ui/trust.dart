@@ -142,11 +142,20 @@ class _MembersListState extends State<MembersList> {
                     size: 46,
                   ),
                   title: Text(user.calcDisplayname()),
-                  subtitle: Text(
-                    user.membership == Membership.invite
-                        ? 'Приглашён'
-                        : _state(user.id),
-                  ),
+                  // Обычное состояние не подписываем, чтобы тревога была видна.
+                  subtitle: switch (user.membership == Membership.invite
+                      ? 'Приглашён'
+                      : _state(user.id)) {
+                    null => null,
+                    final state => Text(
+                      state,
+                      style: Session.instance.guard.isChanged(user.id)
+                          ? TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            )
+                          : null,
+                    ),
+                  },
                   trailing: user.canKick
                       ? IconButton(
                           tooltip: 'Убрать из группы',
@@ -169,10 +178,10 @@ class _MembersListState extends State<MembersList> {
     },
   );
 
-  String _state(String person) {
+  String? _state(String person) {
     final guard = Session.instance.guard;
     if (guard.isChanged(person)) return 'Ключ сменился';
-    return guard.isVerified(person) ? 'Код сверен' : 'Код не сверен';
+    return guard.isVerified(person) ? 'Код сверен' : null;
   }
 }
 

@@ -9,6 +9,8 @@ import UserNotifications
 /// Системный экран вызова и уведомления. Что происходит со звонком, решает
 /// приложение (lib/phone.dart), здесь только разговор с iOS.
 final class Phone: NSObject {
+  static let callStarted = Notification.Name("ru.svoi.callStarted")
+
   private struct Known {
     let id: String
     var outgoing: Bool
@@ -270,6 +272,7 @@ extension Phone: CXProviderDelegate {
   func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
     guard let call = calls[action.callUUID] else { return action.fail() }
     calls[action.callUUID]?.answered = true
+    NotificationCenter.default.post(name: Phone.callStarted, object: nil)
     prepareSound(video: false)
     send("answer", ["id": call.id])
     action.fulfill()
