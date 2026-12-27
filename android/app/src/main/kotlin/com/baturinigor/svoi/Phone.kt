@@ -141,6 +141,7 @@ object Phone {
             )
             "fix" -> fix()
             "answered" -> hush(id)
+            "minimized" -> screen.get()?.overLock(false)
             "ended" -> {
                 hush(id)
                 screen.get()?.overLock(false)

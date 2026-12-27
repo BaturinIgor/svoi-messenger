@@ -110,6 +110,7 @@ class Calls extends ChangeNotifier {
     final call = current;
     if (call == null || call.phase == CallPhase.incoming) return;
     minimized = true;
+    unawaited(Phone.instance.minimized());
     super.notifyListeners();
   }
 

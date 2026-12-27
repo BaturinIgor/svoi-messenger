@@ -196,6 +196,13 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) unawaited(_load());
   }
 
+  @override
+  void didUpdateWidget(_Faces old) {
+    super.didUpdateWidget(old);
+    // Новый чат часто значит, что в семью вошёл новый человек.
+    if (old.rooms.length != widget.rooms.length) unawaited(_load());
+  }
+
   Future<void> _load() async {
     try {
       final people = await Session.instance.people();
@@ -243,13 +250,20 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
 
   /// Чат заводится, только когда человек действительно звонит или пишет.
   Future<void> _with(_Kin kin, void Function(Room room) action) async {
+    if (_opening) return;
+    _opening = true;
+    if (kin.room == null) showMessage(context, 'Открываем чат…');
     try {
       final room = kin.room ?? await Session.instance.openDirectChat(kin.id);
       if (mounted) action(room);
     } catch (_) {
       if (mounted) showMessage(context, 'Не получилось. Проверьте интернет.');
+    } finally {
+      _opening = false;
     }
   }
+
+  bool _opening = false;
 
   void _choose(BuildContext context, _Kin kin) => showModalBottomSheet<void>(
     context: context,

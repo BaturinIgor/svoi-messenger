@@ -259,6 +259,13 @@ class Phone {
   Future<void> outgoing(ActiveCall call) => _tell('outgoing', _about(call));
   Future<void> answered(ActiveCall call) => _tell('answered', _about(call));
   Future<void> talking(ActiveCall call) => _tell('talking', _about(call));
+
+  /// Под звонком открываются чаты: на заблокированном телефоне Android их
+  /// показывать нельзя.
+  Future<void> minimized() async {
+    if (android) await _tell('minimized');
+  }
+
   Future<void> ended(String id) => _tell('ended', {'id': id});
 
   Map<String, Object?> _about(ActiveCall call) => {
