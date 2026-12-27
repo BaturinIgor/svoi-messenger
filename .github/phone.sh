@@ -13,5 +13,6 @@ done
 wait $TEST
 CODE=$?
 adb logcat -d -t 400 '*:E' > shots/logcat.txt
+df -h / >> shots/test.txt
 tail -40 shots/test.txt
 exit $CODE

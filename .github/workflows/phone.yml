@@ -4,7 +4,7 @@ name: Phone
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'ios/**', '.github/workflows/**']
+    paths-ignore: ['**.md', 'ios/**', '.github/workflows/ios.yml', '.github/workflows/testflight.yml', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Место для эмулятора
         run: |
+          sudo rm -rf "$ANDROID_HOME"/ndk /usr/local/share/boost /usr/local/share/powershell /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Python
+          sudo docker image prune -af >/dev/null
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
           df -h / | tail -1
       - uses: actions/checkout@v4
