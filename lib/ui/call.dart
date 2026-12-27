@@ -505,7 +505,15 @@ class _Grid extends StatelessWidget {
               child: Row(
                 children: [
                   for (final p in people.skip(r * columns).take(columns))
-                    Expanded(child: _Tile(p, single: people.length == 1)),
+                    Expanded(
+                      child: _Tile(
+                        p,
+                        // В группе и один собеседник подписан: видно, кто это.
+                        single:
+                            people.length == 1 &&
+                            (Calls.instance.current?.room.isDirectChat ?? true),
+                      ),
+                    ),
                 ],
               ),
             ),

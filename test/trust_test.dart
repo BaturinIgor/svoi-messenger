@@ -6,40 +6,63 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('первый ключ запоминается, замена останавливает отправку', () {
     final book = TrustBook();
-    expect(book.check('чат', {'мама': 'k1', 'я': 'm'}).ok, isTrue);
-    expect(book.check('чат', {'мама': 'k1', 'я': 'm'}).ok, isTrue);
-    expect(book.check('чат', {'мама': 'k2', 'я': 'm'}).changed, {'мама'});
+    expect(
+      book.check('чат', {'мама': 'k1', 'я': 'm'}, opened: true).ok,
+      isTrue,
+    );
+    expect(
+      book.check('чат', {'мама': 'k1', 'я': 'm'}, opened: true).ok,
+      isTrue,
+    );
+    expect(book.check('чат', {'мама': 'k2', 'я': 'm'}, opened: true).changed, {
+      'мама',
+    });
     // Повторная проверка не должна молча принять новый ключ.
-    expect(book.check('чат', {'мама': 'k2', 'я': 'm'}).changed, {'мама'});
+    expect(book.check('чат', {'мама': 'k2', 'я': 'm'}, opened: true).changed, {
+      'мама',
+    });
     // И в другом чате тоже.
-    expect(book.check('другой', {'мама': 'k2'}).changed, {'мама'});
+    expect(book.check('другой', {'мама': 'k2'}, opened: true).changed, {
+      'мама',
+    });
     book.acceptKey('мама', 'k2');
-    expect(book.check('чат', {'мама': 'k2', 'я': 'm'}).ok, isTrue);
+    expect(
+      book.check('чат', {'мама': 'k2', 'я': 'm'}, opened: true).ok,
+      isTrue,
+    );
   });
 
   test('пропавший ключ считается подменой, а ещё не созданный нет', () {
     final book = TrustBook();
-    expect(book.check('чат', {'папа': null}).ok, isTrue);
-    expect(book.check('чат', {'папа': 'k'}).ok, isTrue);
-    expect(book.check('чат', {'папа': null}).changed, {'папа'});
+    expect(book.check('чат', {'папа': null}, opened: true).ok, isTrue);
+    expect(book.check('чат', {'папа': 'k'}, opened: true).ok, isTrue);
+    expect(book.check('чат', {'папа': null}, opened: true).changed, {'папа'});
   });
 
   test('новый человек в знакомом чате требует согласия', () {
     final book = TrustBook()..expect('семья', ['я', 'мама']);
     expect(
-      book.check('семья', {'я': 'a', 'мама': 'b', 'чужой': 'c'}).newcomers,
+      book.check('семья', {
+        'я': 'a',
+        'мама': 'b',
+        'чужой': 'c',
+      }, opened: true).newcomers,
       {'чужой'},
     );
     book.acceptPerson('семья', 'чужой');
     expect(
-      book.check('семья', {'я': 'a', 'мама': 'b', 'чужой': 'c'}).ok,
+      book.check('семья', {
+        'я': 'a',
+        'мама': 'b',
+        'чужой': 'c',
+      }, opened: true).ok,
       isTrue,
     );
   });
 
   test('сверка сбрасывается при смене ключа и переживает сохранение', () {
     var book = TrustBook()..setVerified('мама', 'k1', true);
-    book.check('чат', {'мама': 'k1'});
+    book.check('чат', {'мама': 'k1'}, opened: true);
     book = TrustBook.fromJson(
       jsonDecode(jsonEncode(book.toJson())) as Map<String, Object?>,
     );
@@ -86,14 +109,24 @@ void main() {
     book.check('!a', {'@mama': 'K'}, opened: false);
     expect(book.isPinned('@mama', 'K'), isTrue);
     expect(book.mayRead('@mama', 'K'), isFalse);
-    book.check('!a', {'@mama': 'K'});
+    book.check('!a', {'@mama': 'K'}, opened: true);
     expect(book.mayRead('@mama', 'K'), isTrue);
     expect(book.mayRead('@mama', 'другой'), isFalse);
   });
 
   test('после обновления прежние родные остаются своими', () {
-    final old = TrustBook()..check('!a', {'@mama': 'K'});
+    final old = TrustBook()..check('!a', {'@mama': 'K'}, opened: true);
     final json = old.toJson()..remove('opened');
     expect(TrustBook.fromJson(json).mayRead('@mama', 'K'), isTrue);
+  });
+
+  test('свой ключ с сервера не закрепляется, а неоткрытый чат не готов', () {
+    final book = TrustBook();
+    book.check('!a', {'@я': 'M', '@мама': 'K'}, opened: false, me: '@я');
+    expect(book.isPinned('@я', 'M'), isFalse);
+    expect(book.isOpened('!a'), isFalse);
+    book.acceptKey('@я', 'M');
+    book.check('!a', {'@я': 'M', '@мама': 'K'}, opened: true, me: '@я');
+    expect(book.isOpened('!a'), isTrue);
   });
 }

@@ -18,6 +18,11 @@ class RoomTrust {
   bool get ok => !open && changed.isEmpty && newcomers.isEmpty;
 }
 
+/// Сервер показывает не тот ключ, чья секретная половина у хозяина.
+class AlienKey implements Exception {
+  const AlienKey();
+}
+
 /// Помнит ключи родных. Сервер раздаёт ключи, поэтому именно он мог бы
 /// подставить чужой: первый увиденный ключ запоминается, а любая замена
 /// останавливает отправку, пока человек её не подтвердит.
@@ -95,10 +100,13 @@ class TrustBook {
   /// [members]: участник чата и его нынешний ключ. Нет ключа у того, кто ещё
   /// не закончил регистрацию; если ключ раньше был, это тоже подмена.
   /// [opened]: чат открыл сам человек, а не событие с сервера.
+  /// [me]: хозяин телефона. Свой ключ сверяется с секретом, а не с сервером,
+  /// поэтому здесь он никогда не закрепляется.
   RoomTrust check(
     String roomId,
     Map<String, String?> members, {
-    bool opened = true,
+    required bool opened,
+    String? me,
   }) {
     final known = _rooms[roomId] ??= members.keys.toSet();
     final changed = <String>{};
@@ -109,7 +117,7 @@ class TrustBook {
         changed.add(person);
       } else if (!known.contains(person)) {
         newcomers.add(person);
-      } else if (pinned == null && key != null) {
+      } else if (pinned == null && key != null && person != me) {
         _keys[person] = key;
       }
     }
@@ -121,6 +129,16 @@ class TrustBook {
       );
     }
     return RoomTrust(changed, newcomers);
+  }
+
+  /// Всем ли в чате уже можно отдавать ключи сообщений.
+  /// В личном чате собеседник без ключа ещё не закончил регистрацию: прочитать
+  /// он не сможет, поэтому ключ сначала спрашивают у сервера.
+  bool isOpened(String roomId) {
+    final people = _rooms[roomId];
+    return people != null &&
+        people.every(_opened.contains) &&
+        (people.length > 2 || people.every(_keys.containsKey));
   }
 
   /// Состав чата, который создал сам хозяин телефона.

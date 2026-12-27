@@ -124,7 +124,9 @@ class Guard extends ChangeNotifier {
   /// только закреплённые люди, поэтому проверка здесь для человека, а не для
   /// защиты.
   bool ready(Room room) =>
-      room.encrypted && (_rooms[room.id]?.ok ?? _book.knows(room.id));
+      room.encrypted &&
+      (_rooms[room.id]?.ok ?? true) &&
+      _book.isOpened(room.id);
 
   /// Последний итог проверки, для показа на экране.
   RoomTrust? of(Room room) => _rooms[room.id];
@@ -146,7 +148,7 @@ class Guard extends ChangeNotifier {
   /// Сверяет ключи и состав чата. Без этой проверки ничего не отправляется.
   /// [opened]: чат открыл человек. Сообщение или вызов, пришедшие сами,
   /// доверия никому не дают.
-  Future<RoomTrust> check(Room room, {bool opened = true}) async {
+  Future<RoomTrust> check(Room room, {required bool opened}) async {
     // Сервер мог подставить открытый чат вместо настоящего. Туда не уходит
     // ничего: ни текст, ни ключ звонка.
     if (!room.encrypted) {
@@ -168,9 +170,12 @@ class Guard extends ChangeNotifier {
     };
     await _client.updateUserDeviceKeys(additionalUsers: people);
     final before = jsonEncode(_book);
-    final trust = _book.check(room.id, {
-      for (final person in people) person: keyOf(person),
-    }, opened: opened);
+    final trust = _book.check(
+      room.id,
+      {for (final person in people) person: keyOf(person)},
+      opened: opened,
+      me: _client.userID,
+    );
     // Второй заслон: на заблокированный ключ библиотека не шифрует вовсе.
     for (final person in trust.changed) {
       final key = _master(person);
@@ -209,7 +214,7 @@ class Guard extends ChangeNotifier {
   Future<void> acceptPerson(Room room, String person) async {
     _book.acceptPerson(room.id, person);
     await _save();
-    await check(room);
+    await check(room, opened: true);
   }
 
   Future<void> removePerson(Room room, String person) async {
@@ -234,9 +239,15 @@ class Guard extends ChangeNotifier {
     _forgetOrigins();
     for (final id in _rooms.keys.toList()) {
       final room = _client.getRoomById(RoomId(id));
-      if (room != null) await check(room);
+      if (room != null) await check(room, opened: false);
     }
     notifyListeners();
+  }
+
+  /// Закреплён ли свой ключ. Без этого чаты не открываются.
+  bool get knowsOwnKey {
+    final me = _client.userID!;
+    return _book.isPinned(me, keyOf(me));
   }
 
   /// Свой ключ после его создания или восстановления. Закрепляется только
@@ -254,8 +265,11 @@ class Guard extends ChangeNotifier {
     final mine = vod.PkSigning.fromSecretKey(base64Encode(secret)).publicKey
         .toBase64();
     await _client.updateUserDeviceKeys(additionalUsers: {me});
+    if (keyOf(me) == null) {
+      throw TimeoutException('Свой ключ ещё не пришёл с сервера');
+    }
     if (keyOf(me) != mine) {
-      throw StateError('Сервер отдал чужой ключ вместо своего');
+      throw const AlienKey();
     }
     await acceptKey(me);
     await _startNow();
@@ -328,10 +342,13 @@ class Guard extends ChangeNotifier {
     final keys = _client.encryption?.keyManager;
     if (session == null || keys == null) return Origin.unsure;
     final found = await keys.loadInboundGroupSession(event.room.id, session);
-    // Сервер волен вернуть под этим номером другой ключ из копии.
-    if (found?.inboundGroupSession case final opened?
-        when opened.sessionId != session) {
-      return Origin.fake;
+    // Сервер волен вернуть под этим номером другой ключ из копии, а потом
+    // подменить его настоящим. Поэтому сообщение расшифровывается заново:
+    // показанное должно открываться именно тем ключом, который лежит сейчас.
+    if (found?.inboundGroupSession case final opened?) {
+      if (opened.sessionId != session || !_opens(opened, event)) {
+        return Origin.fake;
+      }
     }
     final received = _book.receivedFrom(event.room.id, session);
     final senderKey = received ?? found?.senderKey;
@@ -370,6 +387,27 @@ class Guard extends ChangeNotifier {
     }
     if (_book.rememberDevice(senderKey, event.senderId)) await _save();
     return Origin.genuine;
+  }
+
+  static bool _opens(vod.InboundGroupSession session, Event event) {
+    final sealed = event.originalSource?.content['ciphertext'];
+    // Показана ещё нерасшифрованная строка: сверять нечего.
+    if (event.type == EventTypes.Encrypted) return true;
+    if (sealed is! String) return false;
+    try {
+      final plain = jsonDecode(session.decrypt(sealed).plaintext) as Map;
+      // Связь с другим сообщением лежит снаружи шифра.
+      Map<String, Object?> bare(Object? content) =>
+          {...(content as Map).cast<String, Object?>()}..remove('m.relates_to');
+      return plain['type'] == event.type &&
+          const DeepCollectionEquality().equals(
+            bare(plain['content']),
+            bare(event.content),
+          );
+    } catch (e) {
+      Logs().w('Сообщение не открылось своим ключом', e);
+      return false;
+    }
   }
 
   bool _signed(DeviceKeys device) =>

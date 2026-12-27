@@ -205,7 +205,7 @@ void showMessage(BuildContext context, String text) =>
 /// Почему файл не ушёл, словами для человека.
 String sendProblem(Object e) => switch (e) {
   FileTooBigMatrixException() => 'Файл слишком большой',
-  _ => 'Не отправилось. Проверьте интернет и нажмите на сообщение',
+  _ => 'Уйдёт само, когда появится связь',
 };
 
 /// Страница с полями: прокручивается, не шире удобной для чтения.
@@ -267,11 +267,14 @@ class ErrorText extends StatelessWidget {
       ? const SizedBox(height: 16)
       : Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Text(
-            text!,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.error,
-              fontSize: 15,
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              text!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 15,
+              ),
             ),
           ),
         );

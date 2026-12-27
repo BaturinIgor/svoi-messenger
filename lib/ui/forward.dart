@@ -22,7 +22,7 @@ Future<void> forwardMessage(
   );
   if (room == null || !context.mounted) return;
   try {
-    if (!(await Session.instance.guard.check(room)).ok) {
+    if (!(await Session.instance.guard.check(room, opened: true)).ok) {
       if (context.mounted) {
         showMessage(context, 'Сначала ответьте на вопрос внизу того чата');
       }

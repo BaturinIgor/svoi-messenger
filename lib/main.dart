@@ -19,6 +19,7 @@ import 'ui/lock.dart';
 import 'ui/theme.dart';
 import 'ui/welcome.dart';
 import 'ui/widgets.dart';
+import 'voice.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -67,7 +68,7 @@ class _SvoiAppState extends State<SvoiApp> {
     final now = Session.instance.stage;
     if (now == _stage) return;
     _stage = now;
-    if (now == Stage.welcome) {
+    if (now == Stage.welcome || now == Stage.restoreKey) {
       _navigator.currentState?.popUntil((route) => route.isFirst);
     }
   }
@@ -82,6 +83,15 @@ class _SvoiAppState extends State<SvoiApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final navigator = _navigator.currentState;
       if (navigator == null) return;
+      if (VoiceRecorder.live case final recording?) {
+        recording.pause();
+        _messenger.currentState?.showSnackBar(
+          const SnackBar(
+            content: Text('Сначала отправьте или удалите голосовое'),
+          ),
+        );
+        return;
+      }
       navigator
         ..popUntil((route) => route.isFirst)
         ..push(MaterialPageRoute<void>(builder: (_) => ChatPage(room)));
@@ -110,6 +120,12 @@ class _SvoiAppState extends State<SvoiApp> {
     debugShowCheckedModeBanner: false,
     scaffoldMessengerKey: _messenger,
     navigatorKey: _navigator,
+    // «Назад» на Android всегда приходит сюда: поверх списка чатов тоже бывает
+    // экран звонка, и он сворачивается, а не закрывает приложение.
+    onNavigationNotification: (_) {
+      unawaited(SystemNavigator.setFrameworkHandlesBack(true));
+      return true;
+    },
     theme: buildTheme(Brightness.light),
     darkTheme: buildTheme(Brightness.dark),
     themeMode: Prefs.instance.theme,
@@ -179,6 +195,13 @@ class _LoadingPage extends StatelessWidget {
           onPressed: Session.instance.retrySetup,
           child: const Text('Попробовать снова'),
         ),
+        if (Session.instance.canStartOver) ...[
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () => unawaited(Session.instance.logout()),
+            child: const Text('Выйти и войти снова'),
+          ),
+        ],
       ],
     );
   }

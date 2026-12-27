@@ -26,6 +26,7 @@ import '../session.dart';
 import '../stickers.dart';
 import '../voice.dart';
 import 'attachments.dart';
+import 'chats.dart' show ConnectionLine;
 import 'forward.dart';
 import 'info.dart';
 import 'pictures.dart';
@@ -161,7 +162,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (_guard.ready(room)) {
       unawaited(
         _guard
-            .check(room)
+            .check(room, opened: true)
             .then(
               (_) {},
               onError: (Object e) {
@@ -172,7 +173,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return true;
     }
     try {
-      return (await _guard.check(room)).ok;
+      return (await _guard.check(room, opened: true)).ok;
     } catch (e) {
       Logs().w('Ключи не проверились', e);
       if (mounted && _guard.of(room) == null) {
@@ -186,9 +187,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final timeline = await room.getTimeline(onUpdate: _onUpdate);
     if (!mounted) return timeline.cancelSubscriptions();
     setState(() => _timeline = timeline);
-    _markRead();
     if (_visible().length < 20) unawaited(_loadHistory());
-    if (_hadUnread) unawaited(_showUnread());
+    // Пока чат не встал на место, где человек остановился, новое ещё никто
+    // не видел.
+    if (_hadUnread) await _showUnread();
+    _settled = true;
+    if (mounted) _markRead();
   }
 
   void _onUpdate() {
@@ -198,12 +202,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _markRead();
   }
 
+  bool _settled = false;
+
   /// Ключ строки: по нему видно, где она сейчас на экране.
   GlobalKey _rowKey(Event event) => _rowKeys.putIfAbsent(
     event.transactionId ?? event.eventId.toString(),
     GlobalKey.new,
   );
   final _rowKeys = <String, GlobalKey>{};
+
+  bool _shifting = false;
 
   double? _topOf(GlobalKey row) {
     final box = row.currentContext?.findRenderObject();
@@ -214,7 +222,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// Кто читает старое, не должен терять строку, когда приходит новое.
   void _holdPlace() {
-    if (!_farDown || !_scroll.hasClients || _target != null) return;
+    if (!_farDown || !_scroll.hasClients || _target != null || _shifting) {
+      return;
+    }
     final middle = MediaQuery.sizeOf(context).height / 2;
     (GlobalKey, double)? anchor;
     for (final event in _visible()) {
@@ -227,7 +237,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     if (anchor == null) return;
     final (row, before) = anchor;
+    // Два события за один кадр сдвинули бы ленту дважды.
+    _shifting = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _shifting = false;
       if (!mounted || !_scroll.hasClients) return;
       final after = _topOf(row);
       // Во время прокрутки пальцем строка и так движется.
@@ -248,7 +261,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final state = WidgetsBinding.instance.lifecycleState;
     if (state != null && state != AppLifecycleState.resumed) return;
     // Под замком переписку никто не видит.
-    if (AppLock.instance.locked) return;
+    if (AppLock.instance.locked || !_settled) return;
     // Читает старое или открыл поверх другой экран: новое ещё не видел.
     if (_farDown || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final newest = _timeline?.events
@@ -276,11 +289,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (_scroll.position.extentAfter < 600) unawaited(_loadHistory());
   }
 
-  Future<void> _loadHistory() async {
+  Future<void>? _history;
+
+  Future<void> _loadHistory() =>
+      _history ??= _requestHistory().whenComplete(() => _history = null);
+
+  Future<void> _requestHistory() async {
     final timeline = _timeline;
-    if (timeline == null || _loadingHistory || !timeline.canRequestHistory) {
-      return;
-    }
+    if (timeline == null || !timeline.canRequestHistory) return;
     setState(() => _loadingHistory = true);
     try {
       await timeline.requestHistory();
@@ -295,11 +311,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   GlobalKey? _targetKey;
   bool _glow = false;
 
+  String? _firstNew;
+
   /// Чат открывается там, где человек остановился в прошлый раз.
   Future<void> _showUnread() async {
-    final events = _visible();
-    final i = events.indexWhere((e) => e.eventId == _readBefore);
-    if (i > 0) await _goTo(events[i - 1].eventId, align: .85);
+    // Прочитанной могла быть и реакция, поэтому ищем среди всех событий.
+    int seen() => _timeline!.events.indexWhere((e) => e.eventId == _readBefore);
+    for (var tries = 0; tries < 4 && seen() < 0; tries++) {
+      if (_readBefore.isEmpty || !_timeline!.canRequestHistory) break;
+      await _loadHistory();
+      if (!mounted) return;
+    }
+    final border = seen();
+    if (border <= 0) return;
+    final fresh = {
+      for (final event in _timeline!.events.take(border)) event.eventId,
+    };
+    final first = _visible()
+        .where(
+          (e) => fresh.contains(e.eventId) && e.senderId != room.client.userID,
+        )
+        .lastOrNull;
+    if (first == null) return;
+    setState(() => _firstNew = first.eventId);
+    await _goTo(first.eventId, align: .85);
   }
 
   /// Прокручивает к сообщению. Высоты строк заранее не известны, поэтому
@@ -455,12 +490,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _setTyping(false);
     setState(() => _replyTo = _editing = null);
     if (editing == null && _scroll.hasClients) _scroll.jumpTo(0);
-    await room.sendTextEvent(
-      text,
-      inReplyTo: editing == null ? reply : null,
-      editEventId: editing?.eventId,
-      parseMarkdown: false,
-      parseCommands: false,
+    final id = room.client.generateUniqueTransactionId();
+    await Session.instance.outbox.send(
+      room,
+      id,
+      () => room.sendTextEvent(
+        text,
+        txid: id,
+        inReplyTo: editing == null ? reply : null,
+        editEventId: editing?.eventId,
+        parseMarkdown: false,
+        parseCommands: false,
+      ),
     );
   }
 
@@ -470,7 +511,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _replyTo = null);
     if (_scroll.hasClients) _scroll.jumpTo(0);
     Prefs.instance.usedSticker(id);
-    await room.sendEvent(Stickers.content(id), inReplyTo: reply);
+    final txid = room.client.generateUniqueTransactionId();
+    await Session.instance.outbox.send(
+      room,
+      txid,
+      () => room.sendEvent(Stickers.content(id), inReplyTo: reply, txid: txid),
+    );
   }
 
   void _pickSticker() {
@@ -1146,6 +1192,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 input: _input,
                                 focus: _focus,
                                 replyTo: _replyTo,
+                                editOf: _editOf,
                                 editing: _editing != null,
                                 onCancelReply: () => setState(() {
                                   if (_editing != null) {
@@ -1282,8 +1329,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (newDay) _Day(event.originServerTs),
-        if (_hadUnread && older != null && older.eventId == _readBefore)
-          const _NewLine(),
+        if (event.eventId == _firstNew) const _NewLine(),
         _Arrive(
           key: _rowKey(event),
           animate:
@@ -1300,6 +1346,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   child: _Bubble(
                     event: event,
                     edit: _editOf(event),
+                    editOf: _editOf,
                     reactions: _reactionsTo(
                       albums[event.eventId] ?? [event],
                       reactions,
@@ -1656,12 +1703,24 @@ class _Status extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StreamBuilder(
-    stream: Session.instance.client.onSync.stream,
+    stream: Session.instance.client.onSyncStatus.stream.where(
+      (s) => s.status == SyncStatus.error || s.status == SyncStatus.finished,
+    ),
     builder: (context, _) {
       final typing = room.typingUsers
           .where((u) => u.id != room.client.userID)
           .toList();
       final peer = room.directChatMatrixID;
+      if (ConnectionLine.offline) {
+        return Text(
+          'Ждём сеть…',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w400,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        );
+      }
       if (typing.isEmpty && room.encrypted && peer != null) {
         return Row(
           children: [
@@ -1807,10 +1866,12 @@ class _Bubble extends StatelessWidget {
   final List<Event> pictures;
   final List<Event> Function() photos;
   final String? edit;
+  final String? Function(Event event) editOf;
   final Map<String, String> reactions;
   final ValueChanged<String> onReact;
   const _Bubble({
     required this.edit,
+    required this.editOf,
     required this.reactions,
     required this.onReact,
     required this.onRetry,
@@ -2020,6 +2081,7 @@ class _Bubble extends StatelessWidget {
                       ),
                     if (event.inReplyToEventId() != null && plain)
                       _Quote(
+                        editOf: editOf,
                         inset: picture,
                         onTap: onQuote,
                         event: event,
@@ -2334,7 +2396,9 @@ class _Quote extends StatelessWidget {
   final Color text;
   final bool inset;
   final ValueChanged<String> onTap;
+  final String? Function(Event event) editOf;
   const _Quote({
+    required this.editOf,
     required this.inset,
     required this.onTap,
     required this.event,
@@ -2375,7 +2439,7 @@ class _Quote extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  preview(original),
+                  editOf(original) ?? preview(original),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 14, color: text),
@@ -2402,7 +2466,9 @@ class _Composer extends StatelessWidget {
   final void Function({required bool send}) onRelease;
   final VoidCallback? onSticker;
   final VoidCallback onSend;
+  final String? Function(Event event) editOf;
   const _Composer({
+    required this.editOf,
     required this.input,
     required this.focus,
     required this.replyTo,
@@ -2439,7 +2505,7 @@ class _Composer extends StatelessWidget {
                         child: Text(
                           reply == null
                               ? 'Изменить сообщение'
-                              : 'Ответ: ${preview(reply)}',
+                              : 'Ответ: ${editOf(reply) ?? preview(reply)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: scheme.primary),

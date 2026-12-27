@@ -146,8 +146,23 @@ class VoiceTile extends StatelessWidget {
                   foregroundColor: ink,
                 ),
                 onPressed: () => unawaited(player.nextSpeed()),
-                child: Text(
-                  '${player.speed.toString().replaceAll('.0', '').replaceAll('.', ',')}×',
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${player.speed.toString().replaceAll('.0', '').replaceAll('.', ',')}×',
+                    ),
+                    Text(
+                      duration((length - at).inSeconds),
+                      semanticsLabel:
+                          'Осталось ${duration((length - at).inSeconds)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
               )
             else
@@ -575,12 +590,27 @@ class RecordingBar extends StatelessWidget {
                       onPressed: onCancel,
                       icon: const Icon(Icons.delete_outline_rounded),
                     ),
-                    Icon(
-                      Icons.fiber_manual_record_rounded,
-                      size: 14,
-                      color: scheme.error,
-                      semanticLabel: 'Идёт запись',
-                    ),
+                    if (recorder.paused && !recorder.full)
+                      IconButton(
+                        tooltip: 'Продолжить запись',
+                        color: scheme.error,
+                        onPressed: () => unawaited(recorder.resume()),
+                        icon: const Icon(Icons.mic_rounded),
+                      )
+                    else
+                      Semantics(
+                        liveRegion: true,
+                        child: Icon(
+                          Icons.fiber_manual_record_rounded,
+                          size: 14,
+                          color: recorder.paused
+                              ? scheme.onSurfaceVariant
+                              : scheme.error,
+                          semanticLabel: recorder.paused
+                              ? 'Запись окончена'
+                              : 'Идёт запись',
+                        ),
+                      ),
                     const SizedBox(width: 6),
                     Text(
                       duration(recorder.length.inSeconds),
@@ -600,6 +630,12 @@ class RecordingBar extends StatelessWidget {
                             )
                           : recorder.full
                           ? const Text('10 минут, это предел')
+                          : recorder.paused
+                          ? const Text(
+                              'На паузе',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            )
                           : SizedBox(
                               height: 32,
                               child: CustomPaint(

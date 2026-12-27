@@ -88,7 +88,7 @@ class _ProfilePageState extends State<ProfilePage> {
       showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: RecoveryKeyCard(key),
         ),

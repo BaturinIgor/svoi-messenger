@@ -63,9 +63,29 @@ class VoiceRecorder extends ChangeNotifier {
   String? _path;
   bool _disposed = false;
 
-  /// Запись идёт или остановилась на пределе и ждёт решения.
+  /// Идёт или стоит на паузе и ждёт решения.
   bool active = false;
-  bool get full => active && !_watch.isRunning;
+  bool get full => active && _watch.elapsed >= longest;
+  bool get paused => active && !_watch.isRunning;
+
+  /// Недосказанное голосовое, если оно есть: его нельзя молча стереть.
+  static VoiceRecorder? live;
+
+  void pause() {
+    if (!active || paused) return;
+    _watch.stop();
+    unawaited(_recorder.pause());
+    notifyListeners();
+  }
+
+  Future<void> resume() async {
+    if (!paused || full || Calls.instance.current != null) return;
+    await VoicePlayer.instance.stop();
+    await _recorder.resume();
+    _watch.start();
+    notifyListeners();
+  }
+
   Duration get length => _watch.elapsed;
   List<int> get levels => _levels;
 
@@ -95,11 +115,12 @@ class VoiceRecorder extends ChangeNotifier {
       ..reset()
       ..start();
     active = true;
+    live = this;
     Calls.instance.addListener(_onCall);
     unawaited(WakelockPlus.enable().catchError((Object _) {}));
     _states = _recorder.onStateChanged().listen((state) {
       // Запись прервала система: телефонный звонок или другое приложение.
-      if (state == RecordState.pause && !full) {
+      if (state == RecordState.pause && !paused) {
         _watch.stop();
         notifyListeners();
       }
@@ -108,13 +129,9 @@ class VoiceRecorder extends ChangeNotifier {
         .onAmplitudeChanged(const Duration(milliseconds: 100))
         .listen((a) {
           // Тише -45 дБ слышен только шум комнаты.
-          if (full) return;
+          if (paused) return;
           _levels.add((((a.current + 45) / 45).clamp(0, 1) * 1024).round());
-          if (_watch.elapsed >= longest) {
-            _watch.stop();
-            unawaited(_recorder.pause());
-          }
-          notifyListeners();
+          full ? pause() : notifyListeners();
         });
     notifyListeners();
     return true;
@@ -122,10 +139,7 @@ class VoiceRecorder extends ChangeNotifier {
 
   /// Пришёл вызов: записанное ждёт, пока человек договорит.
   void _onCall() {
-    if (Calls.instance.current == null || !active || full) return;
-    _watch.stop();
-    unawaited(_recorder.pause());
-    notifyListeners();
+    if (Calls.instance.current != null) pause();
   }
 
   Future<Recorded?> stop() async {
@@ -160,6 +174,7 @@ class VoiceRecorder extends ChangeNotifier {
       }
     }
     active = false;
+    if (live == this) live = null;
     unawaited(_states?.cancel());
     _states = null;
     _watch.stop();
@@ -233,6 +248,8 @@ class VoicePlayer extends ChangeNotifier {
   Future<void> toggle(Event event) async {
     // Голосовое поверх разговора забрало бы у звонка звук.
     if (Calls.instance.current != null) return;
+    // Запись сама себя не слышит: сначала она встаёт на паузу.
+    VoiceRecorder.live?.pause();
     if (isCurrent(event) && !loading) {
       playing = !playing;
       notifyListeners();

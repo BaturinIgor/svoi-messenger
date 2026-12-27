@@ -121,7 +121,14 @@ final class Phone: NSObject {
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) {
       _, error in
       if let error { NSLog("Свои: уведомления не разрешены: %@", error.localizedDescription) }
-      DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+      DispatchQueue.main.async {
+        UIApplication.shared.registerForRemoteNotifications()
+        // Микрофон спрашиваем заранее: на заблокированном экране система
+        // вопроса не покажет, и первый же вызов оборвался бы сразу.
+        if UIApplication.shared.applicationState == .active {
+          AVAudioSession.sharedInstance().requestRecordPermission { _ in }
+        }
+      }
     }
     if let token { send("token", ["value": token]) }
     if let voip { send("voip", ["value": voip]) }

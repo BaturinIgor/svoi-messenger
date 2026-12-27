@@ -67,7 +67,7 @@ class Outbox {
               !room.sendingQueueEventsByTxId.contains(_idOf(event)))
             event,
     ]..sort((a, b) => a.originServerTs.compareTo(b.originServerTs));
-    if (stuck.isEmpty || !(await _guard.check(room)).ok) return;
+    if (stuck.isEmpty || !(await _guard.check(room, opened: false)).ok) return;
     for (final event in stuck) {
       final id = _idOf(event);
       // Вызов, который не ушёл вовремя, никому уже не нужен.
@@ -89,15 +89,17 @@ class Outbox {
   Future<void> send(
     Room room,
     String id,
-    Future<EventId?> Function() body,
+    Future<Object?> Function() body,
   ) async {
     try {
       await Net.sending(id, body);
     } catch (_) {
       if (!Net.isCancelled(id)) rethrow;
-      final event = await room.getEventById(EventId(id));
-      if (event != null && !event.status.isSent) await _drop(event);
     }
+    // Библиотека кладёт отменённое обратно в чат, как неудачное.
+    if (!Net.isCancelled(id)) return;
+    final event = await room.getEventById(EventId(id));
+    if (event != null && !event.status.isSent) await _drop(event);
   }
 
   /// Само больше не уйдёт, нужен человек.

@@ -177,6 +177,7 @@ class _Faces extends StatefulWidget {
 
 class _FacesState extends State<_Faces> with WidgetsBindingObserver {
   List<Profile> _people = Session.instance.knownPeople;
+  Timer? _again;
 
   @override
   void initState() {
@@ -187,6 +188,7 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _again?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -208,7 +210,9 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
       final people = await Session.instance.people();
       if (mounted) setState(() => _people = people);
     } catch (_) {
-      // Без связи останутся те, с кем уже есть чат.
+      // Без связи останутся те, с кем уже есть чат, остальные чуть позже.
+      _again?.cancel();
+      _again = Timer(const Duration(seconds: 20), () => unawaited(_load()));
     }
   }
 
@@ -438,11 +442,13 @@ class ConnectionLine extends StatelessWidget {
 
   // Между попытками приходят и другие состояния. Полоса ждёт удачной, иначе
   // она мигала бы.
+  static bool offline = false;
+
   static final _offline = Session.instance.client.onSyncStatus.stream
       .where(
         (s) => s.status == SyncStatus.error || s.status == SyncStatus.finished,
       )
-      .map((s) => s.status == SyncStatus.error)
+      .map((s) => offline = s.status == SyncStatus.error)
       .distinct()
       .asBroadcastStream();
 
@@ -459,9 +465,12 @@ class ConnectionLine extends StatelessWidget {
                 width: double.infinity,
                 color: Theme.of(context).colorScheme.errorContainer,
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: const Text(
-                  'Нет связи с сервером, пробуем снова',
-                  textAlign: TextAlign.center,
+                child: Semantics(
+                  liveRegion: true,
+                  child: const Text(
+                    'Нет связи с сервером, пробуем снова',
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ),
       );
@@ -663,7 +672,34 @@ class _ChatRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (last != null && last.status.isError)
+                      if (last != null &&
+                          !last.status.isSent &&
+                          !Session.instance.outbox.gaveUp(last))
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Icon(
+                            Icons.schedule_rounded,
+                            size: 18,
+                            color: scheme.onSurfaceVariant,
+                            semanticLabel: 'Отправляется',
+                          ),
+                        ),
+                      if (muted &&
+                          unread == 0 &&
+                          last != null &&
+                          !mine &&
+                          room.hasNewMessages)
+                        Container(
+                          margin: const EdgeInsets.only(left: 8),
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          child: Semantics(label: 'Есть новое'),
+                        ),
+                      if (last != null && Session.instance.outbox.gaveUp(last))
                         Padding(
                           padding: const EdgeInsets.only(left: 8),
                           child: Icon(

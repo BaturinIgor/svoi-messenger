@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../session.dart';
+import 'info.dart';
 import 'widgets.dart';
 
 String _name(Room room, String person) =>
@@ -163,20 +164,29 @@ class _MembersListState extends State<MembersList> {
                           icon: const Icon(Icons.person_remove_outlined),
                         )
                       : const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SafetyPage(
-                        person: user.id,
-                        name: user.calcDisplayname(),
-                      ),
-                    ),
-                  ),
+                  onTap: () => _open(user),
                 ),
           ],
         ),
       );
     },
   );
+
+  /// Из группы чаще хотят позвонить или написать. Сверка кода есть там же.
+  void _open(User user) {
+    final id = room.client.getDirectChatFromUserId(user.id);
+    final chat = id == null ? null : room.client.getRoomById(id);
+    if (chat != null) return openRoomInfo(context, chat);
+    // Чат ради одного взгляда на карточку не заводим.
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              SafetyPage(person: user.id, name: user.calcDisplayname()),
+        ),
+      ),
+    );
+  }
 
   String? _state(String person) {
     final guard = Session.instance.guard;
@@ -344,8 +354,8 @@ class TrustBanner extends StatelessWidget {
                     ? 'Так бывает, если вы вошли на другом телефоне без '
                           'ключа восстановления. Если это были не вы, '
                           'смените пароль.'
-                    : 'Так бывает, если человек сменил телефон без ключа '
-                          'восстановления. Спросите его обычным звонком. '
+                    : 'Позвоните ему обычным звонком и спросите: «Ты сейчас '
+                          'заново входил в „Свои“?» Если да, всё в порядке. '
                           'Пока сообщения не отправляются.',
                 style: TextStyle(
                   fontSize: 15,
@@ -366,6 +376,8 @@ class TrustBanner extends StatelessWidget {
               TextButton(
                 onPressed: () => changed == null
                     ? guard.acceptPerson(room, person)
+                    : mine
+                    ? _confirmMine(context)
                     : guard.acceptKey(person),
                 child: Text(
                   changed == null
@@ -380,6 +392,14 @@ class TrustBanner extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+Future<void> _confirmMine(BuildContext context) async {
+  try {
+    await Session.instance.confirmMyKey();
+  } on UserError catch (e) {
+    if (context.mounted) showMessage(context, e.message);
   }
 }
 

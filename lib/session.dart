@@ -22,6 +22,7 @@ import 'phone.dart';
 import 'photos.dart';
 import 'prefs.dart';
 import 'store.dart';
+import 'trust.dart';
 import 'voice.dart';
 
 /// Что сейчас должен видеть человек.
@@ -91,7 +92,8 @@ class IssuedInvite {
   /// То, что уходит родным: с такой запиской не нужно объяснять по телефону.
   String get letter =>
       'Приглашаю тебя в «Свои», наш семейный мессенджер.\n\n'
-      '1. Установи приложение.\n'
+      '1. Установи приложение: на iPhone через TestFlight, на Android файлом. '
+      'Ссылку или файл пришлю отдельно.\n'
       '2. Нажми «У меня есть приглашение».\n'
       '3. Вставь это сообщение целиком:\n\n'
       '$text';
@@ -131,6 +133,7 @@ class Session extends ChangeNotifier {
   static const _keyConfirmed = 'recovery_key_confirmed';
 
   late final Client client;
+  bool _made = false;
   late final Guard guard = Guard(client, secureStore);
   late final Outbox outbox = Outbox(client, guard);
   bool _opened = false;
@@ -172,6 +175,13 @@ class Session extends ChangeNotifier {
     await Media.clear();
     // Подробный журнал библиотеки содержит ключи звонков, поэтому он выключен.
     Logs().level = Level.warning;
+    if (!_made) await _make();
+    await guard.load();
+    onOpen();
+  }
+
+  /// Клиент один на всё время работы: повторная попытка его не создаёт.
+  Future<void> _make() async {
     client = _Client(
       'Свои',
       database: await _openDatabase(),
@@ -188,8 +198,8 @@ class Session extends ChangeNotifier {
       shareKeysWith: ShareKeysWith.verifiedOnly,
       onSoftLogout: (client) => client.refreshAccessToken(),
     );
+    _made = true;
     Net.onBusy = Media.busy;
-    await guard.load();
     client.onUiaRequest.stream.listen(_confirmWithPassword);
     client.onSync.stream.listen((_) => _acceptInvites());
     client.onLoginStateChanged.stream.listen((state) {
@@ -203,7 +213,6 @@ class Session extends ChangeNotifier {
         unawaited(_wipe());
       }
     });
-    onOpen();
   }
 
   Future<DatabaseApi> _openDatabase() async {
@@ -408,10 +417,24 @@ class Session extends ChangeNotifier {
         await client.firstSyncReceived;
         await client.updateUserDeviceKeys();
       }
+      // Библиотека сначала ждёт ответа сервера. Если всё уже настроено на
+      // этом телефоне, ждать нечего.
+      if (known && guard.knowsOwnKey && await _hasSecrets()) {
+        recoveryKey = await secureStore.read(key: _recoveryKey);
+        unawaited(_checkIfAdmin());
+        unawaited(Phone.instance.settle());
+        return _go(Stage.home);
+      }
       final state = await client.getCryptoIdentityState();
       if (state.connected) {
         final confirmed = await secureStore.read(key: _keyConfirmed);
         recoveryKey = await secureStore.read(key: _recoveryKey);
+        // Настройка оборвалась раньше, чем свой ключ был сверен с секретом.
+        if (!guard.knowsOwnKey) {
+          final saved = recoveryKey;
+          if (saved == null) return _go(Stage.restoreKey);
+          await _settleOwnKey(saved);
+        }
         unawaited(_checkIfAdmin());
         unawaited(Phone.instance.settle());
         return _go(
@@ -430,14 +453,53 @@ class Session extends ChangeNotifier {
       await createKey();
     } catch (e, s) {
       Logs().e('Шифрование не настроилось', e, s);
-      setupError = 'Не получилось настроить шифрование. Проверьте интернет.';
+      setupError = e is AlienKey
+          ? _alien
+          : 'Не получилось настроить шифрование. Проверьте интернет.';
       notifyListeners();
     } finally {
       if (stage == Stage.home || stage == Stage.showKey) _password = null;
     }
   }
 
+  static const _alien =
+      'Сервер показывает не ваш ключ шифрования. Ничего не пишите и сообщите '
+      'тому, кто следит за сервером.';
+
+  /// Свой ключ сменился. Верить можно только тому, что открывается ключом
+  /// восстановления: если сохранённый не подходит, спрашиваем новый.
+  Future<void> confirmMyKey() async {
+    final saved = recoveryKey;
+    try {
+      if (saved == null) throw const WrongKey();
+      await _settleOwnKey(saved);
+    } catch (e) {
+      Logs().w('Свой ключ не подтвердился', e);
+      if (_isNetwork(e)) {
+        throw const UserError('Нет связи с сервером. Попробуйте ещё раз.');
+      }
+      if (e is AlienKey) throw const UserError(_alien);
+      _go(Stage.restoreKey);
+    }
+  }
+
+  Future<bool> _hasSecrets() async =>
+      ((await client.encryption?.keyManager.isCached()) ?? false) &&
+      ((await client.encryption?.crossSigning.isCached()) ?? false);
+
+  /// Сверяет свой ключ с секретом и подписывает им этот телефон: без подписи
+  /// родные не отдадут ему сообщения.
+  Future<void> _settleOwnKey(String key) async {
+    await guard.acceptOwnKey(key);
+    final signing = client.encryption!.crossSigning;
+    if (!signing.isSelfSigned) await signing.selfSign(recoveryKey: key);
+  }
+
   String? setupError;
+
+  /// Настройка могла оборваться там, где серверу нужен пароль, а он в памяти
+  /// не хранится. Тогда помогает только новый вход.
+  bool get canStartOver => _opened && client.isLogged();
 
   Future<void> retrySetup() async {
     setupError = null;
@@ -457,7 +519,7 @@ class Session extends ChangeNotifier {
     await secureStore.delete(key: _keyConfirmed);
     await secureStore.write(key: _recoveryKey, value: key);
     _password = null;
-    await guard.acceptOwnKey(key);
+    await _settleOwnKey(key);
     _go(Stage.showKey);
   }
 
@@ -477,12 +539,13 @@ class Session extends ChangeNotifier {
     final clean = recoveryKeyIn(key);
     try {
       // Прошлая попытка могла оборваться уже после того, как ключ подошёл.
-      final saved = await secureStore.read(key: _recoveryKey);
-      final done =
-          saved != null &&
-          clean == recoveryKeyIn(saved) &&
-          (await client.getCryptoIdentityState()).connected;
-      if (!done) await client.restoreCryptoIdentity(clean);
+      // Тогда его проверит _settleOwnKey: чужим ключом секрет не открыть.
+      if (!(await client.getCryptoIdentityState()).connected) {
+        await client.restoreCryptoIdentity(clean);
+      }
+      await _settleOwnKey(clean);
+    } on AlienKey {
+      throw const UserError(_alien);
     } catch (e) {
       Logs().w('Ключ не подошёл', e);
       if (_isNetwork(e)) {
@@ -497,7 +560,6 @@ class Session extends ChangeNotifier {
     await secureStore.write(key: _keyConfirmed, value: '1');
     recoveryKey = clean;
     _password = null;
-    await guard.acceptOwnKey(clean);
     await _welcomeHome();
   }
 
@@ -565,6 +627,12 @@ class Session extends ChangeNotifier {
     }
   }
 
+  /// Папка нужна и дальше: следующий вход бывает без перезапуска.
+  Future<void> _wipeFiles() async {
+    await (await Media.storage()).delete(recursive: true);
+    await Media.storage();
+  }
+
   Future<void>? _wiping;
 
   Future<void> _wipe() => _wiping ??= () async {
@@ -576,7 +644,7 @@ class Session extends ChangeNotifier {
       () => secureStore.delete(key: _keyConfirmed),
       guard.forget,
       AppLock.instance.forget,
-      if (!kIsWeb) () async => (await Media.storage()).delete(recursive: true),
+      if (!kIsWeb) _wipeFiles,
     ]) {
       try {
         await step();
@@ -586,6 +654,7 @@ class Session extends ChangeNotifier {
     }
     Prefs.instance.forgetPerson();
     recoveryKey = null;
+    setupError = null;
     _password = null;
     isAdmin = false;
     _go(Stage.welcome);
