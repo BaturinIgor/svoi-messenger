@@ -231,6 +231,8 @@ class VoicePlayer extends ChangeNotifier {
   bool isCurrent(Event event) => _id == _idOf(event);
 
   Future<void> toggle(Event event) async {
+    // Голосовое поверх разговора забрало бы у звонка звук.
+    if (Calls.instance.current != null) return;
     if (isCurrent(event) && !loading) {
       playing = !playing;
       notifyListeners();

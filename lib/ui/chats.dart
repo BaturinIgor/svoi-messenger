@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../calls.dart';
+import '../phone.dart';
 import '../prefs.dart';
 import '../session.dart';
 import 'chat.dart';
@@ -62,6 +63,7 @@ class ChatsPage extends StatelessWidget {
                       child: Column(
                         children: [
                           const ConnectionLine(),
+                          const NoticeLine(),
                           Expanded(
                             child: rooms.isEmpty
                                 ? const _Empty()
@@ -446,6 +448,79 @@ class ConnectionLine extends StatelessWidget {
                 child: const Text(
                   'Нет связи с сервером, пробуем снова',
                   textAlign: TextAlign.center,
+                ),
+              ),
+      );
+    },
+  );
+}
+
+/// Без разрешений человек не узнает ни о сообщении, ни о звонке, и сам об
+/// этом не догадается.
+class NoticeLine extends StatefulWidget {
+  const NoticeLine({super.key});
+
+  @override
+  State<NoticeLine> createState() => _NoticeLineState();
+}
+
+class _NoticeLineState extends State<NoticeLine> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(Phone.instance.look());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(Phone.instance.look());
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: Phone.instance.trouble,
+    builder: (context, trouble, _) {
+      final scheme = Theme.of(context).colorScheme;
+      final text = switch (trouble) {
+        'off' => 'Уведомления выключены: вы не узнаете о сообщениях',
+        'screen' => 'Звонок не покажется на заблокированном экране',
+        'battery' => 'Телефон экономит заряд: звонки могут опаздывать',
+        _ => null,
+      };
+      return AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        child: text == null
+            ? const SizedBox(width: double.infinity)
+            : Material(
+                color: scheme.secondaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 20, right: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Text(
+                            text,
+                            style: TextStyle(
+                              color: scheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => unawaited(Phone.instance.fix()),
+                        child: const Text('Исправить'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
       );

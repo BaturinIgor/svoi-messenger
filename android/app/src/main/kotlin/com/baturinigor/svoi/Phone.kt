@@ -21,6 +21,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import io.flutter.FlutterInjector
@@ -71,8 +72,12 @@ object Phone {
         Files.listen(app, messenger)
         channel = MethodChannel(messenger, "svoi/phone").apply {
             setMethodCallHandler { call, result ->
-                handle(call)
-                result.success(null)
+                if (call.method == "trouble") {
+                    result.success(trouble())
+                } else {
+                    handle(call)
+                    result.success(null)
+                }
             }
         }
         MethodChannel(messenger, "svoi/call").setMethodCallHandler { call, result ->
@@ -134,6 +139,7 @@ object Phone {
                 call.argument<Boolean>("video") ?: false,
                 call.argument<Boolean>("ring") ?: true,
             )
+            "fix" -> fix()
             "answered" -> hush(id)
             "ended" -> {
                 hush(id)
@@ -214,6 +220,44 @@ object Phone {
         }
     }
 
+    /// Что мешает узнать о сообщении или звонке. null, если всё разрешено.
+    private fun trouble(): String? {
+        val power = context.getSystemService(PowerManager::class.java)
+        return when {
+            !NotificationManagerCompat.from(context).areNotificationsEnabled() || blocked(MESSAGES) || blocked(CALLS) -> "off"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !notices.canUseFullScreenIntent() -> "screen"
+            !power.isIgnoringBatteryOptimizations(context.packageName) -> "battery"
+            else -> null
+        }
+    }
+
+    private fun blocked(channel: String) =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            notices.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE
+
+    /// Открывает ту страницу настроек, где это исправляется.
+    @SuppressLint("BatteryLife")
+    private fun fix() {
+        val app = Uri.parse("package:${context.packageName}")
+        val page = when (trouble()) {
+            "screen" -> Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, app)
+            "battery" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app)
+            else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
+            }
+        }
+        for (target in listOf(page, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))) {
+            try {
+                context.startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (e: Exception) {
+                // Такой страницы на этом телефоне нет, открываем общую.
+            }
+        }
+    }
+
     private fun channels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         notices.createNotificationChannel(
@@ -257,6 +301,8 @@ object Phone {
 
     private fun incoming(id: String, name: String, video: Boolean, loud: Boolean) {
         ringing = id
+        // Экран приложения мог остаться открытым под блокировкой.
+        screen.get()?.overLock(true)
         if (loud) ring()
         val decline = PendingIntent.getService(
             context,

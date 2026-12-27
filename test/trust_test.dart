@@ -80,4 +80,20 @@ void main() {
     expect(again.isBackdated('письмо'), isTrue);
     expect(again.isBackdated('другое'), isFalse);
   });
+
+  test('чат, который завёл сервер, не даёт права читать переписку', () {
+    final book = TrustBook();
+    book.check('!a', {'@mama': 'K'}, opened: false);
+    expect(book.isPinned('@mama', 'K'), isTrue);
+    expect(book.mayRead('@mama', 'K'), isFalse);
+    book.check('!a', {'@mama': 'K'});
+    expect(book.mayRead('@mama', 'K'), isTrue);
+    expect(book.mayRead('@mama', 'другой'), isFalse);
+  });
+
+  test('после обновления прежние родные остаются своими', () {
+    final old = TrustBook()..check('!a', {'@mama': 'K'});
+    final json = old.toJson()..remove('opened');
+    expect(TrustBook.fromJson(json).mayRead('@mama', 'K'), isTrue);
+  });
 }

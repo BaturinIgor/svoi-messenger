@@ -114,7 +114,9 @@ class Outbox {
       event.status = EventStatus.error;
       // Библиотека повторяет всё как обычное сообщение: реакция превратилась
       // бы в пустой пузырь.
-      final again = event.type == EventTypes.Message
+      // Уже загруженный файл библиотека ищет на телефоне заново, не находит и
+      // стирает сообщение. Досылать нужно только само сообщение.
+      final again = event.type == EventTypes.Message && !event.hasAttachment
           ? event.sendAgain
           : () =>
                 event.room.sendEvent(event.content, type: event.type, txid: id);

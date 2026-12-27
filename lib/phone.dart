@@ -49,6 +49,21 @@ class Phone {
   /// Система отдала звонку звук. На iPhone до этого микрофон молчит.
   final ValueNotifier<bool> sound = ValueNotifier(false);
 
+  /// Что мешает уведомлениям: `off`, `screen`, `battery` или null.
+  final ValueNotifier<String?> trouble = ValueNotifier(null);
+
+  /// Разрешения меняют в настройках телефона, поэтому проверяем при каждом
+  /// возвращении в приложение.
+  Future<void> look() async {
+    if (!ios && !android) return;
+    await _try(
+      () async =>
+          trouble.value = await _channel.invokeMethod<String>('trouble'),
+    );
+  }
+
+  Future<void> fix() => _tell('fix');
+
   String? _token;
   String? _voip;
   StreamSubscription<Event>? _messages;
@@ -62,7 +77,22 @@ class Phone {
   Future<void> listen() async {
     if (!ios && !android) return;
     _channel.setMethodCallHandler(_onCall);
+    if (android) _listenMessages();
     await _tell('ready');
+  }
+
+  /// До первых новостей с сервера: в них и лежит то, что пришло, пока
+  /// телефон был выключен.
+  void _listenMessages() {
+    _messages ??= _client.onNotification.stream.listen(_onMessage);
+    _missed ??= _client.onTimelineEvent.stream
+        .where(
+          (e) =>
+              e.type == CallEvents.end &&
+              e.content['reason'] == 'missed' &&
+              e.senderId != _client.userID,
+        )
+        .listen(_onMessage);
   }
 
   Future<void> _onCall(MethodCall call) async {
@@ -95,18 +125,7 @@ class Phone {
     if (!ios && !android) return;
     unawaited(_quietCalls());
     await _tell('settle');
-    if (android) {
-      _messages ??= _client.onNotification.stream.listen(_onMessage);
-      _missed ??= _client.onTimelineEvent.stream
-          .where(
-            (e) =>
-                e.type == CallEvents.end &&
-                e.content['reason'] == 'missed' &&
-                e.senderId != _client.userID,
-          )
-          .listen(_onMessage);
-      return;
-    }
+    if (android) return _listenMessages();
     await _registerPusher();
     await _registerVoip();
   }

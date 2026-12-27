@@ -277,7 +277,11 @@ class Session extends ChangeNotifier {
     try {
       String? authSession;
       try {
-        await client.register(username: login, password: password);
+        await client.register(
+          username: login,
+          password: password,
+          refreshToken: false,
+        );
       } on MatrixException catch (e) {
         if (e.session == null) rethrow;
         authSession = e.session;
@@ -287,6 +291,9 @@ class Session extends ChangeNotifier {
           username: login,
           password: password,
           initialDeviceDisplayName: _deviceName,
+          // Сменный вход обрывается насовсем, если ответ сервера потерялся в
+          // дороге. Бессрочный можно отключить с другого телефона.
+          refreshToken: false,
           auth: AuthenticationData(
             type: 'm.login.registration_token',
             session: authSession,
@@ -322,6 +329,7 @@ class Session extends ChangeNotifier {
         identifier: AuthenticationUserIdentifier(user: login),
         password: password,
         initialDeviceDisplayName: _deviceName,
+        refreshToken: false,
       );
       return true;
     } catch (_) {
@@ -341,6 +349,7 @@ class Session extends ChangeNotifier {
         identifier: AuthenticationUserIdentifier(user: login),
         password: password,
         initialDeviceDisplayName: _deviceName,
+        refreshToken: false,
       );
     } on MatrixException catch (e) {
       throw UserError(_explain(e, login: true));
@@ -441,7 +450,7 @@ class Session extends ChangeNotifier {
     await secureStore.delete(key: _keyConfirmed);
     await secureStore.write(key: _recoveryKey, value: key);
     _password = null;
-    await guard.acceptOwnKey();
+    await guard.acceptOwnKey(key);
     _go(Stage.showKey);
   }
 
@@ -479,7 +488,7 @@ class Session extends ChangeNotifier {
     await secureStore.write(key: _keyConfirmed, value: '1');
     recoveryKey = clean;
     _password = null;
-    await guard.acceptOwnKey();
+    await guard.acceptOwnKey(clean);
     await _welcomeHome();
   }
 

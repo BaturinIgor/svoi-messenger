@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:matrix/encryption/utils/base64_unpadded.dart';
 import 'package:matrix/matrix.dart';
+import 'package:vodozemac/vodozemac.dart' as vod;
 
 import 'trust.dart';
 
@@ -142,7 +144,9 @@ class Guard extends ChangeNotifier {
   }
 
   /// Сверяет ключи и состав чата. Без этой проверки ничего не отправляется.
-  Future<RoomTrust> check(Room room) async {
+  /// [opened]: чат открыл человек. Сообщение или вызов, пришедшие сами,
+  /// доверия никому не дают.
+  Future<RoomTrust> check(Room room, {bool opened = true}) async {
     // Сервер мог подставить открытый чат вместо настоящего. Туда не уходит
     // ничего: ни текст, ни ключ звонка.
     if (!room.encrypted) {
@@ -166,7 +170,7 @@ class Guard extends ChangeNotifier {
     final before = jsonEncode(_book);
     final trust = _book.check(room.id, {
       for (final person in people) person: keyOf(person),
-    });
+    }, opened: opened);
     // Второй заслон: на заблокированный ключ библиотека не шифрует вовсе.
     for (final person in trust.changed) {
       final key = _master(person);
@@ -188,8 +192,8 @@ class Guard extends ChangeNotifier {
   Future<void> _vouch(String person) async {
     final key = _master(person);
     if (key == null) return;
-    final pinned = _book.isPinned(person, key.ed25519Key);
-    if (key.directVerified != pinned) await key.setVerified(pinned, false);
+    final trusted = _book.mayRead(person, key.ed25519Key);
+    if (key.directVerified != trusted) await key.setVerified(trusted, false);
   }
 
   void _forgetOrigins() {
@@ -235,10 +239,25 @@ class Guard extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Свой ключ после его создания или восстановления.
-  Future<void> acceptOwnKey() async {
-    await _client.updateUserDeviceKeys(additionalUsers: {_client.userID!});
-    await acceptKey(_client.userID!);
+  /// Свой ключ после его создания или восстановления. Закрепляется только
+  /// тот, чья секретная половина лежит на этом телефоне: ответ сервера на
+  /// вопрос «какой у меня ключ» ничего не доказывает.
+  Future<void> acceptOwnKey(String recoveryKey) async {
+    final me = _client.userID!;
+    final vault = _client.encryption!.ssss.open(
+      EventTypes.CrossSigningMasterKey,
+    );
+    await vault.unlock(recoveryKey: recoveryKey, postUnlock: false);
+    final secret = base64decodeUnpadded(
+      await vault.getStored(EventTypes.CrossSigningMasterKey),
+    );
+    final mine = vod.PkSigning.fromSecretKey(base64Encode(secret)).publicKey
+        .toBase64();
+    await _client.updateUserDeviceKeys(additionalUsers: {me});
+    if (keyOf(me) != mine) {
+      throw StateError('Сервер отдал чужой ключ вместо своего');
+    }
+    await acceptKey(me);
     await _startNow();
   }
 
@@ -309,6 +328,11 @@ class Guard extends ChangeNotifier {
     final keys = _client.encryption?.keyManager;
     if (session == null || keys == null) return Origin.unsure;
     final found = await keys.loadInboundGroupSession(event.room.id, session);
+    // Сервер волен вернуть под этим номером другой ключ из копии.
+    if (found?.inboundGroupSession case final opened?
+        when opened.sessionId != session) {
+      return Origin.fake;
+    }
     final received = _book.receivedFrom(event.room.id, session);
     final senderKey = received ?? found?.senderKey;
     if (found == null || senderKey == null || senderKey.isEmpty) {
@@ -339,7 +363,7 @@ class Guard extends ChangeNotifier {
     if (device.userId != event.senderId || !_signed(device)) return Origin.fake;
     // Первый звонок или сообщение в чате, который ещё не открывали: ключи
     // закрепляются так же, как при открытии.
-    if (!_book.knows(event.room.id)) await check(event.room);
+    if (!_book.knows(event.room.id)) await check(event.room, opened: false);
     // Запоминать можно только устройство человека, чей ключ уже закреплён.
     if (!_book.isPinned(event.senderId, keyOf(event.senderId))) {
       return Origin.unsure;

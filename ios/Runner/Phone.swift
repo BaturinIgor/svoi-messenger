@@ -41,6 +41,11 @@ final class Phone: NSObject {
     super.init()
     provider.setDelegate(self, queue: nil)
     channel.setMethodCallHandler { [weak self] request, result in
+      switch request.method {
+      case "trouble": return Phone.trouble(result)
+      case "fix": Phone.openSettings()
+      default: break
+      }
       self?.handle(request.method, request.arguments as? [String: Any] ?? [:])
       result(nil)
     }
@@ -118,6 +123,38 @@ final class Phone: NSObject {
     }
     if let token { send("token", ["value": token]) }
     if let voip { send("voip", ["value": voip]) }
+  }
+
+  /// Что мешает уведомлениям: пусто, если всё разрешено.
+  private static func trouble(_ result: @escaping FlutterResult) {
+    UNUserNotificationCenter.current().getNotificationSettings { settings in
+      let answer: String?
+      switch settings.authorizationStatus {
+      case .denied: answer = "off"
+      case .notDetermined: answer = nil
+      default: answer = settings.alertSetting == .disabled ? "off" : nil
+      }
+      DispatchQueue.main.async { result(answer) }
+    }
+  }
+
+  private static func openSettings() {
+    if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+      UIApplication.shared.open(url)
+    }
+  }
+
+  /// Ответ и отказ уходят на сервер уже после закрытия системного экрана:
+  /// без этого iPhone усыпит приложение раньше.
+  private func stayAwake(_ seconds: Double) {
+    var task = UIBackgroundTaskIdentifier.invalid
+    let finish = {
+      guard task != .invalid else { return }
+      UIApplication.shared.endBackgroundTask(task)
+      task = .invalid
+    }
+    task = UIApplication.shared.beginBackgroundTask(expirationHandler: finish)
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: finish)
   }
 
   private func clear(_ room: String?, unread: Int) {
@@ -236,10 +273,20 @@ extension Phone: CXProviderDelegate {
     prepareSound(video: false)
     send("answer", ["id": call.id])
     action.fulfill()
+    // Приложение не запустилось: пустой разговор не должен висеть на экране.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in
+      guard let self, !self.ready, self.calls.removeValue(forKey: action.callUUID) != nil
+      else { return }
+      self.waiting.removeAll { $0.0 == "answer" }
+      self.provider.reportCall(with: action.callUUID, endedAt: nil, reason: .failed)
+    }
   }
 
   func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
-    if let call = calls.removeValue(forKey: action.callUUID) { send("end", ["id": call.id]) }
+    if let call = calls.removeValue(forKey: action.callUUID) {
+      stayAwake(20)
+      send("end", ["id": call.id])
+    }
     action.fulfill()
   }
 

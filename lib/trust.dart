@@ -30,6 +30,10 @@ class TrustBook {
   /// сообщения со старых, уже удалённых телефонов.
   final Map<String, String> _devices;
 
+  /// Люди из чатов, которые открывал сам хозяин телефона. Ключ того, с кем
+  /// чат завёл сервер, запоминается, но переписку такой человек не получает.
+  final Set<String> _opened;
+
   /// С какого времени этот телефон получает ключи сообщений сам, а не из
   /// резервной копии.
   DateTime? since;
@@ -45,6 +49,7 @@ class TrustBook {
   TrustBook()
     : _keys = {},
       _verified = {},
+      _opened = {},
       _rooms = {},
       _devices = {},
       _received = {},
@@ -53,6 +58,10 @@ class TrustBook {
   TrustBook.fromJson(Map<String, Object?> json)
     : _keys = (json['keys'] as Map).cast<String, String>(),
       _verified = (json['verified'] as List).cast<String>().toSet(),
+      // В прежних версиях ключ закреплялся только вместе с открытым чатом.
+      _opened = (json['opened'] as List? ?? (json['keys'] as Map).keys.toList())
+          .cast<String>()
+          .toSet(),
       _rooms = (json['rooms'] as Map).map(
         (room, people) =>
             MapEntry(room as String, (people as List).cast<String>().toSet()),
@@ -73,6 +82,7 @@ class TrustBook {
   Map<String, Object?> toJson() => {
     'keys': _keys,
     'verified': _verified.toList(),
+    'opened': _opened.toList(),
     'rooms': _rooms.map((room, people) => MapEntry(room, people.toList())),
     'devices': _devices,
     'received': _received,
@@ -84,7 +94,12 @@ class TrustBook {
 
   /// [members]: участник чата и его нынешний ключ. Нет ключа у того, кто ещё
   /// не закончил регистрацию; если ключ раньше был, это тоже подмена.
-  RoomTrust check(String roomId, Map<String, String?> members) {
+  /// [opened]: чат открыл сам человек, а не событие с сервера.
+  RoomTrust check(
+    String roomId,
+    Map<String, String?> members, {
+    bool opened = true,
+  }) {
     final known = _rooms[roomId] ??= members.keys.toSet();
     final changed = <String>{};
     final newcomers = <String>{};
@@ -98,6 +113,13 @@ class TrustBook {
         _keys[person] = key;
       }
     }
+    if (opened) {
+      _opened.addAll(
+        members.keys.where(
+          (p) => !changed.contains(p) && !newcomers.contains(p),
+        ),
+      );
+    }
     return RoomTrust(changed, newcomers);
   }
 
@@ -105,14 +127,17 @@ class TrustBook {
   void expect(String roomId, Iterable<String> people) =>
       _rooms[roomId] = people.toSet();
 
-  void acceptPerson(String roomId, String person) =>
-      (_rooms[roomId] ??= {}).add(person);
+  void acceptPerson(String roomId, String person) {
+    (_rooms[roomId] ??= {}).add(person);
+    _opened.add(person);
+  }
 
   /// Убранный из чата при возвращении снова считается новым.
   void removePerson(String roomId, String person) =>
       _rooms[roomId]?.remove(person);
 
   void acceptKey(String person, String key) {
+    _opened.add(person);
     if (_keys[person] == key) return;
     _keys[person] = key;
     _verified.remove(person);
@@ -130,6 +155,10 @@ class TrustBook {
 
   bool isPinned(String person, String? key) =>
       key != null && _keys[person] == key;
+
+  /// Можно ли отдавать этому человеку ключи сообщений.
+  bool mayRead(String person, String? key) =>
+      isPinned(person, key) && _opened.contains(person);
 
   /// Возвращает true, если раньше этого ключа не было.
   bool rememberReceived(String roomId, String session, String senderKey) {

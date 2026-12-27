@@ -74,6 +74,11 @@ enable = true
 token_file = "/etc/tuwunel/static.code"
 displayname_suffix = ""
 
+# Ответ со сменным входом на слабой связи теряется, и повтор через 15 секунд
+# сервер счёл бы кражей: отключил бы телефон и стёр на нём переписку.
+[global.authentication.refresh_token]
+reuse_grace = 86400
+
 [global.authentication.oidc]
 native_auth = true
 
