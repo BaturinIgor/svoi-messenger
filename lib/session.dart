@@ -14,6 +14,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 
 import 'guard.dart';
 import 'lock.dart';
+import 'prefs.dart';
 
 /// Что сейчас должен видеть человек.
 enum Stage { loading, welcome, restoreKey, showKey, home }
@@ -334,6 +335,7 @@ class Session extends ChangeNotifier {
     await _secure.delete(key: _keyConfirmed);
     await guard.forget();
     await AppLock.instance.forget();
+    Prefs.instance.change(() => Prefs.instance.recentStickers = const []);
     recoveryKey = null;
     isAdmin = false;
     _go(Stage.welcome);

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../lock.dart';
+import 'scene.dart';
+import 'theme.dart';
 
 /// Закрывает приложение, но не звонок: ответить можно и на заблокированном.
 class LockLayer extends StatelessWidget {
@@ -52,35 +54,44 @@ class _LockPageState extends State<_LockPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.lock_outline_rounded,
-                size: 56,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 20),
-              const Text(
-                'Приложение закрыто',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 28),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 320),
-                child: FilledButton(
-                  onPressed: AppLock.instance.unlock,
-                  child: const Text('Открыть'),
+    backgroundColor: ink,
+    body: Stack(
+      fit: StackFit.expand,
+      children: [
+        const HomesScene(),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+            child: Column(
+              children: [
+                const Icon(Icons.lock_rounded, size: 44, color: Colors.white),
+                const SizedBox(height: 16),
+                const Text(
+                  'Приложение закрыто',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
                 ),
-              ),
-            ],
+                const Spacer(),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 412),
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: peach,
+                      foregroundColor: ink,
+                    ),
+                    onPressed: AppLock.instance.unlock,
+                    child: const Text('Открыть'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
+      ],
     ),
   );
 }

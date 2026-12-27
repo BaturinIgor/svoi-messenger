@@ -28,14 +28,11 @@ void main() {
     final start = await base.openRead(0, 15).expand((part) => part).toList();
     expect(start, hasLength(15));
     expect(String.fromCharCodes(start), isNot('SQLite format 3'));
-    await expectLater(
-      () async {
-        final copy = await base.copy('${dir.path}/copy.db');
-        final open = await cipher.openDatabase(copy.path, password: 'чужой');
-        await open.rawQuery('SELECT count(*) FROM sqlite_master');
-      }(),
-      throwsA(anything),
-    );
+    await expectLater(() async {
+      final copy = await base.copy('${dir.path}/copy.db');
+      final open = await cipher.openDatabase(copy.path, password: 'чужой');
+      await open.rawQuery('SELECT count(*) FROM sqlite_master');
+    }(), throwsA(anything));
 
     // На проверочном телефоне нет кода, поэтому и блокировать нечем.
     expect(AppLock.instance.locked, isFalse);

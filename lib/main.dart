@@ -4,7 +4,9 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 
 import 'calls.dart';
 import 'lock.dart';
+import 'prefs.dart';
 import 'session.dart';
+import 'stickers.dart';
 import 'ui/call.dart';
 import 'ui/chats.dart';
 import 'ui/lock.dart';
@@ -16,6 +18,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('ru');
   await lk.LiveKitClient.initialize();
+  await Future.wait([Prefs.instance.load(), Stickers.instance.load()]);
   // Блокировка первой узнаёт о кнопке «Назад», поэтому стартует до экрана.
   final lock = AppLock.instance.start();
   runApp(const SvoiApp());
@@ -48,18 +51,22 @@ class _SvoiAppState extends State<SvoiApp> {
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Prefs.instance,
+    builder: (context, _) => _app(),
+  );
+
+  Widget _app() => MaterialApp(
     title: 'Свои',
     debugShowCheckedModeBanner: false,
     scaffoldMessengerKey: _messenger,
     theme: buildTheme(Brightness.light),
     darkTheme: buildTheme(Brightness.dark),
+    themeMode: Prefs.instance.theme,
     locale: const Locale('ru'),
     supportedLocales: const [Locale('ru')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    builder: (context, child) => CallLayer(
-      child: LockLayer(child: child!),
-    ),
+    builder: (context, child) => CallLayer(child: LockLayer(child: child!)),
     home: ListenableBuilder(
       listenable: Session.instance,
       builder: (context, _) => switch (Session.instance.stage) {

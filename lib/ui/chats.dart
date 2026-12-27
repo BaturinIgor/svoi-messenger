@@ -1,10 +1,15 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../calls.dart';
 import '../session.dart';
 import 'chat.dart';
 import 'people.dart';
 import 'profile.dart';
+import 'theme.dart';
 import 'widgets.dart';
 
 class ChatsPage extends StatelessWidget {
@@ -13,52 +18,300 @@ class ChatsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final client = Session.instance.client;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Чаты'),
-        actions: [
-          IconButton(
-            tooltip: 'Профиль',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const ProfilePage()),
+    final surface = Theme.of(context).colorScheme.surface;
+    // На низком экране лица родных отняли бы место у переписок.
+    final tall = MediaQuery.sizeOf(context).height > 600;
+    return AnnotatedRegion(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        floatingActionButton: FloatingActionButton.extended(
+          backgroundColor: peach,
+          foregroundColor: ink,
+          elevation: 3,
+          shape: const StadiumBorder(),
+          onPressed: () =>
+              Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const PeoplePage())),
+          icon: const Icon(Icons.edit_rounded),
+          label: const Text(
+            'Написать',
+            style: TextStyle(
+              fontFamily: 'Golos',
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
             ),
-            icon: const Icon(Icons.account_circle_outlined, size: 28),
           ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const PeoplePage()),
         ),
-        icon: const Icon(Icons.edit_rounded),
-        label: const Text('Написать'),
-      ),
-      body: StreamBuilder(
-        stream: client.onSync.stream,
-        builder: (context, _) {
-          final rooms = client.rooms
-              .where((r) => r.membership == Membership.join && !r.isSpace)
-              .toList();
-          return Column(
-            children: [
-              const ConnectionLine(),
-              Expanded(
-                child: rooms.isEmpty
-                    ? const _Empty()
-                    : ListView.builder(
-                        padding: const EdgeInsets.only(bottom: 96),
-                        itemCount: rooms.length,
-                        itemBuilder: (context, i) =>
-                            _ChatRow(rooms[i], key: ValueKey(rooms[i].id)),
+        body: SkyField(
+          child: StreamBuilder(
+            stream: client.onSync.stream,
+            builder: (context, _) {
+              final rooms = client.rooms
+                  .where((r) => r.membership == Membership.join && !r.isSpace)
+                  .toList();
+              final family = rooms.where((r) => r.isDirectChat).toList();
+              return Column(
+                children: [
+                  SafeArea(bottom: false, child: _Header(client)),
+                  if (family.isNotEmpty && tall) _Faces(family),
+                  Expanded(
+                    child: Material(
+                      color: surface,
+                      clipBehavior: Clip.antiAlias,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(32),
                       ),
-              ),
-            ],
-          );
-        },
+                      child: Column(
+                        children: [
+                          const ConnectionLine(),
+                          Expanded(
+                            child: rooms.isEmpty
+                                ? const _Empty()
+                                : ListView.builder(
+                                    padding: const EdgeInsets.only(
+                                      top: 12,
+                                      bottom: 104,
+                                    ),
+                                    itemCount: rooms.length,
+                                    itemBuilder: (context, i) => _ChatRow(
+                                      rooms[i],
+                                      key: ValueKey(rooms[i].id),
+                                    ),
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
       ),
     );
   }
+}
+
+class _Header extends StatefulWidget {
+  final Client client;
+  const _Header(this.client);
+
+  @override
+  State<_Header> createState() => _HeaderState();
+}
+
+class _HeaderState extends State<_Header> {
+  Profile? _me;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final me = await widget.client.fetchOwnProfile();
+      if (mounted) setState(() => _me = me);
+    } catch (_) {
+      // Без связи останется первая буква логина.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+    child: Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'Чаты',
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              fontSize: 36,
+              height: 1.1,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -1,
+              color: Colors.white,
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Профиль',
+          onPressed: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ProfilePage()),
+            );
+            if (mounted) unawaited(_load());
+          },
+          icon: Container(
+            padding: const EdgeInsets.all(2),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+            child: Avatar(
+              name: _me == null
+                  ? widget.client.userID?.localpart ?? ''
+                  : Session.nameOf(_me!),
+              photo: _me?.avatarUrl,
+              size: 38,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Крупные лица родных: одно касание до звонка.
+class _Faces extends StatelessWidget {
+  final List<Room> rooms;
+  const _Faces(this.rooms);
+
+  @override
+  Widget build(BuildContext context) => Container(
+    alignment: Alignment.centerLeft,
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
+      child: Row(
+        children: [
+          for (final room in rooms)
+            Semantics(
+              button: true,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(24),
+                onTap: () => _choose(context, room),
+                child: SizedBox(
+                  width: 88,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: room.notificationCount > 0
+                                ? peach
+                                : const Color(0x4DFFFFFF),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Avatar(
+                            name: roomTitle(room),
+                            photo: room.avatar,
+                            size: 66,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          roomTitle(room).split(' ').first,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  void _choose(BuildContext context, Room room) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) {
+      final name = roomTitle(room);
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Avatar(name: name, photo: room.avatar, size: 96),
+              const SizedBox(height: 12),
+              Text(
+                name,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  _Act(Icons.call_rounded, 'Позвонить', mint, () {
+                    Navigator.pop(sheet);
+                    unawaited(Calls.instance.start(room, video: false));
+                  }),
+                  _Act(Icons.videocam_rounded, 'Видео', cobalt, () {
+                    Navigator.pop(sheet);
+                    unawaited(Calls.instance.start(room, video: true));
+                  }),
+                  _Act(
+                    Icons.chat_bubble_rounded,
+                    'Открыть чат',
+                    const Color(0xFF7A55E0),
+                    () {
+                      Navigator.pop(sheet);
+                      openChat(context, room);
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _Act extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  const _Act(this.icon, this.label, this.color, this.onTap);
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Semantics(
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            children: [
+              CircleAvatar(
+                radius: 30,
+                backgroundColor: color,
+                child: Icon(icon, size: 28, color: Colors.white),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 14),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Строка «Нет связи» под заголовком, пока сервер недоступен.
@@ -116,7 +369,7 @@ class _ChatRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final last = room.lastEvent;
-    final name = room.getLocalizedDisplayname();
+    final name = roomTitle(room);
     final unread = room.notificationCount;
     final mine = last?.senderId == room.client.userID;
     final text = last == null ? '' : preview(last);
@@ -129,11 +382,12 @@ class _ChatRow extends StatelessWidget {
         : '${last.senderFromMemoryOrFallback.calcDisplayname()}: ';
     return InkWell(
       onTap: () => openChat(context, room),
+      onLongPress: () => _menu(context),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
         child: Row(
           children: [
-            Avatar(name: name, photo: room.avatar),
+            Avatar(name: name, photo: room.avatar, size: 58),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -152,6 +406,13 @@ class _ChatRow extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (room.isFavourite)
+                        Icon(
+                          Icons.push_pin_rounded,
+                          size: 16,
+                          color: scheme.onSurfaceVariant,
+                          semanticLabel: 'Закреплён',
+                        ),
                       const SizedBox(width: 8),
                       if (last != null)
                         Text(
@@ -189,7 +450,7 @@ class _ChatRow extends StatelessWidget {
                           constraints: const BoxConstraints(minWidth: 22),
                           decoration: ShapeDecoration(
                             shape: const StadiumBorder(),
-                            color: scheme.primary,
+                            color: cobalt,
                           ),
                           child: Text(
                             '$unread',
@@ -197,7 +458,7 @@ class _ChatRow extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: scheme.onPrimary,
+                              color: Colors.white,
                             ),
                           ),
                         ),
@@ -211,4 +472,23 @@ class _ChatRow extends StatelessWidget {
       ),
     );
   }
+
+  void _menu(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: ListTile(
+        leading: const Icon(Icons.push_pin_rounded),
+        title: Text(room.isFavourite ? 'Открепить' : 'Закрепить наверху'),
+        onTap: () async {
+          Navigator.pop(sheet);
+          try {
+            await room.setFavourite(!room.isFavourite);
+          } catch (_) {
+            if (context.mounted) showMessage(context, 'Не получилось');
+          }
+        },
+      ),
+    ),
+  );
 }

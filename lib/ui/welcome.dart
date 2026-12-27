@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../session.dart';
+import 'scene.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -9,60 +10,88 @@ class WelcomePage extends StatelessWidget {
   const WelcomePage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Spacer(),
-                  const Text(
-                    'Свои',
-                    style: TextStyle(
-                      fontSize: 60,
-                      height: 1,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -1.8,
-                      color: pine,
+  Widget build(BuildContext context) => AnnotatedRegion(
+    value: SystemUiOverlayStyle.light,
+    child: Scaffold(
+      backgroundColor: ink,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const HomesScene(),
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                // При крупном шрифте на маленьком экране страница прокручивается.
+                child: CustomScrollView(
+                  slivers: [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 40, 24, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Свои',
+                              textScaler: TextScaler.noScaling,
+                              style: TextStyle(
+                                fontSize: 72,
+                                height: 1,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -2.6,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Сообщения и звонки только для вашей семьи. '
+                              'Прочитать и услышать их можете только вы.',
+                              style: TextStyle(
+                                fontSize: 18,
+                                height: 1.4,
+                                color: Color(0xF2FFFFFF),
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            const Spacer(),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: peach,
+                                foregroundColor: ink,
+                              ),
+                              onPressed: () =>
+                                  _open(context, const RegisterPage()),
+                              child: const Text('У меня есть приглашение'),
+                            ),
+                            const SizedBox(height: 6),
+                            SizedBox(
+                              width: double.infinity,
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                ),
+                                onPressed: () =>
+                                    _open(context, const LoginPage()),
+                                child: const Text('Войти в свой аккаунт'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Сообщения и звонки только для вашей семьи. '
-                    'Прочитать и услышать их можете только вы.',
-                    style: TextStyle(fontSize: 18, height: 1.4, color: muted),
-                  ),
-                  const Spacer(flex: 2),
-                  FilledButton(
-                    onPressed: () => _open(context, const RegisterPage()),
-                    child: const Text('У меня есть приглашение'),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: TextButton(
-                      onPressed: () => _open(context, const LoginPage()),
-                      child: const Text('Войти в свой аккаунт'),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 
-  void _open(BuildContext context, Widget page) => Navigator.of(
-    context,
-  ).push(MaterialPageRoute(builder: (_) => page));
+  void _open(BuildContext context, Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 }
 
 const _latin = {
@@ -138,7 +167,9 @@ class _RegisterPageState extends State<RegisterPage> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = e is UserError ? e.message : 'Не получилось. Проверьте интернет.';
+        _error = e is UserError
+            ? e.message
+            : 'Не получилось. Проверьте интернет.';
       });
     }
   }
@@ -232,7 +263,9 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = e is UserError ? e.message : 'Не получилось. Проверьте интернет.';
+        _error = e is UserError
+            ? e.message
+            : 'Не получилось. Проверьте интернет.';
       });
     }
   }
@@ -311,8 +344,8 @@ class RecoveryKeyCard extends StatelessWidget {
       Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: ChatColors.of(context).mine,
-          borderRadius: BorderRadius.circular(14),
+          color: Theme.of(context).colorScheme.primary.withValues(alpha: .12),
+          borderRadius: BorderRadius.circular(22),
         ),
         child: SelectableText(
           recoveryKey,

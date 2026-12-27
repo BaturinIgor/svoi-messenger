@@ -6,6 +6,7 @@ import 'package:matrix/matrix.dart';
 
 import '../calls.dart';
 import '../session.dart';
+import '../stickers.dart';
 
 final _avatarCache = <Uri, Future<Uint8List?>>{};
 
@@ -33,13 +34,13 @@ class Avatar extends StatelessWidget {
   const Avatar({super.key, required this.name, this.photo, this.size = 52});
 
   static const _tones = [
-    Color(0xFF17604A),
-    Color(0xFF9A4B1F),
-    Color(0xFF3B5BA5),
-    Color(0xFF8A3A66),
-    Color(0xFF5C6B1E),
-    Color(0xFF6A4BA0),
-    Color(0xFF1F7083),
+    (Color(0xFF5B7BFF), Color(0xFF2338C9)),
+    (Color(0xFFF08A5D), Color(0xFFB8403A)),
+    (Color(0xFF2FB38A), Color(0xFF0C6B66)),
+    (Color(0xFFE86A9A), Color(0xFF9C2C6E)),
+    (Color(0xFFD99A2B), Color(0xFF9A5312)),
+    (Color(0xFF9A7BFF), Color(0xFF5432B8)),
+    (Color(0xFF3BA7DB), Color(0xFF15599C)),
   ];
 
   @override
@@ -48,12 +49,18 @@ class Avatar extends StatelessWidget {
     final letter = trimmed.isEmpty
         ? '?'
         : trimmed.characters.first.toUpperCase();
-    final tone = _tones[trimmed.codeUnits.fold(0, (a, b) => a + b) %
-        _tones.length];
+    final tone =
+        _tones[trimmed.codeUnits.fold(0, (a, b) => a + b) % _tones.length];
     final initials = Container(
       width: size,
       height: size,
-      color: tone,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [tone.$1, tone.$2],
+        ),
+      ),
       alignment: Alignment.center,
       child: Text(
         letter,
@@ -119,7 +126,8 @@ String preview(Event event) {
     return 'Скрыто: отправитель не подтверждён';
   }
   return switch (event.type) {
-    CallEvents.start => event.content['video'] == true ? 'Видеозвонок' : 'Звонок',
+    CallEvents.start =>
+      event.content['video'] == true ? 'Видеозвонок' : 'Звонок',
     CallEvents.end => callSummary(event),
     EventTypes.Encrypted => 'Сообщение пока не расшифровано',
     EventTypes.Message => switch (event.messageType) {
@@ -127,7 +135,12 @@ String preview(Event event) {
       MessageTypes.Video => 'Видео',
       MessageTypes.Audio => 'Аудио',
       MessageTypes.File => 'Файл',
-      _ => event.plaintextBody,
+      Stickers.messageType => 'Стикер',
+      _ =>
+        event.content
+                .tryGetMap<String, Object?>('m.new_content')
+                ?.tryGet<String>('body') ??
+            event.plaintextBody,
     },
     _ => '',
   };
@@ -212,4 +225,17 @@ class ErrorText extends StatelessWidget {
             ),
           ),
         );
+}
+
+/// Название чата. Пока второй человек не вошёл, показываем его, а не
+/// служебное «Empty chat» библиотеки.
+String roomTitle(Room room) {
+  final peer = room.directChatMatrixID;
+  if (peer != null) {
+    return room
+        .unsafeGetUserFromMemoryOrFallback(UserId(peer))
+        .calcDisplayname();
+  }
+  final name = room.name.trim();
+  return name.isEmpty ? 'Группа' : name;
 }

@@ -49,6 +49,7 @@ class _CallScreen extends StatelessWidget {
         textStyle: const TextStyle(color: Colors.white, fontFamily: 'Golos'),
         child: Stack(
           children: [
+            const Positioned.fill(child: _Night()),
             if (others.isNotEmpty && (anyVideo || group))
               // В группе кнопки не должны закрывать нижние имена.
               Positioned.fill(
@@ -56,17 +57,21 @@ class _CallScreen extends StatelessWidget {
                 child: _Grid(others),
               ),
             SafeArea(
+              minimum: const EdgeInsets.only(bottom: 12),
               child: Column(
                 children: [
                   const SizedBox(height: 24),
                   if (!anyVideo && !(group && others.isNotEmpty)) ...[
                     const Spacer(),
-                    Avatar(
-                      name: call.room.getLocalizedDisplayname(),
-                      photo: call.room.avatar,
-                      size: 132,
+                    _Pulse(
+                      on: call.phase != CallPhase.talking,
+                      child: Avatar(
+                        name: roomTitle(call.room),
+                        photo: call.room.avatar,
+                        size: 148,
+                      ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 8),
                   ],
                   _Title(call),
                   const Spacer(flex: 2),
@@ -106,52 +111,64 @@ class _CallScreen extends StatelessWidget {
                                     ? Icons.videocam_rounded
                                     : Icons.call_rounded,
                                 label: 'Ответить',
-                                color: const Color(0xFF2F9E73),
+                                color: mint,
                                 big: true,
                                 onTap: calls.accept,
                               ),
                             ],
                           )
-                        : Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                            children: [
-                              _Round(
-                                icon: call.speaker
-                                    ? Icons.volume_up_rounded
-                                    : Icons.volume_down_rounded,
-                                label: 'Динамик',
-                                active: call.speaker,
-                                onTap: calls.toggleSpeaker,
-                              ),
-                              _Round(
-                                icon: cameraOn
-                                    ? Icons.videocam_rounded
-                                    : Icons.videocam_off_rounded,
-                                label: 'Камера',
-                                active: cameraOn,
-                                onTap: calls.toggleCamera,
-                              ),
-                              if (cameraOn)
-                                _Round(
-                                  icon: Icons.cameraswitch_rounded,
-                                  label: 'Сменить',
-                                  onTap: calls.flipCamera,
+                        : _Dock(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                Expanded(
+                                  child: _Round(
+                                    icon: call.speaker
+                                        ? Icons.volume_up_rounded
+                                        : Icons.volume_down_rounded,
+                                    label: 'Динамик',
+                                    active: call.speaker,
+                                    onTap: calls.toggleSpeaker,
+                                  ),
                                 ),
-                              _Round(
-                                icon: (me?.isMicrophoneEnabled() ?? true)
-                                    ? Icons.mic_rounded
-                                    : Icons.mic_off_rounded,
-                                label: 'Микрофон',
-                                active: me?.isMicrophoneEnabled() ?? true,
-                                onTap: calls.toggleMic,
-                              ),
-                              _Round(
-                                icon: Icons.call_end_rounded,
-                                label: 'Завершить',
-                                color: coral,
-                                onTap: calls.hangUp,
-                              ),
-                            ],
+                                Expanded(
+                                  child: _Round(
+                                    icon: cameraOn
+                                        ? Icons.videocam_rounded
+                                        : Icons.videocam_off_rounded,
+                                    label: 'Камера',
+                                    active: cameraOn,
+                                    onTap: calls.toggleCamera,
+                                  ),
+                                ),
+                                if (cameraOn)
+                                  Expanded(
+                                    child: _Round(
+                                      icon: Icons.cameraswitch_rounded,
+                                      label: 'Сменить',
+                                      onTap: calls.flipCamera,
+                                    ),
+                                  ),
+                                Expanded(
+                                  child: _Round(
+                                    icon: (me?.isMicrophoneEnabled() ?? true)
+                                        ? Icons.mic_rounded
+                                        : Icons.mic_off_rounded,
+                                    label: 'Микрофон',
+                                    active: me?.isMicrophoneEnabled() ?? true,
+                                    onTap: calls.toggleMic,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: _Round(
+                                    icon: Icons.call_end_rounded,
+                                    label: 'Завершить',
+                                    color: coral,
+                                    onTap: calls.hangUp,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                   ),
                 ],
@@ -221,13 +238,13 @@ class _TitleState extends State<_Title> {
       child: Column(
         children: [
           Text(
-            call.room.getLocalizedDisplayname(),
+            roomTitle(call.room),
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w600,
+              fontSize: 32,
+              fontWeight: FontWeight.w700,
               shadows: shadow,
             ),
           ),
@@ -236,7 +253,7 @@ class _TitleState extends State<_Title> {
             status,
             style: const TextStyle(
               fontSize: 17,
-              color: Color(0xFFC5D8D0),
+              color: Color(0xFFD5DBFF),
               shadows: shadow,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -291,9 +308,7 @@ class _Tile extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         border: Border.all(
-          color: person.isSpeaking && !single
-              ? const Color(0xFF7CCFB0)
-              : callNight,
+          color: person.isSpeaking && !single ? peach : callNight,
           width: 2,
         ),
       ),
@@ -341,7 +356,7 @@ class _Round extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = big ? 72.0 : 58.0;
+    final size = big ? 76.0 : 54.0;
     return Semantics(
       button: true,
       label: label,
@@ -351,8 +366,7 @@ class _Round extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Material(
-            color:
-                color ?? (active ? Colors.white : const Color(0x33FFFFFF)),
+            color: color ?? (active ? Colors.white : const Color(0x33FFFFFF)),
             shape: const CircleBorder(),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -370,6 +384,10 @@ class _Round extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             label,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+            textScaler: TextScaler.noScaling,
             style: const TextStyle(
               fontSize: 12,
               shadows: [Shadow(blurRadius: 8, color: Colors.black)],
@@ -379,4 +397,121 @@ class _Round extends StatelessWidget {
       ),
     );
   }
+}
+
+class _Dock extends StatelessWidget {
+  final Widget child;
+  const _Dock({required this.child});
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 420),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0x8C0B1130),
+        borderRadius: BorderRadius.circular(32),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 14, 4, 12),
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _Night extends StatelessWidget {
+  const _Night();
+
+  @override
+  Widget build(BuildContext context) => const DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFF1B2FAE), Color(0xFF141E5E), callNight],
+        stops: [0, .5, 1],
+      ),
+    ),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment(0, -.25),
+          radius: .8,
+          colors: [Color(0x66FFB995), Color(0x00FFB995)],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Круги расходятся, пока ждём ответа.
+class _Pulse extends StatefulWidget {
+  final bool on;
+  final Widget child;
+  const _Pulse({required this.on, required this.child});
+
+  @override
+  State<_Pulse> createState() => _PulseState();
+}
+
+class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
+  late final _wave = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+  );
+
+  void _sync() {
+    if (widget.on && !MediaQuery.disableAnimationsOf(context)) {
+      if (!_wave.isAnimating) unawaited(_wave.repeat());
+    } else {
+      _wave
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_Pulse old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _wave.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _PulsePainter(_wave),
+    child: Padding(padding: const EdgeInsets.all(44), child: widget.child),
+  );
+}
+
+class _PulsePainter extends CustomPainter {
+  final Animation<double> wave;
+  _PulsePainter(this.wave) : super(repaint: wave);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final inner = size.width / 2 - 44;
+    for (final shift in const [0.0, .5]) {
+      final t = (wave.value + shift) % 1;
+      canvas.drawCircle(
+        size.center(Offset.zero),
+        inner + 44 * t,
+        Paint()..color = Colors.white.withValues(alpha: .16 * (1 - t)),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PulsePainter old) => old.wave != wave;
 }

@@ -24,7 +24,7 @@ class MembersPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(room.getLocalizedDisplayname())),
+    appBar: AppBar(title: Text(roomTitle(room))),
     body: FutureBuilder(
       future: room.requestParticipants(),
       builder: (context, snapshot) {

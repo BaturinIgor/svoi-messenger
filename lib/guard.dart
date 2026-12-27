@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:matrix/matrix.dart';
@@ -146,7 +147,22 @@ class Guard extends ChangeNotifier {
   /// Настоящее ли сообщение. Проверка устройства идёт в фоне: пока она не
   /// закончилась, сообщение считается настоящим.
   bool looksGenuine(Event event) {
-    if (!wasEncrypted(event)) return false;
+    if (!wasEncrypted(event)) {
+      if (event.senderId != _client.userID) return false;
+      // Если ответ на отправку пришёл позже самой синхронизации, библиотека
+      // подменяет в открытом чате своё сообщение черновиком без пометки о
+      // шифровании. Настоящий вид сообщения остаётся в базе.
+      final id = 'own ${event.eventId}';
+      if (_asked.add(id)) {
+        unawaited(
+          _storedEncrypted(event).then((genuine) {
+            _genuine[id] = genuine;
+            if (!genuine) notifyListeners();
+          }, onError: (Object _) => _asked.remove(id)),
+        );
+      }
+      return _genuine[id] ?? true;
+    }
     if (event.type == EventTypes.Encrypted || event.redacted) return true;
     if (!event.status.isSynced) return true;
     if (_asked.add(event.eventId)) {
@@ -158,6 +174,18 @@ class Guard extends ChangeNotifier {
       );
     }
     return _genuine[event.eventId] ?? true;
+  }
+
+  Future<bool> _storedEncrypted(Event shown) async {
+    final stored = await _client.database.getEventById(
+      shown.eventId,
+      shown.room,
+    );
+    return stored != null &&
+        stored.originalSource?.type == EventTypes.Encrypted &&
+        stored.type == shown.type &&
+        const DeepCollectionEquality().equals(stored.content, shown.content) &&
+        await isFromOwner(stored);
   }
 
   /// Отправлено ли событие с устройства, которое подтвердил сам владелец.

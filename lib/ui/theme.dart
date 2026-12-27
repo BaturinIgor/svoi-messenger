@@ -1,19 +1,28 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:material_ui/material_ui.dart';
 
-const pine = Color(0xFF17604A);
-const coral = Color(0xFFD5533D);
-const callNight = Color(0xFF10231D);
+import '../prefs.dart';
+
+const cobalt = Color(0xFF2B4BF2);
+const peach = Color(0xFFFFB995);
+const ink = Color(0xFF0E1433);
+const coral = Color(0xFFE5484D);
+const mint = Color(0xFF1E9E6A);
+const callNight = Color(0xFF0B1130);
 
 /// Цвета, которых нет в стандартной схеме: пузыри сообщений.
 @immutable
 class ChatColors extends ThemeExtension<ChatColors> {
   final Color mine;
+  final Color onMine;
   final Color theirs;
-  final Color wall;
+  final Color glass;
   const ChatColors({
     required this.mine,
+    required this.onMine,
     required this.theirs,
-    required this.wall,
+    required this.glass,
   });
 
   static ChatColors of(BuildContext context) =>
@@ -28,18 +37,20 @@ class ChatColors extends ThemeExtension<ChatColors> {
 
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
-  final scheme = ColorScheme.fromSeed(
-    seedColor: pine,
-    brightness: brightness,
-  ).copyWith(
-    primary: dark ? const Color(0xFF7CCFB0) : pine,
-    onPrimary: dark ? const Color(0xFF06281D) : Colors.white,
-    error: dark ? const Color(0xFFFF9A86) : const Color(0xFFB53A25),
-    surface: dark ? const Color(0xFF121816) : Colors.white,
-    onSurface: dark ? const Color(0xFFE7EEEA) : const Color(0xFF15211C),
-    onSurfaceVariant: dark ? const Color(0xFFA3B2AB) : const Color(0xFF56665F),
-    outlineVariant: dark ? const Color(0xFF2A3531) : const Color(0xFFDDE5E1),
-  );
+  final scheme = ColorScheme.fromSeed(seedColor: cobalt, brightness: brightness)
+      .copyWith(
+        primary: dark ? const Color(0xFFA9B8FF) : cobalt,
+        onPrimary: dark ? const Color(0xFF0B1440) : Colors.white,
+        error: dark ? const Color(0xFFFF9A86) : const Color(0xFFC22F35),
+        surface: dark ? const Color(0xFF0E1329) : Colors.white,
+        onSurface: dark ? const Color(0xFFF0F2FF) : ink,
+        onSurfaceVariant: dark
+            ? const Color(0xFFA6AECF)
+            : const Color(0xFF5A6285),
+        outlineVariant: dark
+            ? const Color(0xFF262E52)
+            : const Color(0xFFE3E6F5),
+      );
   return ThemeData(
     colorScheme: scheme,
     fontFamily: 'Golos',
@@ -52,15 +63,17 @@ ThemeData buildTheme(Brightness brightness) {
       centerTitle: false,
       titleTextStyle: TextStyle(
         fontFamily: 'Golos',
-        fontSize: 20,
-        fontWeight: FontWeight.w600,
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
         color: scheme.onSurface,
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(54),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        backgroundColor: dark ? const Color(0xFF3F5CFF) : cobalt,
+        foregroundColor: Colors.white,
+        minimumSize: const Size.fromHeight(56),
+        shape: const StadiumBorder(),
         textStyle: const TextStyle(
           fontFamily: 'Golos',
           fontSize: 17,
@@ -80,26 +93,119 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: dark ? const Color(0xFF1C2522) : const Color(0xFFF0F4F2),
+      fillColor: dark ? const Color(0xFF1B2244) : const Color(0xFFF0F2FC),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide(color: scheme.primary, width: 2),
       ),
     ),
-    snackBarTheme: const SnackBarThemeData(
-      behavior: SnackBarBehavior.floating,
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: dark ? const Color(0xFF161D3D) : Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+      ),
     ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: dark ? const Color(0xFF161D3D) : Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    ),
+    listTileTheme: ListTileThemeData(
+      minVerticalPadding: 12,
+      titleTextStyle: TextStyle(
+        fontFamily: 'Golos',
+        fontSize: 17,
+        fontWeight: FontWeight.w500,
+        color: scheme.onSurface,
+      ),
+      subtitleTextStyle: TextStyle(
+        fontFamily: 'Golos',
+        fontSize: 14,
+        color: scheme.onSurfaceVariant,
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: dark ? const Color(0xFF1B2244) : const Color(0xFFF0F2FC),
+      selectedColor: dark ? const Color(0xFF3F5CFF) : cobalt,
+      side: BorderSide.none,
+      shape: const StadiumBorder(),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      labelStyle: TextStyle(
+        fontFamily: 'Golos',
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? Colors.white
+              : scheme.onSurface,
+        ),
+      ),
+    ),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
     extensions: [
       ChatColors(
-        mine: dark ? const Color(0xFF1F4A3B) : const Color(0xFFCFEBDD),
-        theirs: dark ? const Color(0xFF222C28) : Colors.white,
-        wall: dark ? const Color(0xFF0C110F) : const Color(0xFFEAF0ED),
+        mine: Prefs.instance.bubbleColor,
+        onMine: Colors.white,
+        theirs: dark ? const Color(0xFF212A54) : Colors.white,
+        glass: dark ? const Color(0xD9161D3D) : const Color(0xE0FFFFFF),
       ),
     ],
+  );
+}
+
+/// Кобальтовое поле с тёплым светом: шапка главных экранов.
+class SkyField extends StatelessWidget {
+  final Widget child;
+  const SkyField({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? const [Color(0xFF1B2FAE), Color(0xFF14206E)]
+              : const [Color(0xFF2745EE), Color(0xFF3A5BFF)],
+        ),
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(1.1, 1.1),
+            radius: 1.1,
+            colors: [
+              peach.withValues(alpha: dark ? .3 : .6),
+              peach.withValues(alpha: 0),
+            ],
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Полупрозрачная плавающая панель поверх переписки.
+class Glass extends StatelessWidget {
+  final Widget child;
+  final double radius;
+  const Glass({super.key, required this.child, this.radius = 28});
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(radius),
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+      child: Material(color: ChatColors.of(context).glass, child: child),
+    ),
   );
 }

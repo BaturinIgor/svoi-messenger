@@ -8,7 +8,11 @@ import 'package:matrix/matrix.dart';
 
 import '../calls.dart';
 import '../guard.dart';
+import '../prefs.dart';
+import '../reactions.dart';
 import '../session.dart';
+import '../stickers.dart';
+import 'scene.dart';
 import 'theme.dart';
 import 'trust.dart';
 import 'widgets.dart';
@@ -31,10 +35,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _scroll = ScrollController();
   Timeline? _timeline;
   Event? _replyTo;
+  Event? _editing;
   bool _loadingHistory = false;
   bool _typing = false;
   Timer? _typingTimer;
   String? _lastRead;
+  final _opened = DateTime.now();
   StreamSubscription<SyncUpdate>? _keysWatch;
 
   Room get room => widget.room;
@@ -107,7 +113,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     _lastRead = newest.eventId;
     unawaited(
-      _timeline!.setReadMarker().catchError((Object _) => _lastRead = null),
+      _timeline!
+          .setReadMarker(public: Prefs.instance.showRead)
+          .catchError((Object _) => _lastRead = null),
     );
   }
 
@@ -156,6 +164,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _setTyping(bool value) {
+    if (value && !Prefs.instance.showTyping) return;
     if (_typing == value) return;
     _typing = value;
     unawaited(room.setTyping(value, timeout: 8000).catchError((Object _) {}));
@@ -165,17 +174,81 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final text = _input.text.trim();
     if (text.isEmpty) return;
     final reply = _replyTo;
+    final editing = _editing;
     if (!await _check() || !mounted || _input.text.trim() != text) return;
     _input.clear();
     _setTyping(false);
-    setState(() => _replyTo = null);
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    setState(() => _replyTo = _editing = null);
+    if (editing == null && _scroll.hasClients) _scroll.jumpTo(0);
     await room.sendTextEvent(
       text,
-      inReplyTo: reply,
+      inReplyTo: editing == null ? reply : null,
+      editEventId: editing?.eventId,
       parseMarkdown: false,
       parseCommands: false,
     );
+  }
+
+  Future<void> _sendSticker(String id) async {
+    if (!await _check() || !mounted) return;
+    final reply = _replyTo;
+    setState(() => _replyTo = null);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    Prefs.instance.usedSticker(id);
+    await room.sendEvent(Stickers.content(id), inReplyTo: reply);
+  }
+
+  void _pickSticker() {
+    _focus.unfocus();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => _StickerSheet(
+        onPick: (id) {
+          Navigator.pop(sheet);
+          unawaited(_sendSticker(id));
+        },
+      ),
+    );
+  }
+
+  Future<void> _react(Event event, String emoji) async {
+    if (!event.status.isSynced || !await _check()) return;
+    final mine = _reactions()[event.eventId]?[room.client.userID];
+    unawaited(HapticFeedback.lightImpact());
+    await Reactions.send(room, event.eventId, mine == emoji ? '' : emoji);
+  }
+
+  Map<String, Map<String, String>> _reactions() => Reactions.collect([
+    for (final e in _timeline?.events ?? const <Event>[])
+      if (e.type == Reactions.type &&
+          !e.redacted &&
+          (!room.encrypted || _guard.looksGenuine(e)))
+        (
+          sender: e.senderId,
+          target: e.content['target'],
+          emoji: e.content['emoji'],
+        ),
+  ]);
+
+  /// Последняя настоящая правка. Открытую правку мог подставить сервер.
+  String? _editOf(Event event) {
+    final edits =
+        event
+            .aggregatedEvents(_timeline!, RelationshipTypes.edit)
+            .where(
+              (e) =>
+                  e.senderId == event.senderId &&
+                  e.type == EventTypes.Message &&
+                  !e.redacted &&
+                  (!room.encrypted || _guard.looksGenuine(e)),
+            )
+            .toList()
+          ..sort((a, b) => a.originServerTs.compareTo(b.originServerTs));
+    return edits.lastOrNull?.content
+        .tryGetMap<String, Object?>('m.new_content')
+        ?.tryGet<String>('body');
   }
 
   Future<void> _sendPhoto(ImageSource source) async {
@@ -239,6 +312,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Row(
+              children: [
+                for (final emoji in Prefs.reactions)
+                  Expanded(
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () {
+                        Navigator.pop(sheet);
+                        unawaited(_react(event, emoji));
+                      },
+                      child: SizedBox(
+                        height: 52,
+                        child: Center(
+                          child: Text(
+                            emoji,
+                            textScaler: TextScaler.noScaling,
+                            style: const TextStyle(fontSize: 32),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           ListTile(
             leading: const Icon(Icons.reply_rounded),
             title: const Text('Ответить'),
@@ -248,6 +348,22 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _focus.requestFocus();
             },
           ),
+          if (event.messageType == MessageTypes.Text &&
+              event.senderId == room.client.userID &&
+              event.status.isSynced)
+            ListTile(
+              leading: const Icon(Icons.edit_rounded),
+              title: const Text('Изменить'),
+              onTap: () {
+                Navigator.pop(sheet);
+                setState(() {
+                  _replyTo = null;
+                  _editing = event;
+                  _input.text = _editOf(event) ?? _bodyOf(event);
+                });
+                _focus.requestFocus();
+              },
+            ),
           if (event.messageType == MessageTypes.Text)
             ListTile(
               leading: const Icon(Icons.copy_rounded),
@@ -255,7 +371,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               onTap: () {
                 Navigator.pop(sheet);
                 unawaited(
-                  Clipboard.setData(ClipboardData(text: event.plaintextBody)),
+                  Clipboard.setData(
+                    ClipboardData(text: _editOf(event) ?? _bodyOf(event)),
+                  ),
                 );
               },
             ),
@@ -294,125 +412,309 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final events = _visible();
+    final reactions = _reactions();
     final readFrom = _readFrom(events);
-    final name = room.getLocalizedDisplayname();
-    final colors = ChatColors.of(context);
-    return Scaffold(
-      backgroundColor: colors.wall,
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: Semantics(
-          button: true,
-          container: true,
-          child: InkWell(
-            onTap: () => openRoomInfo(context, room),
-            child: Row(
-              children: [
-                Avatar(name: name, photo: room.avatar, size: 40),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 17),
-                      ),
-                      _Status(room),
-                    ],
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const Wall(),
+        Scaffold(
+          backgroundColor: Colors.transparent,
+          extendBody: true,
+          extendBodyBehindAppBar: true,
+          appBar: _TopBar(room),
+          // Нижняя панель сама поднимается над клавиатурой.
+          bottomNavigationBar: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: _guard.of(room)?.ok == false
+                ? TrustBanner(room)
+                : _Composer(
+                    input: _input,
+                    focus: _focus,
+                    replyTo: _replyTo,
+                    editing: _editing != null,
+                    onCancelReply: () => setState(() {
+                      if (_editing != null) _input.clear();
+                      _replyTo = _editing = null;
+                    }),
+                    onChanged: _onTyping,
+                    onPhoto: _pickPhoto,
+                    onSticker: Stickers.instance.packs.isEmpty
+                        ? null
+                        : _pickSticker,
+                    onSend: _send,
+                  ),
+          ),
+          body: _timeline == null
+              ? const Center(child: CircularProgressIndicator())
+              : events.isEmpty && !_loadingHistory
+              ? _NoMessages(room)
+              : Builder(
+                  builder: (context) => ListView.builder(
+                    controller: _scroll,
+                    reverse: true,
+                    padding:
+                        MediaQuery.paddingOf(context) +
+                        const EdgeInsets.fromLTRB(10, 12, 10, 8),
+                    itemCount: events.length + (_loadingHistory ? 1 : 0),
+                    itemBuilder: (context, i) => i == events.length
+                        ? const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Center(child: CircularProgressIndicator()),
+                          )
+                        : _message(events, i, readFrom, reactions),
                   ),
                 ),
+        ),
+      ],
+    );
+  }
+
+  Widget _message(
+    List<Event> events,
+    int i,
+    int readFrom,
+    Map<String, Map<String, String>> reactions,
+  ) {
+    bool sameGroup(Event a, Event b) =>
+        a.senderId == b.senderId &&
+        a.type != CallEvents.end &&
+        b.type != CallEvents.end &&
+        DateUtils.isSameDay(a.originServerTs, b.originServerTs);
+    final event = events[i];
+    final older = i + 1 < events.length ? events[i + 1] : null;
+    final newDay =
+        older == null ||
+        !DateUtils.isSameDay(older.originServerTs, event.originServerTs);
+    return Column(
+      key: ValueKey(event.transactionId ?? event.eventId),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (newDay) _Day(event.originServerTs),
+        _Arrive(
+          animate: event.originServerTs.isAfter(_opened),
+          child: event.type == CallEvents.end
+              ? _CallRow(event)
+              : _SwipeToReply(
+                  onReply: () {
+                    setState(() => _replyTo = event);
+                    _focus.requestFocus();
+                  },
+                  child: _Bubble(
+                    event: event,
+                    edit: _editOf(event),
+                    reactions: reactions[event.eventId] ?? const {},
+                    onReact: (emoji) => _react(event, emoji),
+                    timeline: _timeline!,
+                    read: i >= readFrom,
+                    joined: older != null && sameGroup(older, event),
+                    last: i == 0 || !sameGroup(events[i - 1], event),
+                    showName: !room.isDirectChat,
+                    onLongPress: () => _openMenu(event),
+                    onRetry: () async {
+                      if (await _check()) await event.sendAgain();
+                    },
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget implements PreferredSizeWidget {
+  final Room room;
+  const _TopBar(this.room);
+
+  @override
+  Size get preferredSize => const Size.fromHeight(72);
+
+  @override
+  Widget build(BuildContext context) {
+    final name = roomTitle(room);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          child: Glass(
+            radius: 30,
+            child: Row(
+              children: [
+                const BackButton(),
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    container: true,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(24),
+                      onTap: () => openRoomInfo(context, room),
+                      child: Row(
+                        children: [
+                          Avatar(name: name, photo: room.avatar, size: 42),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: MediaQuery.withClampedTextScaling(
+                              maxScaleFactor: 1.3,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 17,
+                                      height: 1.2,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  _Status(room),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Позвонить',
+                  onPressed: () => Calls.instance.start(room, video: false),
+                  icon: const Icon(Icons.call_rounded),
+                ),
+                IconButton(
+                  tooltip: 'Видеозвонок',
+                  onPressed: () => Calls.instance.start(room, video: true),
+                  icon: const Icon(Icons.videocam_rounded, size: 27),
+                ),
+                const SizedBox(width: 6),
               ],
             ),
           ),
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Позвонить',
-            onPressed: () => Calls.instance.start(room, video: false),
-            icon: const Icon(Icons.call_outlined),
-          ),
-          IconButton(
-            tooltip: 'Видеозвонок',
-            onPressed: () => Calls.instance.start(room, video: true),
-            icon: const Icon(Icons.videocam_outlined),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: _timeline == null
-                ? const Center(child: CircularProgressIndicator())
-                : events.isEmpty && !_loadingHistory
-                ? const Center(child: Text('Напишите первым'))
-                : ListView.builder(
-                    controller: _scroll,
-                    reverse: true,
-                    padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
-                    itemCount: events.length + (_loadingHistory ? 1 : 0),
-                    itemBuilder: (context, i) {
-                      if (i == events.length) {
-                        return const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      }
-                      final event = events[i];
-                      final older = i + 1 < events.length
-                          ? events[i + 1]
-                          : null;
-                      final newDay =
-                          older == null ||
-                          !DateUtils.isSameDay(
-                            older.originServerTs,
-                            event.originServerTs,
-                          );
-                      return Column(
-                        key: ValueKey(event.transactionId ?? event.eventId),
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (newDay) _Day(event.originServerTs),
-                          event.type == CallEvents.end
-                              ? _CallRow(event)
-                              : _Bubble(
-                                  event: event.getDisplayEvent(_timeline!),
-                                  timeline: _timeline!,
-                                  read: i >= readFrom,
-                                  joined:
-                                      !newDay &&
-                                      older.senderId == event.senderId &&
-                                      older.type != CallEvents.end,
-                                  showName: !room.isDirectChat,
-                                  onLongPress: () => _openMenu(event),
-                                  onRetry: () async {
-                                    if (await _check()) await event.sendAgain();
-                                  },
-                                ),
-                        ],
-                      );
-                    },
-                  ),
-          ),
-          if (_guard.of(room)?.ok == false)
-            TrustBanner(room)
-          else
-            _Composer(
-              input: _input,
-              focus: _focus,
-              replyTo: _replyTo,
-              onCancelReply: () => setState(() => _replyTo = null),
-              onChanged: _onTyping,
-              onPhoto: _pickPhoto,
-              onSend: _send,
-            ),
-        ],
       ),
     );
   }
+}
+
+class _NoMessages extends StatelessWidget {
+  final Room room;
+  const _NoMessages(this.room);
+
+  @override
+  Widget build(BuildContext context) {
+    final name = roomTitle(room);
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Avatar(name: name, photo: room.avatar, size: 112),
+            const SizedBox(height: 16),
+            const Text(
+              'Напишите первым',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Новое сообщение мягко всплывает. Старые при прокрутке не двигаются.
+class _Arrive extends StatelessWidget {
+  final bool animate;
+  final Widget child;
+  const _Arrive({required this.animate, required this.child});
+
+  @override
+  Widget build(BuildContext context) =>
+      !animate || MediaQuery.disableAnimationsOf(context)
+      ? child
+      : TweenAnimationBuilder(
+          tween: Tween(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          child: child,
+          builder: (context, t, child) => Opacity(
+            opacity: t,
+            child: Transform.translate(
+              offset: Offset(0, 24 * (1 - t)),
+              child: child,
+            ),
+          ),
+        );
+}
+
+/// Сдвиньте сообщение влево, чтобы ответить.
+class _SwipeToReply extends StatefulWidget {
+  final VoidCallback onReply;
+  final Widget child;
+  const _SwipeToReply({required this.onReply, required this.child});
+
+  @override
+  State<_SwipeToReply> createState() => _SwipeToReplyState();
+}
+
+class _SwipeToReplyState extends State<_SwipeToReply> {
+  static const _enough = 52.0;
+  double _shift = 0;
+  bool _dragging = false;
+
+  void _move(DragUpdateDetails details) {
+    final next = (_shift - details.delta.dx).clamp(0.0, 76.0);
+    if (_shift < _enough && next >= _enough) {
+      unawaited(HapticFeedback.lightImpact());
+    }
+    setState(() {
+      _dragging = true;
+      _shift = next;
+    });
+  }
+
+  void _finish({required bool reply}) {
+    if (reply && _shift >= _enough) widget.onReply();
+    setState(() {
+      _dragging = false;
+      _shift = 0;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.translucent,
+    onHorizontalDragUpdate: _move,
+    onHorizontalDragEnd: (_) => _finish(reply: true),
+    onHorizontalDragCancel: () => _finish(reply: false),
+    child: Stack(
+      alignment: Alignment.centerRight,
+      children: [
+        if (_shift > 0)
+          Opacity(
+            opacity: (_shift / _enough).clamp(0, 1),
+            child: const CircleAvatar(
+              radius: 17,
+              backgroundColor: cobalt,
+              child: Icon(Icons.reply_rounded, size: 20, color: Colors.white),
+            ),
+          ),
+        AnimatedContainer(
+          duration: Duration(milliseconds: _dragging ? 0 : 180),
+          curve: Curves.easeOut,
+          transform: Matrix4.translationValues(-_shift, 0, 0),
+          child: widget.child,
+        ),
+      ],
+    ),
+  );
 }
 
 class _Status extends StatelessWidget {
@@ -461,13 +763,30 @@ class _Day extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 14),
-    child: Text(
-      dayTitle(day),
-      textAlign: TextAlign.center,
-      style: TextStyle(
-        fontSize: 13,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
+    child: Center(
+      child: _Pill(
+        child: Text(
+          dayTitle(day),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
       ),
+    ),
+  );
+}
+
+class _Pill extends StatelessWidget {
+  final Widget child;
+  const _Pill({required this.child});
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: ShapeDecoration(
+      shape: const StadiumBorder(),
+      color: ChatColors.of(context).glass,
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      child: child,
     ),
   );
 }
@@ -483,54 +802,80 @@ class _CallRow extends StatelessWidget {
     final color = missed ? scheme.error : scheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            event.content['video'] == true
-                ? Icons.videocam_outlined
-                : missed
-                ? Icons.phone_missed_outlined
-                : Icons.call_outlined,
-            size: 18,
-            color: color,
+      child: Center(
+        child: _Pill(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                event.content['video'] == true
+                    ? Icons.videocam_rounded
+                    : missed
+                    ? Icons.phone_missed_rounded
+                    : Icons.call_rounded,
+                size: 18,
+                color: color,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  '${callSummary(event)} · '
+                  '${DateFormat.Hm().format(event.originServerTs)}',
+                  style: TextStyle(fontSize: 14, color: color),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Text(
-            '${callSummary(event)} · '
-            '${DateFormat.Hm().format(event.originServerTs)}',
-            style: TextStyle(fontSize: 14, color: color),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
+
+String _bodyOf(Event event) => event.calcUnlocalizedBody(
+  hideReply: true,
+  hideEdit: true,
+  plaintextBody: true,
+);
 
 class _Bubble extends StatelessWidget {
   final Event event;
   final Timeline timeline;
   final bool read;
   final bool joined;
+  final bool last;
   final bool showName;
   final VoidCallback onLongPress;
   final VoidCallback onRetry;
+  final String? edit;
+  final Map<String, String> reactions;
+  final ValueChanged<String> onReact;
   const _Bubble({
+    required this.edit,
+    required this.reactions,
+    required this.onReact,
     required this.onRetry,
     required this.event,
     required this.timeline,
     required this.read,
     required this.joined,
+    required this.last,
     required this.showName,
     required this.onLongPress,
   });
+
+  // Анализатор не знает свойств Юникода, само выражение верное.
+  static final _onlyEmoji = RegExp(
+    // ignore: valid_regexps
+    r'^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f|\s)+$',
+    unicode: true,
+  );
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final colors = ChatColors.of(context);
     final mine = event.senderId == event.room.client.userID;
-    final muted = scheme.onSurfaceVariant;
     final genuine =
         !event.room.encrypted || Session.instance.guard.looksGenuine(event);
     final photo =
@@ -544,11 +889,27 @@ class _Bubble extends StatelessWidget {
         event.type == EventTypes.Message &&
         event.messageType != MessageTypes.BadEncrypted;
     final failed = event.status == EventStatus.error;
+    final body = edit ?? _bodyOf(event);
+    final sticker = plain ? Stickers.instance.assetOf(event) : null;
+    final bigEmoji =
+        plain &&
+        event.messageType == MessageTypes.Text &&
+        body.characters.length <= 3 &&
+        _onlyEmoji.hasMatch(body);
+    // Стикеры и крупные эмодзи лежат прямо на фоне, без пузыря.
+    final bare = sticker != null || bigEmoji;
+    final onBubble = mine && !bare;
+    final text = onBubble ? colors.onMine : scheme.onSurface;
+    final muted = onBubble
+        ? colors.onMine.withValues(alpha: .82)
+        : scheme.onSurfaceVariant;
+    final warning = onBubble ? const Color(0xFFFFD9D2) : scheme.error;
     final meta = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          DateFormat.Hm().format(event.originServerTs),
+          '${edit == null ? '' : 'изменено '}'
+          '${DateFormat.Hm().format(event.originServerTs)}',
           style: TextStyle(fontSize: 12, color: muted),
         ),
         if (mine) ...[
@@ -563,8 +924,8 @@ class _Bubble extends StatelessWidget {
                 : Icons.done_rounded,
             size: 16,
             color: failed
-                ? scheme.error
-                : read
+                ? warning
+                : read && !onBubble
                 ? scheme.primary
                 : muted,
             semanticLabel: failed
@@ -586,22 +947,38 @@ class _Bubble extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.only(top: joined ? 3 : 10),
           child: Material(
-            color: mine ? colors.mine : colors.theirs,
-            borderRadius: BorderRadius.circular(18),
+            color: bare
+                ? Colors.transparent
+                : mine
+                ? colors.mine
+                : colors.theirs,
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(!mine && joined ? 8 : 22),
+              topRight: Radius.circular(mine && joined ? 8 : 22),
+              bottomLeft: Radius.circular(!mine ? (last ? 5 : 8) : 22),
+              bottomRight: Radius.circular(mine ? (last ? 5 : 8) : 22),
+            ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onLongPress: plain ? onLongPress : null,
+              onDoubleTap: plain && !photo && !failed
+                  ? () => onReact(Prefs.instance.quickReaction)
+                  : null,
               onTap: failed
                   ? onRetry
                   : photo
                   ? () => _openPhoto(context)
                   : null,
               child: Padding(
-                padding: photo
+                padding: bare
+                    ? const EdgeInsets.symmetric(vertical: 4)
+                    : photo
                     ? const EdgeInsets.all(4)
                     : const EdgeInsets.fromLTRB(14, 9, 12, 8),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: bare && mine
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
                   children: [
                     if (showName && !mine && !joined)
                       Padding(
@@ -621,16 +998,45 @@ class _Bubble extends StatelessWidget {
                         ),
                       ),
                     if (event.inReplyToEventId() != null && plain)
-                      _Quote(event: event, timeline: timeline),
+                      _Quote(
+                        event: event,
+                        timeline: timeline,
+                        ink: onBubble ? colors.onMine : scheme.primary,
+                        text: text,
+                      ),
                     if (photo) ...[
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(18),
                         child: Photo(event, preview: true),
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(8, 4, 6, 2),
                         child: meta,
                       ),
+                    ] else if (bare) ...[
+                      if (sticker != null)
+                        Stack(
+                          alignment: Alignment.bottomRight,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: Image.asset(
+                                sticker,
+                                width: 176,
+                                height: 176,
+                                semanticLabel: 'Стикер',
+                              ),
+                            ),
+                            _Pill(child: meta),
+                          ],
+                        )
+                      else ...[
+                        Text(
+                          body,
+                          style: const TextStyle(fontSize: 56, height: 1.2),
+                        ),
+                        _Pill(child: meta),
+                      ],
                     ] else
                       Wrap(
                         alignment: WrapAlignment.end,
@@ -638,26 +1044,27 @@ class _Bubble extends StatelessWidget {
                         spacing: 10,
                         children: [
                           Text(
-                            plain
-                                ? event.calcUnlocalizedBody(
-                                    hideReply: true,
-                                    hideEdit: true,
-                                    plaintextBody: true,
-                                  )
-                                : preview(event),
+                            plain ? body : preview(event),
                             style: TextStyle(
-                              fontSize: 17,
+                              fontSize: 17 * Prefs.instance.textScale,
                               height: 1.35,
-                              color: plain ? null : muted,
+                              color: plain ? text : muted,
                             ),
                           ),
                           meta,
                         ],
                       ),
+                    if (reactions.isNotEmpty && plain)
+                      _ReactionRow(
+                        reactions: reactions,
+                        me: event.room.client.userID!,
+                        light: onBubble,
+                        onReact: onReact,
+                      ),
                     if (failed)
                       Text(
                         'Не отправлено. Нажмите, чтобы повторить.',
-                        style: TextStyle(fontSize: 13, color: scheme.error),
+                        style: TextStyle(fontSize: 13, color: warning),
                       ),
                   ],
                 ),
@@ -687,10 +1094,75 @@ class _Bubble extends StatelessWidget {
   );
 }
 
+class _ReactionRow extends StatelessWidget {
+  final Map<String, String> reactions;
+  final String me;
+  final bool light;
+  final ValueChanged<String> onReact;
+  const _ReactionRow({
+    required this.reactions,
+    required this.me,
+    required this.light,
+    required this.onReact,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final counts = <String, int>{};
+    for (final emoji in reactions.values) {
+      counts[emoji] = (counts[emoji] ?? 0) + 1;
+    }
+    final base = light ? Colors.white : Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 6, 0, 2),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final MapEntry(key: emoji, value: count) in counts.entries)
+            Semantics(
+              button: true,
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: () => onReact(emoji),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
+                    color: base.withValues(
+                      alpha: reactions[me] == emoji ? .32 : .14,
+                    ),
+                  ),
+                  child: Text(
+                    count == 1 ? emoji : '$emoji $count',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: light ? Colors.white : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Quote extends StatelessWidget {
   final Event event;
   final Timeline timeline;
-  const _Quote({required this.event, required this.timeline});
+  final Color ink;
+  final Color text;
+  const _Quote({
+    required this.event,
+    required this.timeline,
+    required this.ink,
+    required this.text,
+  });
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
@@ -698,13 +1170,12 @@ class _Quote extends StatelessWidget {
     builder: (context, snapshot) {
       final original = snapshot.data;
       if (original == null) return const SizedBox.shrink();
-      final scheme = Theme.of(context).colorScheme;
       return Container(
         margin: const EdgeInsets.only(bottom: 6),
         padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
         decoration: BoxDecoration(
-          color: scheme.primary.withValues(alpha: .1),
-          borderRadius: BorderRadius.circular(10),
+          color: ink.withValues(alpha: .16),
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -714,14 +1185,14 @@ class _Quote extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: scheme.primary,
+                color: ink,
               ),
             ),
             Text(
               preview(original),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14),
+              style: TextStyle(fontSize: 14, color: text),
             ),
           ],
         ),
@@ -790,17 +1261,21 @@ class _Composer extends StatelessWidget {
   final TextEditingController input;
   final FocusNode focus;
   final Event? replyTo;
+  final bool editing;
   final VoidCallback onCancelReply;
   final ValueChanged<String> onChanged;
   final VoidCallback onPhoto;
+  final VoidCallback? onSticker;
   final VoidCallback onSend;
   const _Composer({
     required this.input,
     required this.focus,
     required this.replyTo,
+    required this.editing,
     required this.onCancelReply,
     required this.onChanged,
     required this.onPhoto,
+    required this.onSticker,
     required this.onSend,
   });
 
@@ -808,78 +1283,172 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final reply = replyTo;
-    return ColoredBox(
-      color: scheme.surface,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (reply != null)
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Glass(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (reply != null || editing)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 4, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          reply == null
+                              ? 'Изменить сообщение'
+                              : 'Ответ: ${preview(reply)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: scheme.primary),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Отмена',
+                        onPressed: onCancelReply,
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 4, 0),
+                padding: const EdgeInsets.fromLTRB(4, 5, 5, 5),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
+                    IconButton(
+                      tooltip: 'Отправить фото',
+                      onPressed: onPhoto,
+                      icon: const Icon(Icons.add_photo_alternate_rounded),
+                    ),
                     Expanded(
-                      child: Text(
-                        'Ответ: ${preview(reply)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: scheme.primary),
+                      child: TextField(
+                        controller: input,
+                        focusNode: focus,
+                        onChanged: onChanged,
+                        minLines: 1,
+                        maxLines: 6,
+                        textCapitalization: TextCapitalization.sentences,
+                        style: const TextStyle(fontSize: 17),
+                        decoration: const InputDecoration(
+                          hintText: 'Сообщение',
+                          isDense: true,
+                          filled: false,
+                          border: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 13,
+                          ),
+                        ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Не отвечать',
-                      onPressed: onCancelReply,
-                      icon: const Icon(Icons.close_rounded),
+                    if (onSticker != null)
+                      IconButton(
+                        tooltip: 'Стикеры',
+                        onPressed: onSticker,
+                        icon: const Icon(Icons.emoji_emotions_rounded),
+                      ),
+                    ValueListenableBuilder(
+                      valueListenable: input,
+                      builder: (context, value, _) => IconButton.filled(
+                        tooltip: 'Отправить',
+                        style: IconButton.styleFrom(
+                          backgroundColor: cobalt,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: value.text.trim().isEmpty ? null : onSend,
+                        icon: const Icon(Icons.arrow_upward_rounded),
+                      ),
                     ),
                   ],
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  IconButton(
-                    tooltip: 'Отправить фото',
-                    onPressed: onPhoto,
-                    icon: const Icon(Icons.add_photo_alternate_outlined),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: input,
-                      focusNode: focus,
-                      onChanged: onChanged,
-                      minLines: 1,
-                      maxLines: 6,
-                      textCapitalization: TextCapitalization.sentences,
-                      style: const TextStyle(fontSize: 17),
-                      decoration: const InputDecoration(
-                        hintText: 'Сообщение',
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ValueListenableBuilder(
-                    valueListenable: input,
-                    builder: (context, value, _) => IconButton.filled(
-                      tooltip: 'Отправить',
-                      onPressed: value.text.trim().isEmpty ? null : onSend,
-                      icon: const Icon(Icons.arrow_upward_rounded),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _StickerSheet extends StatefulWidget {
+  final ValueChanged<String> onPick;
+  const _StickerSheet({required this.onPick});
+
+  @override
+  State<_StickerSheet> createState() => _StickerSheetState();
+}
+
+class _StickerSheetState extends State<_StickerSheet> {
+  final _packs = [
+    // Стикер мог уйти из новой версии приложения.
+    if (Prefs.instance.recentStickers.where(Stickers.instance.has).toList()
+        case final recent when recent.isNotEmpty)
+      StickerPack('recent', 'Недавние', recent),
+    ...Stickers.instance.packs,
+  ];
+  late StickerPack _pack = _packs.first;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: SizedBox(
+      height: MediaQuery.sizeOf(context).height * .5,
+      child: Column(
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                for (final pack in _packs)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(
+                      label: Text(pack.title),
+                      selected: pack == _pack,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _pack = pack;
+                      }),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: GridView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 130,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+              ),
+              itemCount: _pack.stickers.length,
+              itemBuilder: (context, i) {
+                final id = _pack.stickers[i];
+                return Semantics(
+                  button: true,
+                  label: '${_pack.title}, стикер ${i + 1}',
+                  excludeSemantics: true,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => widget.onPick(id),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Image.asset(Stickers.path(id), cacheWidth: 360),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

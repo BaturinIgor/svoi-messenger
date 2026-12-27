@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:matrix/matrix.dart';
 
 import '../lock.dart';
 import '../session.dart';
 import 'invites.dart';
+import 'settings.dart';
+import 'theme.dart';
 import 'welcome.dart';
 import 'widgets.dart';
 
@@ -122,10 +125,8 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final key = Session.instance.recoveryKey;
     return Scaffold(
-      appBar: AppBar(title: const Text('Профиль')),
       body: FutureBuilder(
         future: _me,
         builder: (context, snapshot) {
@@ -133,77 +134,112 @@ class _ProfilePageState extends State<ProfilePage> {
               ? _client.userID!.localpart
               : Session.nameOf(snapshot.data!);
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            padding: const EdgeInsets.only(bottom: 32),
             children: [
-              Row(
-                children: [
-                  Avatar(name: name, photo: snapshot.data?.avatarUrl, size: 80),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Логин: ${_client.userID!.localpart}',
-                          style: TextStyle(fontSize: 15, color: muted),
-                        ),
-                      ],
+              SkyField(
+                child: Column(
+                  children: [
+                    AppBar(
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: Colors.white,
+                      systemOverlayStyle: SystemUiOverlayStyle.light,
+                      title: const Text(
+                        'Профиль',
+                        style: TextStyle(color: Colors.white),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              ListTile(
-                leading: const Icon(Icons.photo_camera_outlined),
-                title: const Text('Сменить фото'),
-                onTap: _changePhoto,
-              ),
-              ListTile(
-                leading: const Icon(Icons.badge_outlined),
-                title: const Text('Сменить имя'),
-                onTap: () => _rename(name),
-              ),
-              if (key != null)
-                ListTile(
-                  leading: const Icon(Icons.key_outlined),
-                  title: const Text('Ключ восстановления'),
-                  subtitle: const Text('Нужен для входа на новом телефоне'),
-                  onTap: () => _showKey(key),
-                ),
-              if (AppLock.instance.available)
-                ListenableBuilder(
-                  listenable: AppLock.instance,
-                  builder: (context, _) => SwitchListTile(
-                    secondary: const Icon(Icons.fingerprint_rounded),
-                    title: const Text('Блокировка'),
-                    subtitle: const Text(
-                      'Отпечаток, лицо или код телефона',
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Avatar(
+                        name: name,
+                        photo: snapshot.data?.avatarUrl,
+                        size: 116,
+                      ),
                     ),
-                    value: AppLock.instance.enabled,
-                    onChanged: AppLock.instance.setEnabled,
-                  ),
+                    const SizedBox(height: 14),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Text(
+                        name,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Логин: ${_client.userID!.localpart}',
+                      style: const TextStyle(fontSize: 15, color: Colors.white),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                 ),
+              ),
+              const SizedBox(height: 16),
               if (Session.instance.isAdmin)
-                ListTile(
-                  leading: const Icon(Icons.person_add_alt_rounded),
-                  title: const Text('Пригласить родных'),
+                _Row(
+                  icon: Icons.person_add_alt_1_rounded,
+                  color: coral,
+                  title: 'Пригласить родных',
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => const InvitesPage(),
                     ),
                   ),
                 ),
-              ListTile(
-                leading: const Icon(Icons.logout_rounded),
-                title: const Text('Выйти'),
+              _Row(
+                icon: Icons.photo_camera_rounded,
+                color: cobalt,
+                title: 'Сменить фото',
+                onTap: _changePhoto,
+              ),
+              _Row(
+                icon: Icons.edit_rounded,
+                color: const Color(0xFF7A55E0),
+                title: 'Сменить имя',
+                onTap: () => _rename(name),
+              ),
+              _Row(
+                icon: Icons.tune_rounded,
+                color: const Color(0xFF1F7083),
+                title: 'Настройки',
+                subtitle: 'Тема, фон, размер текста, приватность',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+                ),
+              ),
+              if (key != null)
+                _Row(
+                  icon: Icons.key_rounded,
+                  color: const Color(0xFFB56A12),
+                  title: 'Ключ восстановления',
+                  subtitle: 'Нужен для входа на новом телефоне',
+                  onTap: () => _showKey(key),
+                ),
+              if (AppLock.instance.available)
+                ListenableBuilder(
+                  listenable: AppLock.instance,
+                  builder: (context, _) => SwitchListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                    secondary: const _Badge(Icons.fingerprint_rounded, mint),
+                    title: const Text('Блокировка'),
+                    subtitle: const Text('Отпечаток, лицо или код телефона'),
+                    value: AppLock.instance.enabled,
+                    onChanged: AppLock.instance.setEnabled,
+                  ),
+                ),
+              _Row(
+                icon: Icons.logout_rounded,
+                color: const Color(0xFF5A6285),
+                title: 'Выйти',
                 onTap: _logout,
               ),
             ],
@@ -212,4 +248,45 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
     );
   }
+}
+
+class _Badge extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  const _Badge(this.icon, this.color);
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 42,
+    height: 42,
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Icon(icon, size: 22, color: Colors.white),
+  );
+}
+
+class _Row extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+  const _Row({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.onTap,
+    this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+    leading: _Badge(icon, color),
+    title: Text(title),
+    subtitle: subtitle == null ? null : Text(subtitle!),
+    onTap: onTap,
+  );
 }

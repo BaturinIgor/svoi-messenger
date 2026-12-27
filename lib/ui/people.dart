@@ -90,9 +90,8 @@ class _PeoplePageState extends State<PeoplePage> {
                   style: const TextStyle(fontSize: 16),
                 ),
                 TextButton(
-                  onPressed: () => setState(
-                    () => _people = Session.instance.people(),
-                  ),
+                  onPressed: () =>
+                      setState(() => _people = Session.instance.people()),
                   child: const Text('Обновить'),
                 ),
               ],

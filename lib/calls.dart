@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:matrix/matrix.dart';
 
+import 'prefs.dart';
 import 'session.dart';
 
 /// События звонка. Идут обычными сообщениями чата, то есть зашифрованными:
@@ -78,7 +79,8 @@ class Calls extends ChangeNotifier {
     final userId = _names[participant.identity];
     final room = current?.room;
     if (userId == null || room == null) return 'Подключается';
-    return room.unsafeGetUserFromMemoryOrFallback(UserId(userId))
+    return room
+        .unsafeGetUserFromMemoryOrFallback(UserId(userId))
         .calcDisplayname();
   }
 
@@ -103,7 +105,7 @@ class Calls extends ChangeNotifier {
       key: key,
       video: video,
       outgoing: true,
-      callerName: room.getLocalizedDisplayname(),
+      callerName: '',
       phase: CallPhase.connecting,
     );
     current = call;
@@ -281,7 +283,9 @@ class Calls extends ChangeNotifier {
         notifyListeners();
       })
       ..on<lk.TrackSubscribedEvent>((_) => _onTalking(call))
-      ..on<lk.RoomReconnectingEvent>((_) => _phase(call, CallPhase.reconnecting))
+      ..on<lk.RoomReconnectingEvent>(
+        (_) => _phase(call, CallPhase.reconnecting),
+      )
       ..on<lk.RoomReconnectedEvent>((_) {
         _phase(
           call,
@@ -364,9 +368,12 @@ class Calls extends ChangeNotifier {
   }
 
   Future<void> flipCamera() async {
-    final track =
-        current?.media?.localParticipant?.videoTrackPublications.firstOrNull
-            ?.track;
+    final track = current
+        ?.media
+        ?.localParticipant
+        ?.videoTrackPublications
+        .firstOrNull
+        ?.track;
     if (track is! lk.LocalVideoTrack) return;
     final options = track.currentOptions;
     if (options is! lk.CameraCaptureOptions) return;
@@ -415,6 +422,7 @@ class Calls extends ChangeNotifier {
   }
 
   Future<void> _play(String name) async {
+    if (name == 'ring' && !Prefs.instance.ringtone) return;
     try {
       await _player.setReleaseMode(ReleaseMode.loop);
       await _player.play(AssetSource('sounds/$name.wav'));

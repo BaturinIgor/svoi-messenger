@@ -5,13 +5,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 
+import 'prefs.dart';
+
 /// Блокировка приложения отпечатком, лицом или кодом самого телефона.
 class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   AppLock._();
   static final AppLock instance = AppLock._();
 
   static const _place = 'app_lock';
-  static const grace = Duration(minutes: 1);
   static const _secure = FlutterSecureStorage();
   final _auth = LocalAuthentication();
 
@@ -108,7 +109,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
       final away = _leftAt == null
           ? Duration.zero
           : DateTime.now().difference(_leftAt!).abs();
-      if (away >= grace) {
+      if (away >= Duration(minutes: Prefs.instance.lockMinutes)) {
         locked = true;
         FocusManager.instance.primaryFocus?.unfocus();
       }
