@@ -11,6 +11,7 @@ import 'package:matrix/matrix.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 
+import 'calls.dart';
 import 'guard.dart';
 import 'lock.dart';
 import 'media.dart';
@@ -73,6 +74,14 @@ class IssuedInvite {
   const IssuedInvite(this.server, this.code, this.until);
 
   String get text => '$server/$code';
+
+  /// То, что уходит родным: с такой запиской не нужно объяснять по телефону.
+  String get letter =>
+      'Приглашаю тебя в «Свои», наш семейный мессенджер.\n\n'
+      '1. Установи приложение.\n'
+      '2. Нажми «У меня есть приглашение».\n'
+      '3. Вставь это сообщение целиком:\n\n'
+      '$text';
 }
 
 class Session extends ChangeNotifier {
@@ -128,6 +137,8 @@ class Session extends ChangeNotifier {
       'Свои',
       database: await _openDatabase(),
       httpClient: Net(plainClient()),
+      // Звонок тоже последнее событие чата: пропущенный видно в списке.
+      roomPreviewLastEvents: {CallEvents.end},
       sendTimelineEventTimeout: const Duration(minutes: 5),
       // Без фоновых потоков: на iPhone расшифровка фото в них не
       // заканчивалась, и вместо снимка вечно крутилось ожидание. Шифрует код
@@ -285,7 +296,13 @@ class Session extends ChangeNotifier {
     await _afterLogin(fresh: true);
   }
 
-  String get _deviceName => 'Свои, ${defaultTargetPlatform.name}';
+  String get _deviceName => kIsWeb
+      ? 'Браузер'
+      : switch (defaultTargetPlatform) {
+          TargetPlatform.iOS => 'iPhone',
+          TargetPlatform.android => 'Телефон Android',
+          _ => 'Компьютер',
+        };
 
   String _explain(MatrixException e, {bool login = false}) =>
       switch (e.errcode) {
@@ -298,8 +315,8 @@ class Session extends ChangeNotifier {
         'M_UNAUTHORIZED' when login => 'Неправильный логин или пароль.',
         'M_FORBIDDEN' || 'M_UNAUTHORIZED' =>
           e.requireAdditionalAuthentication
-              ? 'Код приглашения не подошёл.'
-              : 'Не подошёл код приглашения, логин или пароль.',
+              ? 'Приглашение уже использовано или устарело. Попросите новое.'
+              : 'Приглашение не подошло. Попросите новое.',
         _ => 'Сервер ответил: ${e.errorMessage}',
       };
 
@@ -400,6 +417,54 @@ class Session extends ChangeNotifier {
     await _welcomeHome();
   }
 
+  /// Телефоны и браузеры, на которых открыт этот аккаунт. Свой первый.
+  Future<List<Device>> devices() async {
+    final all = await client.getDevices() ?? const <Device>[];
+    return [...all]..sort((a, b) {
+      if (a.deviceId == client.deviceID) return -1;
+      if (b.deviceId == client.deviceID) return 1;
+      return (b.lastSeenTs ?? 0).compareTo(a.lastSeenTs ?? 0);
+    });
+  }
+
+  /// Отключает потерянный телефон: переписка на нём сотрётся, как только он
+  /// выйдет на связь.
+  Future<void> removeDevice(DeviceId id, String password) async {
+    _password = password;
+    try {
+      await client.uiaRequestBackground(
+        (auth) => client.deleteDevice(id, auth: auth),
+      );
+    } catch (e) {
+      Logs().w('Телефон не отключился', e);
+      throw _isNetwork(e)
+          ? const UserError('Нет связи с сервером. Попробуйте ещё раз.')
+          : const UserError('Пароль не подошёл.');
+    } finally {
+      _password = null;
+    }
+  }
+
+  Future<void> changePassword(String old, String fresh) async {
+    try {
+      await client.changePassword(
+        fresh,
+        oldPassword: old,
+        logoutDevices: false,
+      );
+    } on MatrixException catch (e) {
+      Logs().w('Пароль не сменился', e);
+      throw UserError(
+        e.errcode == 'M_WEAK_PASSWORD' || e.errcode == 'M_LIMIT_EXCEEDED'
+            ? _explain(e)
+            : 'Нынешний пароль не подошёл.',
+      );
+    } catch (e) {
+      Logs().w('Пароль не сменился', e);
+      throw const UserError('Нет связи с сервером. Попробуйте ещё раз.');
+    }
+  }
+
   static bool _isNetwork(Object e) =>
       e is http.ClientException || e is IOException || e is TimeoutException;
 
@@ -435,6 +500,18 @@ class Session extends ChangeNotifier {
     bool service(String? id) => id != null && UserId(id).localpart == 'conduit';
     return service(room.directChatMatrixID) ||
         service(room.getState(EventTypes.RoomCreate)?.senderId);
+  }
+
+  /// Сколько сообщений не прочитано. Сервер не видит, что внутри, и считает
+  /// ещё и служебные события звонка: их вычитаем.
+  int unreadIn(Room room) {
+    final all = room.notificationCount;
+    if (all == 0) {
+      Prefs.instance.forgetQuiet(room.id);
+      return 0;
+    }
+    final quiet = Prefs.instance.quiet[room.id] ?? 0;
+    return all > quiet ? all - quiet : 0;
   }
 
   final _joining = <String>{};

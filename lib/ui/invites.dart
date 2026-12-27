@@ -22,7 +22,9 @@ class _InvitesPageState extends State<InvitesPage> {
     try {
       await action();
     } catch (_) {
-      if (mounted) showMessage(context, 'Не получилось. Проверьте интернет.');
+      if (mounted) {
+        showMessage(context, 'Не получилось. Проверьте интернет.');
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -32,8 +34,10 @@ class _InvitesPageState extends State<InvitesPage> {
   }
 
   Future<void> _copy(IssuedInvite invite) async {
-    await Clipboard.setData(ClipboardData(text: invite.text));
-    if (mounted) showMessage(context, 'Приглашение скопировано');
+    await Clipboard.setData(ClipboardData(text: invite.letter));
+    if (mounted) {
+      showMessage(context, 'Скопировано. Вставьте в сообщение родным.');
+    }
   }
 
   @override
@@ -42,7 +46,8 @@ class _InvitesPageState extends State<InvitesPage> {
     children: [
       const Text(
         'Каждое приглашение подходит одному человеку и действует 7 дней. '
-        'Отправьте его лично, а не в общий чат.',
+        'Скопируйте его и отправьте лично. Подсказка, что делать дальше, '
+        'добавится сама.',
         style: TextStyle(fontSize: 16, height: 1.45),
       ),
       const SizedBox(height: 20),

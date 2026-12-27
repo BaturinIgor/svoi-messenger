@@ -145,17 +145,30 @@ class _RegisterPageState extends State<RegisterPage> {
     super.dispose();
   }
 
+  Future<void> _paste() async {
+    final copied = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final invite = Invite.parse(copied?.text ?? '');
+    setState(() {
+      _error = invite == null
+          ? 'Сначала скопируйте сообщение с приглашением.'
+          : null;
+      if (invite != null) _invite.text = '${invite.server}/${invite.code}';
+    });
+  }
+
   Future<void> _submit() async {
     final invite = Invite.parse(_invite.text);
     final login = _login.text.trim().toLowerCase();
     final problem = invite == null
-        ? 'Приглашение выглядит так: адрес сервера, косая черта, код.'
+        ? 'Это не похоже на приглашение. Скопируйте сообщение от родных '
+              'целиком и нажмите «Вставить».'
         : _name.text.trim().isEmpty
         ? 'Напишите, как вас зовут.'
         : !RegExp(r'^[a-z0-9._-]{2,}$').hasMatch(login)
         ? 'Логин: минимум 2 знака, латинские буквы и цифры.'
-        : _password.text.length < 10
-        ? 'Пароль нужен не короче 10 знаков.'
+        : _password.text.length < minPassword
+        ? 'Пароль нужен не короче $minPassword знаков.'
         : null;
     if (problem != null) return setState(() => _error = problem);
     setState(() {
@@ -191,9 +204,13 @@ class _RegisterPageState extends State<RegisterPage> {
         autocorrect: false,
         keyboardType: TextInputType.url,
         textInputAction: TextInputAction.next,
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'Приглашение',
-          helperText: 'Вставьте то, что прислали родные',
+          helperText: 'Скопируйте сообщение от родных',
+          suffixIcon: Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: TextButton(onPressed: _paste, child: const Text('Вставить')),
+          ),
         ),
       ),
       const SizedBox(height: 16),
@@ -218,7 +235,11 @@ class _RegisterPageState extends State<RegisterPage> {
         ),
       ),
       const SizedBox(height: 16),
-      PasswordField(controller: _password, onSubmitted: _submit),
+      PasswordField(
+        controller: _password,
+        onSubmitted: _submit,
+        help: 'Не короче $minPassword знаков',
+      ),
       ErrorText(_error),
       BusyButton(label: 'Создать аккаунт', busy: _busy, onPressed: _submit),
     ],
@@ -287,7 +308,10 @@ class _LoginPageState extends State<LoginPage> {
         autocorrect: false,
         keyboardType: TextInputType.url,
         textInputAction: TextInputAction.next,
-        decoration: const InputDecoration(labelText: 'Адрес сервера'),
+        decoration: const InputDecoration(
+          labelText: 'Адрес сервера',
+          helperText: 'Есть в «Профиле» у любого из родных',
+        ),
       ),
       const SizedBox(height: 16),
       TextField(
@@ -304,13 +328,19 @@ class _LoginPageState extends State<LoginPage> {
   );
 }
 
+const minPassword = 10;
+
 class PasswordField extends StatefulWidget {
   final TextEditingController controller;
   final VoidCallback onSubmitted;
+  final String label;
+  final String? help;
   const PasswordField({
     super.key,
     required this.controller,
     required this.onSubmitted,
+    this.label = 'Пароль',
+    this.help,
   });
 
   @override
@@ -328,7 +358,8 @@ class _PasswordFieldState extends State<PasswordField> {
     enableSuggestions: false,
     onSubmitted: (_) => widget.onSubmitted(),
     decoration: InputDecoration(
-      labelText: 'Пароль',
+      labelText: widget.label,
+      helperText: widget.help,
       suffixIcon: IconButton(
         tooltip: _hidden ? 'Показать пароль' : 'Скрыть пароль',
         onPressed: () => setState(() => _hidden = !_hidden),
@@ -448,8 +479,9 @@ class _RestoreKeyPageState extends State<RestoreKeyPage> {
       builder: (context) => AlertDialog(
         title: const Text('Начать без старых сообщений?'),
         content: const Text(
-          'Прежняя переписка на этом телефоне не откроется. '
-          'Новые сообщения и звонки будут работать.',
+          'Прежняя переписка пропадёт навсегда, вернуть её будет нельзя. '
+          'Родным придётся заново подтвердить, что это вы. '
+          'Если прежний телефон под рукой, посмотрите ключ на нём.',
         ),
         actions: [
           TextButton(
@@ -458,7 +490,10 @@ class _RestoreKeyPageState extends State<RestoreKeyPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Создать новый ключ'),
+            child: Text(
+              'Начать заново',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           ),
         ],
       ),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -23,8 +24,9 @@ import '../voice.dart';
 import 'attachments.dart';
 import 'forward.dart';
 import 'info.dart';
-import 'photo.dart';
+import 'pictures.dart';
 import 'scene.dart';
+import 'send_page.dart';
 import 'theme.dart';
 import 'trust.dart';
 import 'widgets.dart';
@@ -48,12 +50,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Timeline? _timeline;
   Event? _replyTo;
   Event? _editing;
+
+  /// Что было набрано до правки: вернётся, когда она закончится.
+  String _beforeEdit = '';
   bool _loadingHistory = false;
   bool _typing = false;
   Timer? _typingTimer;
   String? _lastRead;
   final _opened = DateTime.now();
   final _recorder = VoiceRecorder();
+
+  /// Палец держит микрофон: отпустит, и голосовое уйдёт.
+  bool _holding = false;
+
+  Future<void> _hold() async {
+    setState(() => _holding = true);
+    await _record();
+    // Отпустил раньше, чем пошла запись (например, телефон спросил про
+    // микрофон): запись продолжается как обычная, с кнопками.
+  }
+
+  void _release({required bool send}) {
+    if (!_holding) return;
+    setState(() => _holding = false);
+    if (!_recorder.active) return;
+    unawaited(send ? _sendVoice() : _recorder.cancel());
+  }
 
   /// Записанные голосовые, которые пока нельзя отправить: чат ждёт ответа о
   /// новом телефоне собеседника.
@@ -123,6 +145,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _timeline = timeline);
     _markRead();
     if (_visible().length < 20) unawaited(_loadHistory());
+    if (_hadUnread) unawaited(_showUnread());
   }
 
   void _onUpdate() {
@@ -141,6 +164,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _markRead() {
     final state = WidgetsBinding.instance.lifecycleState;
     if (state != null && state != AppLifecycleState.resumed) return;
+    // Читает старое или открыл поверх другой экран: новое ещё не видел.
+    if (_farDown || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final newest = _timeline?.events
         .where((e) => e.status == EventStatus.synced)
         .firstOrNull;
@@ -157,8 +182,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _onScroll() {
-    final far = _scroll.position.pixels > 500;
-    if (far != _farDown) setState(() => _farDown = far);
+    final far = _scroll.position.pixels > 320;
+    if (far != _farDown) {
+      setState(() => _farDown = far);
+      _markRead();
+    }
     if (_scroll.position.extentAfter < 600) unawaited(_loadHistory());
   }
 
@@ -175,6 +203,116 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     if (mounted) setState(() => _loadingHistory = false);
   }
+
+  /// Сообщение, к которому сейчас идём: по этому ключу видно, что дошли.
+  final _targetKey = GlobalKey();
+  String? _target;
+  bool _glow = false;
+
+  /// Чат открывается там, где человек остановился в прошлый раз.
+  Future<void> _showUnread() async {
+    final events = _visible();
+    final i = events.indexWhere((e) => e.eventId == _readBefore);
+    if (i > 0) await _goTo(events[i - 1].eventId, align: .85);
+  }
+
+  /// Прокручивает к сообщению. Высоты строк заранее не известны, поэтому
+  /// двигаемся экранами, пока нужная строка не появится.
+  Future<void> _goTo(String id, {double align = .5}) async {
+    for (var tries = 0; tries < 12; tries++) {
+      if (_visible().any((e) => e.eventId == id)) break;
+      final timeline = _timeline;
+      if (timeline == null || !timeline.canRequestHistory) break;
+      await _loadHistory();
+      if (!mounted) return;
+    }
+    final album = _visible()
+        .where((e) => e.eventId == id)
+        .map(albumOf)
+        .firstOrNull;
+    final shown = _collapse(_visible()).events;
+    final lead = shown.indexWhere(
+      (e) => e.eventId == id || album != null && albumOf(e) == album,
+    );
+    if (lead < 0) {
+      if (mounted) showMessage(context, 'Это сообщение уже не найти');
+      return;
+    }
+    setState(() => _target = shown[lead].eventId);
+    await WidgetsBinding.instance.endOfFrame;
+    for (var steps = 0; steps < 200; steps++) {
+      if (!mounted || !_scroll.hasClients) return;
+      final there = _targetKey.currentContext;
+      if (there != null && there.mounted) {
+        await Scrollable.ensureVisible(
+          there,
+          alignment: align,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+        break;
+      }
+      final position = _scroll.position;
+      final first = _firstBuilt ?? 0;
+      final step = position.viewportDimension * (lead < first ? -.8 : .8);
+      final next = (position.pixels + step).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (next == position.pixels) break;
+      _firstBuilt = null;
+      _scroll.jumpTo(next);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (!mounted) return;
+    setState(() => _glow = align == .5);
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    if (mounted) setState(() => _glow = false);
+  }
+
+  /// Самая новая строка, которую список построил при последней прокрутке.
+  int? _firstBuilt;
+
+  /// Снимки, отправленные вместе, занимают одну строку: последнюю из них.
+  ({List<Event> events, Map<String, List<Event>> albums}) _collapse(
+    List<Event> all,
+  ) {
+    final albums = <String, List<Event>>{};
+    final events = <Event>[];
+    for (final event in all) {
+      final album = albumOf(event);
+      if (album == null || !_guard.looksGenuine(event)) {
+        events.add(event);
+        continue;
+      }
+      // Чужой номер альбома не должен приклеить снимок к чужому сообщению.
+      final key = '${event.senderId} $album';
+      final together = albums[key];
+      if (together == null) {
+        albums[key] = [event];
+        events.add(event);
+      } else {
+        together.insert(0, event);
+      }
+    }
+    return (
+      events: events,
+      albums: {
+        for (final group in albums.values)
+          if (group.length > 1) group.last.eventId: group,
+      },
+    );
+  }
+
+  /// Фото чата от старых к новым.
+  List<Event> _photos() => [
+    for (final e in _visible().reversed)
+      if (!e.redacted &&
+          e.messageType == MessageTypes.Image &&
+          e.hasAttachment &&
+          _guard.looksGenuine(e))
+        e,
+  ];
 
   List<Event> _visible() => [
     for (final e in _timeline?.events ?? const <Event>[])
@@ -216,7 +354,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final editing = _editing;
     if (!await _check() || !mounted || _input.text.trim() != text) return;
     _input.clear();
-    if (editing == null) Prefs.instance.saveDraft(room.id, '');
+    if (editing == null) {
+      Prefs.instance.saveDraft(room.id, '');
+    } else {
+      _input.text = _beforeEdit;
+    }
     _setTyping(false);
     setState(() => _replyTo = _editing = null);
     if (editing == null && _scroll.hasClients) _scroll.jumpTo(0);
@@ -317,7 +459,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           limit: 10,
         ),
       };
-      await _sendFiles([
+      final files = <Picked>[
         for (final file in picked)
           (
             path: file.path,
@@ -326,7 +468,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             read: file.readAsBytes,
             size: file.length,
           ),
-      ]);
+      ];
+      if (files.isEmpty || !mounted) return;
+      final chosen = await reviewPictures(context, files, roomTitle(room));
+      if (chosen == null) return;
+      await _sendFiles(chosen.files, caption: chosen.caption);
     } on PlatformException catch (e) {
       Logs().w('Камера или галерея не открылись', e);
       if (!mounted) return;
@@ -360,11 +506,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// Отправляет по одному и в том порядке, в каком выбрали. [asIs]: не
   /// показывать как фото, отдать файлом.
-  Future<void> _sendFiles(List<_Picked> files, {bool asIs = false}) async {
+  Future<void> _sendFiles(
+    List<Picked> files, {
+    bool asIs = false,
+    String caption = '',
+  }) async {
     if (files.isEmpty || !await _check()) return;
     final reply = _replyTo;
     if (mounted) setState(() => _replyTo = null);
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    final album = !asIs && files.length > 1
+        ? room.client.generateUniqueTransactionId()
+        : null;
     for (final (i, file) in files.indexed) {
       try {
         // Размер проверяем до чтения: большое видео не влезет в память.
@@ -376,7 +529,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final id = room.client.generateUniqueTransactionId();
         final MatrixFile full;
         MatrixImageFile? small;
-        if (!asIs && (file.type?.startsWith('video/') ?? false)) {
+        if (!asIs && isVideo(file)) {
           final video = await Media.video(
             file.path,
             bytes,
@@ -399,6 +552,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             thumbnail: small,
             txid: id,
             inReplyTo: i == 0 ? reply : null,
+            extraContent: {
+              albumKey: ?album,
+              if (i == 0 && caption.isNotEmpty) 'body': caption,
+            },
           ),
         );
         // Снимки сразу видны в чате и сохранены на телефоне, а уходят по
@@ -540,6 +697,63 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ),
   );
 
+  Future<bool> _sureToDelete() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Удалить у всех?'),
+          content: const Text('Вернуть сообщение будет нельзя.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Отмена'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Удалить'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  /// Имена тех, кто открыл чат после этого сообщения.
+  String _readers(Event event) {
+    final sent = event.originServerTs.millisecondsSinceEpoch;
+    return [
+      for (final MapEntry(:key, :value)
+          in room.receiptState.global.otherUsers.entries)
+        if (value.ts >= sent)
+          room.unsafeGetUserFromMemoryOrFallback(UserId(key)).calcDisplayname(),
+    ].join(', ');
+  }
+
+  void _whoReacted(Map<String, String> reactions) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (_) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          for (final MapEntry(:key, :value) in reactions.entries)
+            ListTile(
+              leading: Text(value, style: const TextStyle(fontSize: 26)),
+              title: Text(
+                key == room.client.userID
+                    ? 'Вы'
+                    : room
+                          .unsafeGetUserFromMemoryOrFallback(UserId(key))
+                          .calcDisplayname(),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
   void _openMenu(Event event) => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -594,6 +808,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 Navigator.pop(sheet);
                 setState(() {
                   _replyTo = null;
+                  if (_editing == null) _beforeEdit = _input.text;
                   _editing = event;
                   _input.text = _editOf(event) ?? _bodyOf(event);
                 });
@@ -637,6 +852,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 );
               },
             ),
+          if (!room.isDirectChat &&
+              event.senderId == room.client.userID &&
+              event.status.isSent)
+            ListTile(
+              leading: const Icon(Icons.done_all_rounded),
+              title: Text(switch (_readers(event)) {
+                '' => 'Пока никто не прочитал',
+                final names => 'Прочитали: $names',
+              }),
+            ),
           if (event.senderId == room.client.userID)
             ListTile(
               leading: const Icon(Icons.delete_outline_rounded),
@@ -645,6 +870,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
               onTap: () async {
                 Navigator.pop(sheet);
+                if (event.status.isSent && !await _sureToDelete()) return;
                 try {
                   if (event.status.isSent) {
                     await event.redactEvent();
@@ -679,7 +905,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final events = _visible();
+    final all = _visible();
+    final (:events, :albums) = _collapse(all);
     final reactions = _reactions();
     final readFrom = _readFrom(events);
     return PopScope(
@@ -701,30 +928,51 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               padding: EdgeInsets.only(
                 bottom: MediaQuery.viewInsetsOf(context).bottom,
               ),
-              child: _recorder.active
-                  ? RecordingBar(
-                      recorder: _recorder,
-                      onCancel: () => unawaited(_recorder.cancel()),
-                      onSend: () => unawaited(_sendVoice()),
-                    )
-                  : _guard.of(room)?.ok == false
+              child: !_recorder.active && _guard.of(room)?.ok == false
                   ? TrustBanner(room)
-                  : _Composer(
-                      input: _input,
-                      focus: _focus,
-                      replyTo: _replyTo,
-                      editing: _editing != null,
-                      onCancelReply: () => setState(() {
-                        if (_editing != null) _input.clear();
-                        _replyTo = _editing = null;
-                      }),
-                      onChanged: _onTyping,
-                      onPhoto: _attach,
-                      onVoice: () => unawaited(_record()),
-                      onSticker: Stickers.instance.packs.isEmpty
-                          ? null
-                          : _pickSticker,
-                      onSend: _send,
+                  : Stack(
+                      alignment: Alignment.bottomCenter,
+                      children: [
+                        // Поле остаётся на месте и под записью: иначе палец,
+                        // который держит микрофон, потерял бы свою кнопку.
+                        Opacity(
+                          opacity: _recorder.active ? 0 : 1,
+                          child: IgnorePointer(
+                            ignoring: _recorder.active,
+                            child: ExcludeSemantics(
+                              excluding: _recorder.active,
+                              child: _Composer(
+                                input: _input,
+                                focus: _focus,
+                                replyTo: _replyTo,
+                                editing: _editing != null,
+                                onCancelReply: () => setState(() {
+                                  if (_editing != null) {
+                                    _input.text = _beforeEdit;
+                                  }
+                                  _replyTo = _editing = null;
+                                }),
+                                onChanged: _onTyping,
+                                onPhoto: _attach,
+                                onVoice: () => unawaited(_record()),
+                                onHold: () => unawaited(_hold()),
+                                onRelease: _release,
+                                onSticker: Stickers.instance.packs.isEmpty
+                                    ? null
+                                    : _pickSticker,
+                                onSend: _send,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_recorder.active)
+                          RecordingBar(
+                            recorder: _recorder,
+                            holding: _holding,
+                            onCancel: () => unawaited(_recorder.cancel()),
+                            onSend: () => unawaited(_sendVoice()),
+                          ),
+                      ],
                     ),
             ),
             body: _timeline == null
@@ -756,7 +1004,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                     child: CircularProgressIndicator(),
                                   ),
                                 )
-                              : _message(events, i, readFrom, reactions),
+                              : _message(
+                                  events,
+                                  i,
+                                  readFrom,
+                                  reactions,
+                                  albums,
+                                ),
                         ),
                         Positioned(
                           top: MediaQuery.paddingOf(context).top + 8,
@@ -788,6 +1042,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  /// Кто уже всплыл: после прокрутки туда и обратно повторять незачем.
+  final _arrived = <String>{};
+
   static ValueKey<String> _keyOf(Event event) =>
       ValueKey(event.transactionId ?? event.eventId.toString());
 
@@ -796,7 +1053,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     int i,
     int readFrom,
     Map<String, Map<String, String>> reactions,
+    Map<String, List<Event>> albums,
   ) {
+    _firstBuilt = min(_firstBuilt ?? i, i);
     bool sameGroup(Event a, Event b) =>
         a.senderId == b.senderId &&
         a.type != CallEvents.end &&
@@ -815,9 +1074,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (_hadUnread && older != null && older.eventId == _readBefore)
           const _NewLine(),
         _Arrive(
-          animate: event.originServerTs.isAfter(_opened),
+          key: event.eventId == _target ? _targetKey : null,
+          animate:
+              event.originServerTs.isAfter(_opened) &&
+              _arrived.add(event.transactionId ?? event.eventId),
+          glow: _glow && event.eventId == _target,
           child: event.type == CallEvents.end
-              ? _CallRow(event)
+              ? _CallRow(
+                  event,
+                  onCall: () => Calls.instance.start(
+                    room,
+                    video: event.content['video'] == true,
+                  ),
+                )
               : _SwipeToReply(
                   onReply: () {
                     setState(() => _replyTo = event);
@@ -828,13 +1097,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     edit: _editOf(event),
                     reactions: reactions[event.eventId] ?? const {},
                     onReact: (emoji) => _react(event, emoji),
+                    onWhoReacted: _whoReacted,
+                    onQuote: (id) => unawaited(_goTo(id)),
+                    pictures: albums[event.eventId] ?? [event],
+                    photos: _photos,
                     timeline: _timeline!,
                     read: i >= readFrom,
                     joined: older != null && sameGroup(older, event),
                     last: i == 0 || !sameGroup(events[i - 1], event),
                     showName: !room.isDirectChat,
-                    onLongPress: () => _openMenu(event),
-                    onRetry: () async {
+                    onLongPress: _openMenu,
+                    onRetry: (event) async {
                       if (!await _check()) return;
                       final sent = await Session.instance.outbox.retry(event);
                       if (!sent && mounted) {
@@ -848,14 +1121,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 }
-
-typedef _Picked = ({
-  String path,
-  String name,
-  String? type,
-  Future<Uint8List> Function() read,
-  Future<int> Function() size,
-});
 
 /// Файл, выбранный как файл: картинка тоже уходит без сжатия и показа.
 class PlainFile extends MatrixFile {
@@ -1034,20 +1299,44 @@ class _NoMessages extends StatelessWidget {
 }
 
 /// Новое сообщение мягко всплывает. Старые при прокрутке не двигаются.
-class _Arrive extends StatelessWidget {
+class _Arrive extends StatefulWidget {
   final bool animate;
+
+  /// Подсветка сообщения, к которому привела цитата.
+  final bool glow;
   final Widget child;
-  const _Arrive({required this.animate, required this.child});
+  const _Arrive({
+    super.key,
+    required this.animate,
+    required this.glow,
+    required this.child,
+  });
 
   @override
-  Widget build(BuildContext context) =>
-      !animate || MediaQuery.disableAnimationsOf(context)
-      ? child
+  State<_Arrive> createState() => _ArriveState();
+}
+
+class _ArriveState extends State<_Arrive> {
+  late final _animate = widget.animate;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: const Duration(milliseconds: 300),
+    decoration: BoxDecoration(
+      color: peach.withValues(alpha: widget.glow ? .45 : 0),
+      borderRadius: BorderRadius.circular(22),
+    ),
+    child: _child(context),
+  );
+
+  Widget _child(BuildContext context) =>
+      !_animate || MediaQuery.disableAnimationsOf(context)
+      ? widget.child
       : TweenAnimationBuilder(
           tween: Tween(begin: 0.0, end: 1.0),
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOutCubic,
-          child: child,
+          child: widget.child,
           builder: (context, t, child) => Opacity(
             opacity: t,
             child: Transform.translate(
@@ -1209,38 +1498,48 @@ class _Pill extends StatelessWidget {
 
 class _CallRow extends StatelessWidget {
   final Event event;
-  const _CallRow(this.event);
+  final VoidCallback onCall;
+  const _CallRow(this.event, {required this.onCall});
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final missed = event.content['reason'] == 'missed';
+    final missed =
+        event.content['reason'] == 'missed' &&
+        event.senderId != event.room.client.userID;
     final color = missed ? scheme.error : scheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Center(
-        child: _Pill(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                event.content['video'] == true
-                    ? Icons.videocam_rounded
-                    : missed
-                    ? Icons.phone_missed_rounded
-                    : Icons.call_rounded,
-                size: 18,
-                color: color,
+        child: Semantics(
+          button: true,
+          hint: 'Позвонить снова',
+          child: GestureDetector(
+            onTap: onCall,
+            child: _Pill(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    event.content['video'] == true
+                        ? Icons.videocam_rounded
+                        : missed
+                        ? Icons.phone_missed_rounded
+                        : Icons.call_rounded,
+                    size: 18,
+                    color: color,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      '${callSummary(event)} · '
+                      '${DateFormat.Hm().format(event.originServerTs)}',
+                      style: TextStyle(fontSize: 14, color: color),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  '${callSummary(event)} · '
-                  '${DateFormat.Hm().format(event.originServerTs)}',
-                  style: TextStyle(fontSize: 14, color: color),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1261,8 +1560,12 @@ class _Bubble extends StatelessWidget {
   final bool joined;
   final bool last;
   final bool showName;
-  final VoidCallback onLongPress;
-  final VoidCallback onRetry;
+  final ValueChanged<Event> onLongPress;
+  final ValueChanged<Event> onRetry;
+  final ValueChanged<Map<String, String>> onWhoReacted;
+  final ValueChanged<String> onQuote;
+  final List<Event> pictures;
+  final List<Event> Function() photos;
   final String? edit;
   final Map<String, String> reactions;
   final ValueChanged<String> onReact;
@@ -1278,6 +1581,10 @@ class _Bubble extends StatelessWidget {
     required this.last,
     required this.showName,
     required this.onLongPress,
+    required this.onWhoReacted,
+    required this.onQuote,
+    required this.pictures,
+    required this.photos,
   });
 
   // Анализатор не знает свойств Юникода, само выражение верное.
@@ -1326,7 +1633,13 @@ class _Bubble extends StatelessWidget {
     final bare = sticker != null || bigEmoji;
     final onBubble = mine && !bare;
     final text = onBubble ? colors.onMine : scheme.onSurface;
-    final muted = onBubble
+    final scale = Prefs.instance.textScale;
+    final caption = picture ? pictures.map(captionOf).join() : '';
+    // На самом снимке время лежит тёмной плашкой, рамка ему не нужна.
+    final onPhoto = picture && caption.isEmpty && reactions.isEmpty;
+    final muted = onPhoto
+        ? Colors.white
+        : onBubble
         ? colors.onMine.withValues(alpha: .82)
         : scheme.onSurfaceVariant;
     final warning = onBubble ? const Color(0xFFFFD9D2) : scheme.error;
@@ -1336,7 +1649,7 @@ class _Bubble extends StatelessWidget {
         Text(
           '${edit == null ? '' : 'изменено '}'
           '${DateFormat.Hm().format(event.originServerTs)}',
-          style: TextStyle(fontSize: 12, color: muted),
+          style: TextStyle(fontSize: 12 * scale, color: muted),
         ),
         if (mine) ...[
           const SizedBox(width: 4),
@@ -1366,12 +1679,17 @@ class _Bubble extends StatelessWidget {
       ],
     );
     final sender = event.senderFromMemoryOrFallback.calcDisplayname();
-    return Align(
+    final faces = showName && !mine;
+    final screen = MediaQuery.sizeOf(context);
+    final widest = screen.width.clamp(0, 640) * .8 - (faces ? 20 : 0);
+    final pictureHeight = screen.height * .44;
+    final pictureWidth = picture
+        ? Pictures.widthFor(pictures, min(widest, 320), pictureHeight)
+        : 0.0;
+    final bubble = Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width.clamp(0, 640) * .8,
-        ),
+        constraints: BoxConstraints(maxWidth: widest),
         child: Padding(
           padding: EdgeInsets.only(top: joined ? 3 : 10),
           child: Material(
@@ -1388,27 +1706,16 @@ class _Bubble extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onLongPress: plain ? onLongPress : null,
-              onDoubleTap: plain && !picture && !file && !failed
+              onLongPress: plain ? () => onLongPress(event) : null,
+              onDoubleTap: plain && !picture && !failed
                   ? () => onReact(Prefs.instance.quickReaction)
                   : null,
-              onTap: failed
-                  ? onRetry
-                  : photo
-                  ? () => openPhoto(context, event)
-                  : video && event.hasAttachment
-                  ? () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        fullscreenDialog: true,
-                        builder: (_) => VideoPage(event),
-                      ),
-                    )
-                  : null,
+              onTap: failed && !picture ? () => onRetry(event) : null,
               child: Padding(
                 padding: bare
                     ? const EdgeInsets.symmetric(vertical: 4)
                     : picture
-                    ? const EdgeInsets.all(4)
+                    ? EdgeInsets.zero
                     : const EdgeInsets.fromLTRB(14, 9, 12, 8),
                 child: Column(
                   crossAxisAlignment: bare && mine
@@ -1418,23 +1725,28 @@ class _Bubble extends StatelessWidget {
                     if (showName && !mine && !joined)
                       Padding(
                         padding: EdgeInsets.fromLTRB(
+                          picture ? 14 : 0,
                           picture ? 8 : 0,
-                          picture ? 4 : 0,
                           8,
-                          3,
+                          picture ? 6 : 3,
                         ),
                         child: Text(
                           sender,
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 14 * scale,
                             fontWeight: FontWeight.w600,
-                            color: scheme.primary,
+                            color: personColor(context, event.senderId),
                           ),
                         ),
                       ),
                     if (unsure)
                       Padding(
-                        padding: EdgeInsets.fromLTRB(picture ? 8 : 0, 0, 8, 4),
+                        padding: EdgeInsets.fromLTRB(
+                          picture ? 14 : 0,
+                          picture ? 6 : 0,
+                          8,
+                          4,
+                        ),
                         child: Text(
                           'Отправитель не подтверждён',
                           style: TextStyle(
@@ -1447,10 +1759,10 @@ class _Bubble extends StatelessWidget {
                     if (plain && event.content[forwardedKey] is String)
                       Padding(
                         padding: EdgeInsets.fromLTRB(
+                          picture ? 14 : 0,
                           picture ? 8 : 0,
-                          picture ? 4 : 0,
                           8,
-                          4,
+                          picture ? 6 : 4,
                         ),
                         child: Text(
                           'Переслано от ${event.content[forwardedKey]}',
@@ -1461,33 +1773,78 @@ class _Bubble extends StatelessWidget {
                       ),
                     if (event.inReplyToEventId() != null && plain)
                       _Quote(
+                        inset: picture,
+                        onTap: onQuote,
                         event: event,
                         timeline: timeline,
                         ink: onBubble ? colors.onMine : scheme.primary,
                         text: text,
                       ),
                     if (picture) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(18),
-                        child: video
-                            ? VideoTile(event)
-                            : Hero(
-                                tag: photoTag(event),
-                                child: Photo(event, preview: true),
+                      Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          Pictures(
+                            events: pictures,
+                            width: pictureWidth,
+                            maxHeight: pictureHeight,
+                            photos: photos,
+                            onLongPress: onLongPress,
+                            onRetry: onRetry,
+                          ),
+                          if (onPhoto)
+                            IgnorePointer(
+                              child: Container(
+                                margin: const EdgeInsets.all(8),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: const ShapeDecoration(
+                                  shape: StadiumBorder(),
+                                  color: Color(0x8C000000),
+                                ),
+                                child: meta,
                               ),
+                            ),
+                        ],
                       ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 4, 6, 2),
-                        child: meta,
-                      ),
+                      if (!onPhoto)
+                        SizedBox(
+                          width: pictureWidth,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+                            child: Wrap(
+                              alignment: caption.isEmpty
+                                  ? WrapAlignment.end
+                                  : WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.end,
+                              spacing: 10,
+                              children: [
+                                if (caption.isNotEmpty)
+                                  _Words(
+                                    caption,
+                                    links: true,
+                                    style: TextStyle(
+                                      fontSize: 17 * scale,
+                                      height: 1.35,
+                                      color: text,
+                                    ),
+                                  ),
+                                meta,
+                              ],
+                            ),
+                          ),
+                        ),
                     ] else if (file) ...[
-                      Voice.isVoice(event)
-                          ? VoiceTile(event, ink: text)
-                          : FileTile(event, ink: text),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        widthFactor: 1,
-                        child: meta,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Voice.isVoice(event)
+                              ? VoiceTile(event, ink: text)
+                              : FileTile(event, ink: text),
+                          meta,
+                        ],
                       ),
                     ] else if (bare) ...[
                       if (sticker != null)
@@ -1533,12 +1890,14 @@ class _Bubble extends StatelessWidget {
                       ),
                     if (reactions.isNotEmpty && plain)
                       _ReactionRow(
+                        inset: picture,
+                        onWho: () => onWhoReacted(reactions),
                         reactions: reactions,
                         me: event.room.client.userID!,
                         light: onBubble,
                         onReact: onReact,
                       ),
-                    if (failed)
+                    if (failed && !picture)
                       Text(
                         'Не отправлено. Нажмите, чтобы повторить.',
                         style: TextStyle(fontSize: 13, color: warning),
@@ -1550,6 +1909,26 @@ class _Bubble extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (!faces) return bubble;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        SizedBox(
+          width: 40,
+          child: last
+              ? Align(
+                  alignment: Alignment.centerLeft,
+                  child: Avatar(
+                    name: sender,
+                    photo: event.senderFromMemoryOrFallback.avatarUrl,
+                    size: 34,
+                  ),
+                )
+              : null,
+        ),
+        Expanded(child: bubble),
+      ],
     );
   }
 }
@@ -1636,7 +2015,11 @@ class _ReactionRow extends StatelessWidget {
   final String me;
   final bool light;
   final ValueChanged<String> onReact;
+  final bool inset;
+  final VoidCallback onWho;
   const _ReactionRow({
+    required this.inset,
+    required this.onWho,
     required this.reactions,
     required this.me,
     required this.light,
@@ -1651,7 +2034,9 @@ class _ReactionRow extends StatelessWidget {
     }
     final base = light ? Colors.white : Theme.of(context).colorScheme.primary;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 6, 0, 2),
+      padding: inset
+          ? const EdgeInsets.fromLTRB(12, 0, 12, 10)
+          : const EdgeInsets.fromLTRB(0, 6, 0, 2),
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
@@ -1662,6 +2047,7 @@ class _ReactionRow extends StatelessWidget {
               child: InkWell(
                 customBorder: const StadiumBorder(),
                 onTap: () => onReact(emoji),
+                onLongPress: onWho,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -1694,7 +2080,11 @@ class _Quote extends StatelessWidget {
   final Timeline timeline;
   final Color ink;
   final Color text;
+  final bool inset;
+  final ValueChanged<String> onTap;
   const _Quote({
+    required this.inset,
+    required this.onTap,
     required this.event,
     required this.timeline,
     required this.ink,
@@ -1707,31 +2097,40 @@ class _Quote extends StatelessWidget {
     builder: (context, snapshot) {
       final original = snapshot.data;
       if (original == null) return const SizedBox.shrink();
-      return Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
-        decoration: BoxDecoration(
-          color: ink.withValues(alpha: .16),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              original.senderFromMemoryOrFallback.calcDisplayname(),
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: ink,
-              ),
+      return Semantics(
+        button: true,
+        hint: 'Показать это сообщение',
+        child: GestureDetector(
+          onTap: () => onTap(original.eventId),
+          child: Container(
+            margin: inset
+                ? const EdgeInsets.all(8)
+                : const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
+            decoration: BoxDecoration(
+              color: ink.withValues(alpha: .16),
+              borderRadius: BorderRadius.circular(12),
             ),
-            Text(
-              preview(original),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 14, color: text),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  original.senderFromMemoryOrFallback.calcDisplayname(),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: ink,
+                  ),
+                ),
+                Text(
+                  preview(original),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, color: text),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       );
     },
@@ -1747,6 +2146,8 @@ class _Composer extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final VoidCallback onPhoto;
   final VoidCallback onVoice;
+  final VoidCallback onHold;
+  final void Function({required bool send}) onRelease;
   final VoidCallback? onSticker;
   final VoidCallback onSend;
   const _Composer({
@@ -1758,6 +2159,8 @@ class _Composer extends StatelessWidget {
     required this.onChanged,
     required this.onPhoto,
     required this.onVoice,
+    required this.onHold,
+    required this.onRelease,
     required this.onSticker,
     required this.onSend,
   });
@@ -1840,8 +2243,8 @@ class _Composer extends StatelessWidget {
                       valueListenable: input,
                       builder: (context, value, _) {
                         final empty = value.text.trim().isEmpty;
-                        return IconButton.filled(
-                          tooltip: empty ? 'Записать голосовое' : 'Отправить',
+                        final button = IconButton.filled(
+                          tooltip: empty ? null : 'Отправить',
                           style: IconButton.styleFrom(
                             backgroundColor: empty && editing
                                 ? Colors.grey
@@ -1862,8 +2265,26 @@ class _Composer extends StatelessWidget {
                                   ? Icons.mic_rounded
                                   : Icons.arrow_upward_rounded,
                               key: ValueKey(empty && !editing),
+                              semanticLabel: empty
+                                  ? 'Записать голосовое'
+                                  : null,
                             ),
                           ),
+                        );
+                        // Касание: запись с кнопками. Удержание: отпустил,
+                        // и ушло, увёл влево, и отменил.
+                        return GestureDetector(
+                          onLongPressStart: empty && !editing
+                              ? (_) => onHold()
+                              : null,
+                          onLongPressMoveUpdate: (d) {
+                            if (d.offsetFromOrigin.dx < -90) {
+                              onRelease(send: false);
+                            }
+                          },
+                          onLongPressEnd: (_) => onRelease(send: true),
+                          onLongPressCancel: () => onRelease(send: false),
+                          child: button,
                         );
                       },
                     ),

@@ -47,7 +47,11 @@ class _SvoiAppState extends State<SvoiApp> {
   void _showNotice() {
     final text = Calls.instance.notice.value;
     if (text == null) return;
-    _messenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
+    final calls = Calls.instance;
+    // Обычное сообщение осталось бы под экраном звонка.
+    calls.current != null && !calls.minimized
+        ? calls.showBanner(text)
+        : _messenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
     Calls.instance.notice.value = null;
   }
 

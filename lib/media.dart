@@ -96,6 +96,17 @@ abstract class Media {
     return waiting;
   }
 
+  /// Первый кадр видео с телефона.
+  static Future<Uint8List?> frame(String path) async => kIsWeb
+      ? null
+      : await FcNativeVideoThumbnail().saveThumbnailToBytes(
+          srcFile: path,
+          width: 640,
+          height: 640,
+          format: 'jpeg',
+          quality: 80,
+        );
+
   /// Видео с первым кадром, размером и длиной. Кадр не обязателен.
   static Future<({MatrixVideoFile full, MatrixImageFile? small})> video(
     String path,

@@ -10,21 +10,26 @@ import 'widgets.dart';
 
 String photoTag(Event event) => 'photo-${event.transactionId ?? event.eventId}';
 
-void openPhoto(BuildContext context, Event event) => Navigator.of(context).push(
+void openPhoto(
+  BuildContext context,
+  Event event, {
+  List<Event> photos = const [],
+}) => Navigator.of(context).push(
   PageRouteBuilder<void>(
     opaque: false,
     transitionDuration: const Duration(milliseconds: 240),
     reverseTransitionDuration: const Duration(milliseconds: 200),
-    pageBuilder: (_, _, _) => PhotoPage(event),
+    pageBuilder: (_, _, _) => PhotoPage(event, photos: photos),
     transitionsBuilder: (_, animation, _, child) =>
         FadeTransition(opacity: animation, child: child),
   ),
 );
 
-/// Фото на весь экран. Закрывается движением вверх или вниз.
+/// Фото на весь экран. Закрывается движением вверх или вниз, вбок листается.
 class PhotoPage extends StatefulWidget {
   final Event event;
-  const PhotoPage(this.event, {super.key});
+  final List<Event> photos;
+  const PhotoPage(this.event, {super.key, this.photos = const []});
 
   @override
   State<PhotoPage> createState() => _PhotoPageState();
@@ -38,6 +43,11 @@ class _PhotoPageState extends State<PhotoPage> {
   bool _dragging = false;
   bool _zoomed = false;
   bool _bars = true;
+  late final _photos = widget.photos.contains(widget.event)
+      ? widget.photos
+      : [widget.event];
+  late int _at = _photos.indexOf(widget.event);
+  late final _pages = PageController(initialPage: _at);
 
   @override
   void initState() {
@@ -51,6 +61,7 @@ class _PhotoPageState extends State<PhotoPage> {
   @override
   void dispose() {
     _view.dispose();
+    _pages.dispose();
     super.dispose();
   }
 
@@ -90,7 +101,7 @@ class _PhotoPageState extends State<PhotoPage> {
 
   @override
   Widget build(BuildContext context) {
-    final event = widget.event;
+    final event = _photos[_at];
     final away = (_shift.abs() / 320).clamp(0.0, 1.0);
     final photo = AnimatedContainer(
       duration: Duration(milliseconds: _dragging ? 0 : 180),
@@ -104,10 +115,24 @@ class _PhotoPageState extends State<PhotoPage> {
         panEnabled: _zoomed,
         onInteractionUpdate: _drag,
         onInteractionEnd: _finish,
-        child: SizedBox.expand(
-          child: Hero(
-            tag: photoTag(event),
-            child: Photo(event, preview: false),
+        child: PageView.builder(
+          controller: _pages,
+          // Увеличенный снимок двигают, а не листают.
+          physics: _zoomed || _dragging
+              ? const NeverScrollableScrollPhysics()
+              : null,
+          itemCount: _photos.length,
+          onPageChanged: (i) => setState(() => _at = i),
+          itemBuilder: (context, i) => HeroMode(
+            enabled: i == _at,
+            child: Hero(
+              tag: photoTag(_photos[i]),
+              child: Photo(
+                _photos[i],
+                key: ValueKey(photoTag(_photos[i])),
+                preview: false,
+              ),
+            ),
           ),
         ),
       ),
@@ -241,15 +266,7 @@ class SendingMark extends StatelessWidget {
 class Photo extends StatefulWidget {
   final Event event;
   final bool preview;
-
-  /// Для сетки снимков: заполняет клетку, а не держит пропорции.
-  final bool square;
-  const Photo(
-    this.event, {
-    super.key,
-    required this.preview,
-    this.square = false,
-  });
+  const Photo(this.event, {super.key, required this.preview});
 
   @override
   State<Photo> createState() => _PhotoState();
@@ -266,10 +283,6 @@ class _PhotoState extends State<Photo> {
 
   @override
   Widget build(BuildContext context) {
-    final info = widget.event.infoMap;
-    final w = (info['w'] as num?)?.toDouble() ?? 4;
-    final h = (info['h'] as num?)?.toDouble() ?? 3;
-    final ratio = (w > 0 && h > 0 ? w / h : 4 / 3).clamp(.6, 2.2);
     final image = FutureBuilder(
       future: _bytes,
       // Пока грузится большое фото, видно маленькое из ленты.
@@ -300,20 +313,14 @@ class _PhotoState extends State<Photo> {
         );
       },
     );
-    if (!widget.preview || widget.square) return image;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 320),
-      child: AspectRatio(
-        aspectRatio: ratio.toDouble(),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            image,
-            if (widget.event.status == EventStatus.sending)
-              Center(child: SendingMark(widget.event)),
-          ],
-        ),
-      ),
+    if (!widget.preview) return image;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        image,
+        if (widget.event.status == EventStatus.sending)
+          Center(child: SendingMark(widget.event)),
+      ],
     );
   }
 }

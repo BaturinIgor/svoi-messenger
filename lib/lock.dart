@@ -141,7 +141,14 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// Под замком и под звонком кнопка «Назад» не листает спрятанные экраны.
+  /// Под замком и под звонком кнопка «Назад» не листает спрятанные экраны:
+  /// звонок она сворачивает.
   @override
-  Future<bool> didPopRoute() async => locked || Calls.instance.current != null;
+  Future<bool> didPopRoute() async {
+    if (locked) return true;
+    final calls = Calls.instance;
+    if (calls.current == null || calls.minimized) return false;
+    calls.minimize();
+    return true;
+  }
 }

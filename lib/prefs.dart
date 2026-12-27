@@ -46,6 +46,9 @@ class Prefs extends ChangeNotifier {
   /// Недописанные сообщения по чатам.
   Map<String, String> drafts = {};
 
+  /// Служебные события звонков, которые сервер посчитал непрочитанными.
+  Map<String, int> quiet = {};
+
   Color get bubbleColor => bubbles[bubble];
 
   Future<void> load() async {
@@ -84,6 +87,13 @@ class Prefs extends ChangeNotifier {
       ).entries)
         if (value is String) key: value,
     };
+    quiet = {
+      for (final MapEntry(:key, :value) in take<Map<String, Object?>>(
+        'quiet',
+        const {},
+      ).entries)
+        if (value is int) key: value,
+    };
   }
 
   Map<String, Object?> toJson() => {
@@ -98,6 +108,7 @@ class Prefs extends ChangeNotifier {
     'lock': lockMinutes,
     'stickers': recentStickers,
     'drafts': drafts,
+    'quiet': quiet,
   };
 
   void change(VoidCallback edit) {
@@ -119,10 +130,20 @@ class Prefs extends ChangeNotifier {
     _save();
   }
 
+  void addQuiet(String room) {
+    quiet[room] = (quiet[room] ?? 0) + 1;
+    _save();
+  }
+
+  void forgetQuiet(String room) {
+    if (quiet.remove(room) != null) _save();
+  }
+
   /// После выхода из аккаунта от человека на телефоне ничего не остаётся.
   void forgetPerson() => change(() {
     recentStickers = const [];
     drafts = {};
+    quiet = {};
   });
 
   void usedSticker(String id) => change(

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../calls.dart';
+import '../prefs.dart';
 import '../session.dart';
 import 'chat.dart';
 import 'people.dart';
@@ -47,11 +48,10 @@ class ChatsPage extends StatelessWidget {
             stream: client.onSync.stream,
             builder: (context, _) {
               final rooms = Session.instance.chats;
-              final family = rooms.where((r) => r.isDirectChat).toList();
               return Column(
                 children: [
                   SafeArea(bottom: false, child: _Header(client)),
-                  if (family.isNotEmpty && tall) _Faces(family),
+                  if (tall) const _Faces(),
                   Expanded(
                     child: Material(
                       color: surface,
@@ -163,66 +163,85 @@ class _HeaderState extends State<_Header> {
   );
 }
 
-/// Крупные лица родных: одно касание до звонка.
-class _Faces extends StatelessWidget {
-  final List<Room> rooms;
-  const _Faces(this.rooms);
+/// Крупные лица всех родных: одно касание до звонка. Чат с человеком
+/// заводится сам, когда понадобится.
+class _Faces extends StatefulWidget {
+  const _Faces();
 
   @override
-  Widget build(BuildContext context) => Container(
-    alignment: Alignment.centerLeft,
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
-      child: Row(
-        children: [
-          for (final room in rooms)
-            Semantics(
-              button: true,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(24),
+  State<_Faces> createState() => _FacesState();
+}
+
+class _FacesState extends State<_Faces> with WidgetsBindingObserver {
+  List<Profile> _people = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final people = await Session.instance.people();
+      if (mounted) setState(() => _people = people);
+    } catch (_) {
+      // Без связи останутся те, с кем уже есть чат.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rooms = Session.instance.chats.where((r) => r.isDirectChat).toList();
+    final known = {for (final r in rooms) r.directChatMatrixID};
+    final others = _people.where((p) => !known.contains(p.userId));
+    if (rooms.isEmpty && others.isEmpty) return const SizedBox.shrink();
+    return Container(
+      alignment: Alignment.centerLeft,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
+        child: Row(
+          children: [
+            for (final room in rooms)
+              _Face(
+                name: roomTitle(room),
+                photo: room.avatar,
+                fresh: Session.instance.unreadIn(room) > 0,
                 onTap: () => _choose(context, room),
-                child: SizedBox(
-                  width: 88,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: room.notificationCount > 0
-                                ? peach
-                                : const Color(0x4DFFFFFF),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Avatar(
-                            name: roomTitle(room),
-                            photo: room.avatar,
-                            size: 66,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          roomTitle(room).split(' ').first,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
               ),
-            ),
-        ],
+            for (final person in others)
+              _Face(
+                name: Session.nameOf(person),
+                photo: person.avatarUrl,
+                onTap: () => unawaited(_meet(person)),
+              ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
+
+  Future<void> _meet(Profile person) async {
+    try {
+      final room = await Session.instance.openDirectChat(person.userId);
+      if (mounted) _choose(context, room);
+    } catch (_) {
+      if (mounted) showMessage(context, 'Не получилось. Проверьте интернет.');
+    }
+  }
 
   void _choose(BuildContext context, Room room) => showModalBottomSheet<void>(
     context: context,
@@ -275,6 +294,57 @@ class _Faces extends StatelessWidget {
   );
 }
 
+class _Face extends StatelessWidget {
+  final String name;
+  final Uri? photo;
+  final bool fresh;
+  final VoidCallback onTap;
+  const _Face({
+    required this.name,
+    required this.photo,
+    required this.onTap,
+    this.fresh = false,
+  });
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(24),
+      onTap: onTap,
+      child: SizedBox(
+        width: 88,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: fresh ? peach : const Color(0x4DFFFFFF),
+                  shape: BoxShape.circle,
+                ),
+                child: Avatar(name: name, photo: photo, size: 66),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                name.split(' ').first,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _Act extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -316,11 +386,21 @@ class _Act extends StatelessWidget {
 class ConnectionLine extends StatelessWidget {
   const ConnectionLine({super.key});
 
+  // Между попытками приходят и другие состояния. Полоса ждёт удачной, иначе
+  // она мигала бы.
+  static final _offline = Session.instance.client.onSyncStatus.stream
+      .where(
+        (s) => s.status == SyncStatus.error || s.status == SyncStatus.finished,
+      )
+      .map((s) => s.status == SyncStatus.error)
+      .distinct()
+      .asBroadcastStream();
+
   @override
   Widget build(BuildContext context) => StreamBuilder(
-    stream: Session.instance.client.onSyncStatus.stream,
+    stream: _offline,
     builder: (context, snapshot) {
-      final offline = snapshot.data?.status == SyncStatus.error;
+      final offline = snapshot.data ?? false;
       return AnimatedSize(
         duration: const Duration(milliseconds: 200),
         child: !offline
@@ -368,10 +448,14 @@ class _ChatRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final last = room.lastEvent;
     final name = roomTitle(room);
-    final unread = room.notificationCount;
-    final mine = last?.senderId == room.client.userID;
+    final unread = Session.instance.unreadIn(room);
+    final muted = room.pushRuleState == PushRuleState.dontNotify;
+    final draft = Prefs.instance.drafts[room.id];
+    final call = last?.type == CallEvents.end;
+    final missed = call && !mineOf(last!) && last.content['reason'] == 'missed';
+    final mine = last != null && mineOf(last);
     final text = last == null ? '' : preview(last);
-    final prefix = text.isEmpty
+    final prefix = text.isEmpty || call
         ? ''
         : mine
         ? 'Вы: '
@@ -404,6 +488,13 @@ class _ChatRow extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (muted)
+                        Icon(
+                          Icons.notifications_off_rounded,
+                          size: 16,
+                          color: scheme.onSurfaceVariant,
+                          semanticLabel: 'Без звука',
+                        ),
                       if (room.isFavourite)
                         Icon(
                           Icons.push_pin_rounded,
@@ -428,13 +519,24 @@ class _ChatRow extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          '$prefix$text',
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              if (draft != null)
+                                TextSpan(
+                                  text: 'Черновик: ',
+                                  style: TextStyle(color: scheme.error),
+                                ),
+                              TextSpan(text: draft ?? '$prefix$text'),
+                            ],
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 15,
-                            color: scheme.onSurfaceVariant,
+                            color: missed && draft == null
+                                ? scheme.error
+                                : scheme.onSurfaceVariant,
                           ),
                         ),
                       ),
@@ -481,22 +583,47 @@ class _ChatRow extends StatelessWidget {
     );
   }
 
+  bool mineOf(Event event) => event.senderId == room.client.userID;
+
   void _menu(BuildContext context) => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (sheet) => SafeArea(
-      child: ListTile(
-        leading: const Icon(Icons.push_pin_rounded),
-        title: Text(room.isFavourite ? 'Открепить' : 'Закрепить наверху'),
-        onTap: () async {
-          Navigator.pop(sheet);
-          try {
-            await room.setFavourite(!room.isFavourite);
-          } catch (_) {
-            if (context.mounted) showMessage(context, 'Не получилось');
-          }
-        },
-      ),
-    ),
+    builder: (sheet) {
+      Future<void> run(Future<void> Function() action) async {
+        Navigator.pop(sheet);
+        try {
+          await action();
+        } catch (_) {
+          if (context.mounted) showMessage(context, 'Не получилось');
+        }
+      }
+
+      final muted = room.pushRuleState == PushRuleState.dontNotify;
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.push_pin_rounded),
+              title: Text(room.isFavourite ? 'Открепить' : 'Закрепить наверху'),
+              onTap: () => run(() => room.setFavourite(!room.isFavourite)),
+            ),
+            ListTile(
+              leading: Icon(
+                muted
+                    ? Icons.notifications_active_rounded
+                    : Icons.notifications_off_rounded,
+              ),
+              title: Text(muted ? 'Включить звук' : 'Без звука'),
+              onTap: () => run(
+                () => room.setPushRuleState(
+                  muted ? PushRuleState.notify : PushRuleState.dontNotify,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }

@@ -433,7 +433,7 @@ class _Cell extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (!video || event.hasThumbnail)
-              Photo(event, preview: true, square: true)
+              Photo(event, preview: true)
             else
               const ColoredBox(color: callNight),
             if (video)

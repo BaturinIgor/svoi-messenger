@@ -9,6 +9,7 @@ import '../media.dart';
 import '../session.dart';
 import '../stickers.dart';
 import '../voice.dart';
+import 'pictures.dart' show captionOf;
 
 final _avatarCache = <Uri, Future<Uint8List?>>{};
 
@@ -135,8 +136,8 @@ String preview(Event event) {
     CallEvents.end => callSummary(event),
     EventTypes.Encrypted => 'Сообщение пока не расшифровано',
     EventTypes.Message => switch (event.messageType) {
-      MessageTypes.Image => 'Фото',
-      MessageTypes.Video => 'Видео',
+      MessageTypes.Image => _withCaption('Фото', event),
+      MessageTypes.Video => _withCaption('Видео', event),
       MessageTypes.Audio =>
         Voice.isVoice(event) ? 'Голосовое сообщение' : 'Аудио',
       MessageTypes.File => 'Файл: ${Media.nameOf(event)}',
@@ -151,10 +152,44 @@ String preview(Event event) {
   };
 }
 
+String _withCaption(String what, Event event) {
+  final caption = captionOf(event);
+  return caption.isEmpty ? what : '$what: $caption';
+}
+
+/// Цвет имени в группе: у каждого человека свой и всегда один и тот же.
+Color personColor(BuildContext context, String id) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  final tones = dark ? _namesDark : _namesLight;
+  return tones[id.codeUnits.fold(0, (a, b) => (a * 31 + b) & 0xffff) %
+      tones.length];
+}
+
+const _namesLight = [
+  Color(0xFF2B4BF2),
+  Color(0xFFB4412F),
+  Color(0xFF0B7560),
+  Color(0xFFB02A68),
+  Color(0xFF8A5200),
+  Color(0xFF6B3FD1),
+  Color(0xFF0A6A9C),
+];
+const _namesDark = [
+  Color(0xFFA9B8FF),
+  Color(0xFFFFAA94),
+  Color(0xFF6FDDB9),
+  Color(0xFFFF9FC6),
+  Color(0xFFF2C063),
+  Color(0xFFCDB5FF),
+  Color(0xFF7CCBF5),
+];
+
 String callSummary(Event event) {
   final what = event.content['video'] == true ? 'Видеозвонок' : 'Звонок';
   final seconds = event.content.tryGet<int>('seconds') ?? 0;
+  final mine = event.senderId == event.room.client.userID;
   return switch (event.content['reason']) {
+    'missed' when mine => '$what, нет ответа',
     'missed' => 'Пропущенный ${what.toLowerCase()}',
     'declined' => '$what отклонён',
     'busy' => '$what: было занято',

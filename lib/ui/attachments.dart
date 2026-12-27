@@ -303,35 +303,26 @@ class VideoTile extends StatelessWidget {
     return Stack(
       alignment: Alignment.center,
       children: [
-        if (framed)
-          Photo(event, preview: true)
-        else
-          const SizedBox(
-            width: 240,
-            height: 180,
-            child: ColoredBox(color: callNight),
-          ),
-        if (!_waiting(event) || !framed)
+        Positioned.fill(
+          child: framed
+              ? Photo(event, preview: true)
+              : const ColoredBox(color: callNight),
+        ),
+        if (_waiting(event) && !framed)
+          SendingMark(event)
+        else if (!_waiting(event))
           Container(
             padding: const EdgeInsets.all(12),
             decoration: const BoxDecoration(
               color: Color(0x8C000000),
               shape: BoxShape.circle,
             ),
-            child: _waiting(event)
-                ? const SizedBox.square(
-                    dimension: 26,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 3,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(
-                    Icons.play_arrow_rounded,
-                    size: 34,
-                    color: Colors.white,
-                    semanticLabel: 'Смотреть видео',
-                  ),
+            child: const Icon(
+              Icons.play_arrow_rounded,
+              size: 34,
+              color: Colors.white,
+              semanticLabel: 'Смотреть видео',
+            ),
           ),
         if (length != null)
           Positioned(
@@ -533,11 +524,13 @@ class _Controls extends StatelessWidget {
 /// Панель записи вместо поля ввода.
 class RecordingBar extends StatelessWidget {
   final VoiceRecorder recorder;
+  final bool holding;
   final VoidCallback onCancel;
   final VoidCallback onSend;
   const RecordingBar({
     super.key,
     required this.recorder,
+    this.holding = false,
     required this.onCancel,
     required this.onSend,
   });
@@ -588,16 +581,25 @@ class RecordingBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: SizedBox(
-                        height: 32,
-                        child: CustomPaint(
-                          painter: WavePainter(
-                            [for (final v in last) v / 1024],
-                            1,
-                            scheme.primary,
-                          ),
-                        ),
-                      ),
+                      child: holding
+                          ? Text(
+                              'Влево: отмена',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: scheme.onSurfaceVariant),
+                            )
+                          : recorder.full
+                          ? const Text('10 минут, это предел')
+                          : SizedBox(
+                              height: 32,
+                              child: CustomPaint(
+                                painter: WavePainter(
+                                  [for (final v in last) v / 1024],
+                                  1,
+                                  scheme.primary,
+                                ),
+                              ),
+                            ),
                     ),
                     const SizedBox(width: 10),
                     IconButton.filled(

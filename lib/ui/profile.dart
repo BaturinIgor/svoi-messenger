@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart';
@@ -5,6 +7,7 @@ import 'package:matrix/matrix.dart';
 import '../lock.dart';
 import '../session.dart';
 import 'crop.dart';
+import 'devices.dart';
 import 'invites.dart';
 import 'settings.dart';
 import 'theme.dart';
@@ -99,16 +102,27 @@ class _ProfilePageState extends State<ProfilePage> {
         title: const Text('Выйти из аккаунта?'),
         content: const Text(
           'Чтобы вернуться и прочитать старые сообщения, понадобятся логин, '
-          'пароль и ключ восстановления.',
+          'пароль и ключ восстановления. Проверьте, что они сохранены.',
         ),
         actions: [
+          if (Session.instance.recoveryKey case final key?)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context, false);
+                unawaited(_showKey(key));
+              },
+              child: const Text('Показать ключ'),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Отмена'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Выйти'),
+            child: Text(
+              'Выйти',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           ),
         ],
       ),
@@ -181,6 +195,10 @@ class _ProfilePageState extends State<ProfilePage> {
                       'Логин: ${_client.userID!.localpart}',
                       style: const TextStyle(fontSize: 15, color: Colors.white),
                     ),
+                    Text(
+                      'Сервер: ${_client.homeserver?.host ?? ''}',
+                      style: const TextStyle(fontSize: 15, color: Colors.white),
+                    ),
                     const SizedBox(height: 24),
                   ],
                 ),
@@ -226,6 +244,15 @@ class _ProfilePageState extends State<ProfilePage> {
                   subtitle: 'Нужен для входа на новом телефоне',
                   onTap: () => _showKey(key),
                 ),
+              _Row(
+                icon: Icons.devices_rounded,
+                color: const Color(0xFF2F6F4F),
+                title: 'Мои телефоны',
+                subtitle: 'Отключить потерянный, сменить пароль',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const DevicesPage()),
+                ),
+              ),
               if (AppLock.instance.available)
                 ListenableBuilder(
                   listenable: AppLock.instance,

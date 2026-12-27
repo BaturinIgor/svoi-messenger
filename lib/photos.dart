@@ -54,6 +54,25 @@ abstract class Photos {
     }
   }
 
+  /// Уменьшенная копия. Небольшое изображение возвращается как есть.
+  static Future<Uint8List> shrink(Uint8List bytes, int side) async {
+    final source = await decode(bytes);
+    final (width, height) = (source.width, source.height);
+    source.dispose();
+    if (width <= side && height <= side) return bytes;
+    final wide = width >= height;
+    final image = await decode(
+      bytes,
+      width: wide ? side : null,
+      height: wide ? null : side,
+    );
+    try {
+      return await jpeg(image);
+    } finally {
+      image.dispose();
+    }
+  }
+
   static Future<ui.Image> decode(
     Uint8List bytes, {
     int? width,
