@@ -233,6 +233,10 @@ class VoicePlayer extends ChangeNotifier {
 
   final _player = AudioPlayer();
   String? _id;
+  Event? _event;
+
+  /// Что сейчас выбрано: играет или на паузе.
+  Event? get event => _id == null ? null : _event;
 
   /// Следующее голосовое того же чата: оно играет само, без касания.
   Event? Function(String id)? next;
@@ -257,6 +261,7 @@ class VoicePlayer extends ChangeNotifier {
     }
     if (isCurrent(event)) return;
     final id = _id = _idOf(event);
+    _event = event;
     loading = true;
     playing = false;
     position = Duration.zero;

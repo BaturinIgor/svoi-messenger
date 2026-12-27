@@ -123,6 +123,14 @@ abstract class Media {
 
   static final _opening = <String, Future<File>>{};
 
+  /// Какая часть файла уже скачана, от 0 до 1. Пусто, пока неизвестно.
+  static ValueListenable<double?> loaded(Event event) => _loadedOf(event);
+  static final _loaded = <String, ValueNotifier<double?>>{};
+  static ValueNotifier<double?> _loadedOf(Event event) => _loaded.putIfAbsent(
+    event.transactionId ?? event.eventId,
+    () => ValueNotifier(null),
+  );
+
   static Future<File> open(Event event) {
     final key = event.transactionId ?? event.eventId;
     return _opening[key] ??= _write(
@@ -149,7 +157,17 @@ abstract class Media {
 
   static Future<Uint8List> load(Event event) async {
     if (event.hasAttachment) {
-      return (await event.downloadAndDecryptAttachment()).bytes;
+      final size = event.infoMap.tryGet<num>('size') ?? 0;
+      final part = _loadedOf(event);
+      try {
+        return (await event.downloadAndDecryptAttachment(
+          onDownloadProgress: size <= 0
+              ? null
+              : (got) => part.value = (got / size).clamp(0, 1).toDouble(),
+        )).bytes;
+      } finally {
+        part.value = null;
+      }
     }
     final waiting = await event.room.client.database.getFile(
       Uri(scheme: 'cache', host: 'file', path: event.transactionId),

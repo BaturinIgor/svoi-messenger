@@ -333,6 +333,15 @@ class _LoginPageState extends State<LoginPage> {
       PasswordField(controller: _password, onSubmitted: _submit),
       ErrorText(_error),
       BusyButton(label: 'Войти', busy: _busy, onPressed: _submit),
+      const SizedBox(height: 12),
+      Text(
+        'Забыли пароль? Попросите того, кто вас приглашал: он выдаст новый.',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 14,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
     ],
   );
 }

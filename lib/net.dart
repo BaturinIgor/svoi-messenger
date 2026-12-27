@@ -96,7 +96,11 @@ class Net extends http.BaseClient {
           _cancelled.contains(path.last)) {
         throw SendCancelled();
       }
-      final answer = await _inner.send(request).timeout(_patience);
+      // Короткое сообщение не должно минуту держать за собой остальные.
+      final text = request.method == 'PUT' && path.contains('send');
+      final answer = await _inner
+          .send(request)
+          .timeout(text ? const Duration(seconds: 30) : _patience);
       checkClock(answer.headers['date']);
       return _alive(
         answer,

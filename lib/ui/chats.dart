@@ -8,6 +8,7 @@ import '../calls.dart';
 import '../phone.dart';
 import '../prefs.dart';
 import '../session.dart';
+import 'attachments.dart' show VoiceLine;
 import 'chat.dart';
 import 'people.dart';
 import 'profile.dart';
@@ -65,6 +66,7 @@ class ChatsPage extends StatelessWidget {
                         children: [
                           const ConnectionLine(),
                           const NoticeLine(),
+                          const VoiceLine(),
                           Expanded(
                             child: rooms.isEmpty
                                 ? const _Empty()

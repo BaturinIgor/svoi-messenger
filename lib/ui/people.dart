@@ -17,12 +17,49 @@ class _PeoplePageState extends State<PeoplePage> {
   late Future<List<Profile>> _people = Session.instance.people();
   final _groupName = TextEditingController(text: 'Семья');
   final _chosen = <String>{};
+  final _login = TextEditingController();
+
+  /// Найденные по логину: с ними ещё нет общего чата.
+  final _found = <Profile>[];
+  String? _searchNote;
+  bool _searching = false;
+
+  Future<void> _find() async {
+    final typed = _login.text.trim();
+    if (typed.isEmpty || _searching) return;
+    setState(() {
+      _searching = true;
+      _searchNote = null;
+    });
+    Profile? person;
+    String? note;
+    try {
+      person = await Session.instance.findByLogin(typed);
+      if (person == null) note = 'Такого логина нет. Проверьте буквы';
+    } catch (e) {
+      Logs().w('Поиск по логину не удался', e);
+      note = 'Не получилось найти. Проверьте интернет';
+    }
+    if (!mounted) return;
+    setState(() {
+      _searching = false;
+      _searchNote = note;
+      if (person != null) {
+        _found
+          ..removeWhere((p) => p.userId == person!.userId)
+          ..insert(0, person);
+        _login.clear();
+      }
+    });
+  }
+
   bool _group = false;
   bool _busy = false;
 
   @override
   void dispose() {
     _groupName.dispose();
+    _login.dispose();
     super.dispose();
   }
 
@@ -78,19 +115,52 @@ class _PeoplePageState extends State<PeoplePage> {
         if (snapshot.connectionState != ConnectionState.done && known.isEmpty) {
           return const Center(child: CircularProgressIndicator());
         }
-        final people =
+        final listed =
             snapshot.data ??
             (snapshot.hasError && known.isEmpty ? null : known);
-        if (people == null || people.isEmpty) {
+        final people = listed == null
+            ? null
+            : [
+                ..._found,
+                for (final p in listed)
+                  if (!_found.any((f) => f.userId == p.userId)) p,
+              ];
+        final search = Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: TextField(
+            controller: _login,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _find(),
+            decoration: InputDecoration(
+              labelText: 'Найти по логину',
+              helperText: 'Логин родного виден у него в «Профиле»',
+              errorText: _searchNote,
+              suffixIcon: _searching
+                  ? const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      ),
+                    )
+                  : IconButton(
+                      tooltip: 'Найти',
+                      onPressed: _find,
+                      icon: const Icon(Icons.search_rounded),
+                    ),
+            ),
+          ),
+        );
+        if (people == null) {
           return Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  people == null
-                      ? 'Список не загрузился.'
-                      : 'Пока здесь только вы. Пригласите родных.',
-                  style: const TextStyle(fontSize: 16),
+                const Text(
+                  'Список не загрузился.',
+                  style: TextStyle(fontSize: 16),
                 ),
                 TextButton(
                   onPressed: () =>
@@ -103,6 +173,16 @@ class _PeoplePageState extends State<PeoplePage> {
         }
         return ListView(
           children: [
+            search,
+            if (people.isEmpty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+                child: Text(
+                  'Здесь появятся те, с кем у вас есть чат. Чтобы написать '
+                  'впервые, найдите человека по логину.',
+                  style: TextStyle(fontSize: 16, height: 1.45),
+                ),
+              ),
             if (_group)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -113,7 +193,7 @@ class _PeoplePageState extends State<PeoplePage> {
                   ),
                 ),
               )
-            else
+            else if (people.isNotEmpty)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 leading: const SizedBox.square(
@@ -138,6 +218,7 @@ class _PeoplePageState extends State<PeoplePage> {
                   Session.nameOf(person),
                   style: const TextStyle(fontSize: 17),
                 ),
+                subtitle: Text(person.userId.localpart),
                 trailing: !_group
                     ? null
                     : Checkbox(

@@ -58,8 +58,9 @@ cat > tuwunel.toml <<CONF
 [global]
 server_name = "$DOMAIN"
 database_path = "/var/lib/tuwunel"
-# Без этого список «Кому написать» в приложении будет пустым.
-show_all_local_users_in_user_directory = true
+# Общего списка людей нет: полный видит только тот, кто следит за сервером,
+# остальные находят друг друга по точному логину.
+show_all_local_users_in_user_directory = false
 
 [global.http]
 max_request_size = "100 MiB"
@@ -81,6 +82,10 @@ reuse_grace = 86400
 
 [global.authentication.oidc]
 native_auth = true
+
+# Есть ли на сервере такой логин, узнаёт только тот, кто сам вошёл.
+[global.profile]
+require_auth = true
 
 [global.federation]
 enable = false
@@ -139,7 +144,7 @@ $DOMAIN {
 	handle /svoi/* {
 		reverse_proxy 127.0.0.1:8090
 	}
-	@matrix path /_matrix/* /_tuwunel/* /_synapse/admin/v1/registration_tokens* /.well-known/*
+	@matrix path /_matrix/* /_tuwunel/* /_synapse/admin/v1/registration_tokens* /_synapse/admin/v1/reset_password/* /_synapse/admin/v2/users /.well-known/*
 	handle @matrix {
 		reverse_proxy 127.0.0.1:8008
 	}
@@ -205,6 +210,16 @@ printf '{"key":"%s","keyId":"%s","team":"46V47ZSX5V"}\n' "$TEXT" "$ID" > push/ap
 echo "Ключ принят, перезапускаю сервер."
 exec bash /opt/family/setup.sh
 KEY
+cat > zvonki.sh <<'CALLS'
+#!/bin/bash
+# Показывает, каким путём шли последние звонки. Имён и адресов в выводе нет.
+# Путь udp: напрямую. Путь tcp или turn: в обход, со звуком возможна задержка.
+cd /opt/family || exit 1
+docker compose logs --no-log-prefix --since "${1:-24h}" livekit 2>&1 | grep -E 'participant (active|closing)' | tail -20 | while read -r l; do
+  echo "${l%%Z*}" $(echo "$l" | grep -oE 'participant (active|closing)|"(connectionType|deviceModel|network|reason|sessionDuration)": "[^"]*"' | tr -d '"' | tr '\n' ' ')
+done
+echo "Предупреждений сервера звонков за это время: $(docker compose logs --no-log-prefix --since "${1:-24h}" livekit 2>&1 | grep -cE '[[:space:]](WARN|ERROR)[[:space:]]')"
+CALLS
 # Уведомления на iPhone включаются, когда на сервере есть ключ Apple.
 if [ -s push/apns.json ]; then
   cat >> compose.yaml <<CONF

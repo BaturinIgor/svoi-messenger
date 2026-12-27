@@ -261,7 +261,8 @@ class _FileTileState extends State<FileTile> {
       button: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: _open,
+        // Касание неушедшего повторяет отправку, это делает весь пузырь.
+        onTap: widget.event.status.isError ? null : _open,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -275,9 +276,13 @@ class _FileTileState extends State<FileTile> {
               child: _busy || _waiting(widget.event)
                   ? Padding(
                       padding: const EdgeInsets.all(14),
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: widget.ink,
+                      child: ValueListenableBuilder(
+                        valueListenable: Media.loaded(widget.event),
+                        builder: (_, part, _) => CircularProgressIndicator(
+                          value: part,
+                          strokeWidth: 2.5,
+                          color: widget.ink,
+                        ),
                       ),
                     )
                   : Icon(Icons.insert_drive_file_rounded, color: widget.ink),
@@ -456,11 +461,24 @@ class _VideoPageState extends State<VideoPage> {
                         child: VideoPlayer(player),
                       )
                     : _failed
-                    ? const Text(
-                        'Видео не загрузилось',
-                        style: TextStyle(fontSize: 17, color: Colors.white),
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Видео не загрузилось',
+                            style: TextStyle(fontSize: 17, color: Colors.white),
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            onPressed: () {
+                              setState(() => _failed = false);
+                              unawaited(_load());
+                            },
+                            child: const Text('Повторить'),
+                          ),
+                        ],
                       )
-                    : const CircularProgressIndicator(color: Colors.white),
+                    : _Loading(widget.event),
               ),
             ),
             SafeArea(
@@ -493,6 +511,85 @@ class _VideoPageState extends State<VideoPage> {
       ),
     );
   }
+}
+
+/// Большое видео качается не сразу: видно, сколько осталось.
+class _Loading extends StatelessWidget {
+  final Event event;
+  const _Loading(this.event);
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: Media.loaded(event),
+    builder: (context, part, _) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CircularProgressIndicator(value: part, color: Colors.white),
+        if (part != null) ...[
+          const SizedBox(height: 14),
+          Text(
+            '${(part * 100).round()}%',
+            style: const TextStyle(fontSize: 16, color: Colors.white),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+/// Голосовое играет и после выхода из чата. Здесь его можно остановить.
+class VoiceLine extends StatelessWidget {
+  const VoiceLine({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: VoicePlayer.instance,
+    builder: (context, _) {
+      final voice = VoicePlayer.instance;
+      final event = voice.event;
+      final scheme = Theme.of(context).colorScheme;
+      return AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        child:
+            event == null || voice.position == Duration.zero && !voice.playing
+            ? const SizedBox(width: double.infinity)
+            : Material(
+                color: scheme.secondaryContainer,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: voice.playing ? 'Пауза' : 'Слушать',
+                      onPressed: () => unawaited(
+                        voice.toggle(event).catchError((Object _) {}),
+                      ),
+                      icon: Icon(
+                        voice.playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        'Голосовое: '
+                        '${event.senderFromMemoryOrFallback.calcDisplayname()}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: scheme.onSecondaryContainer),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Остановить',
+                      onPressed: () => unawaited(voice.stop()),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+              ),
+      );
+    },
+  );
 }
 
 class _Controls extends StatelessWidget {

@@ -703,20 +703,88 @@ class Session extends ChangeNotifier {
     }
   }
 
-  /// Все, кто зарегистрирован на семейном сервере, кроме меня и служебных.
+  /// Кого человек может выбрать. Тот, кто следит за сервером, видит всех.
+  /// Остальные видят только тех, с кем уже есть общий чат: нового человека
+  /// находят по логину, см. [findByLogin].
   Future<List<Profile>> people() async {
-    final found = await client.searchUserDirectory('', limit: 200);
-    return _people =
-        found.results
-            .where(
-              (p) =>
-                  p.userId != client.userID && p.userId.localpart != 'conduit',
-            )
-            .toList()
-          ..sort(
-            (a, b) =>
-                nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase()),
-          );
+    try {
+      return await _loadPeople();
+    } catch (e, s) {
+      Logs().w('Список людей не загрузился', e, s);
+      rethrow;
+    }
+  }
+
+  Future<List<Profile>> _loadPeople() async {
+    await _adminChecked;
+    final ids = <String>{};
+    for (final room in client.rooms) {
+      if (room.membership != Membership.join) continue;
+      if (room.directChatMatrixID case final peer?) {
+        ids.add(peer);
+        continue;
+      }
+      const inside = [Membership.join, Membership.invite];
+      try {
+        ids.addAll([
+          for (final user in await room.requestParticipants(inside)) user.id,
+        ]);
+      } catch (_) {
+        // Без связи хватит тех, кого телефон уже знает.
+        ids.addAll([for (final user in room.getParticipants(inside)) user.id]);
+      }
+    }
+    if (isAdmin) {
+      try {
+        final answer = await _admin(
+          'GET',
+          'users?limit=500&deactivated=false',
+          null,
+          2,
+        );
+        ids.addAll([
+          for (final user in (answer['users'] as List).cast<Map>())
+            user['name'] as String,
+        ]);
+      } catch (e) {
+        // Сервер ещё не обновлён или нет связи: остаются знакомые.
+        Logs().w('Полный список людей не получен', e);
+      }
+    }
+    ids
+      ..remove(client.userID)
+      ..removeWhere((id) => id.localpart == 'conduit');
+    final found = await Future.wait([
+      for (final id in ids) client.getProfileFromUserId(UserId(id)),
+    ]);
+    return _people = found
+      ..sort(
+        (a, b) => nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase()),
+      );
+  }
+
+  /// Человек по точному логину. null, если такого на сервере нет.
+  Future<Profile?> findByLogin(String typed) async {
+    final login = typed
+        .trim()
+        .toLowerCase()
+        .replaceFirst(RegExp('^@'), '')
+        .split(':')
+        .first;
+    if (!RegExp(r'^[a-z0-9._=\-/+]+$').hasMatch(login)) return null;
+    final id = '@$login:${client.userID!.domain}';
+    if (id == client.userID) return null;
+    try {
+      final info = await client.getUserProfile(id, maxCacheAge: Duration.zero);
+      return Profile(
+        userId: UserId(id),
+        displayName: info.displayname,
+        avatarUrl: info.avatarUrl,
+      );
+    } on MatrixException catch (e) {
+      if (e.errcode == 'M_NOT_FOUND') return null;
+      rethrow;
+    }
   }
 
   /// Последний известный список: без связи показывать пустоту незачем.
@@ -730,7 +798,18 @@ class Session extends ChangeNotifier {
       UserId(userId),
       enableEncryption: true,
     );
-    return client.getRoomById(id)!;
+    final room = client.getRoomById(id)!;
+    // Что чат личный, телефон узнаёт из следующей новости сервера. До неё он
+    // назывался бы «Группа».
+    final until = DateTime.now().add(const Duration(seconds: 6));
+    while (room.directChatMatrixID == null && DateTime.now().isBefore(until)) {
+      try {
+        await client.onSync.stream.first.timeout(const Duration(seconds: 2));
+      } on TimeoutException {
+        // Проверим ещё раз.
+      }
+    }
+    return room;
   }
 
   Future<Room> createGroup(String name, List<String> members) async {
@@ -750,7 +829,9 @@ class Session extends ChangeNotifier {
   /// Следит ли этот человек за сервером: первый зарегистрированный.
   bool isAdmin = false;
 
-  Future<void> _checkIfAdmin() async {
+  Future<void> _adminChecked = Future.value();
+
+  Future<void> _checkIfAdmin() => _adminChecked = () async {
     try {
       await _admin('GET', 'registration_tokens');
       isAdmin = true;
@@ -758,17 +839,18 @@ class Session extends ChangeNotifier {
       isAdmin = false;
     }
     notifyListeners();
-  }
+  }();
 
   Future<Map<String, Object?>> _admin(
     String method,
     String path, [
     Map<String, Object?>? body,
+    int version = 1,
   ]) async {
     final request =
         http.Request(
             method,
-            client.homeserver!.resolve('/_synapse/admin/v1/$path'),
+            client.homeserver!.resolve('/_synapse/admin/v$version/$path'),
           )
           ..headers['authorization'] = 'Bearer ${client.accessToken}'
           ..headers['content-type'] = 'application/json';
@@ -782,6 +864,22 @@ class Session extends ChangeNotifier {
       throw const UserError('Сервер не ответил как надо. Попробуйте позже.');
     }
     return jsonDecode(utf8.decode(answer.bodyBytes)) as Map<String, Object?>;
+  }
+
+  /// Забытый пароль. Новый временный видит только тот, кто следит за
+  /// сервером, и передаёт его лично. Переписку пароль не открывает: для неё
+  /// нужен ключ восстановления.
+  Future<String> resetPassword(String userId) async {
+    const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+    final random = Random.secure();
+    final fresh = [
+      for (var i = 0; i < 12; i++) letters[random.nextInt(letters.length)],
+    ].join();
+    await _admin('POST', 'reset_password/${Uri.encodeComponent(userId)}', {
+      'new_password': fresh,
+      'logout_devices': false,
+    });
+    return fresh;
   }
 
   Future<void> createInvite() => _admin('POST', 'registration_tokens/new', {

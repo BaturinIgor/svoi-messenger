@@ -13,6 +13,7 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:matrix/matrix.dart';
 
 import 'call_service.dart';
+import 'call_stats.dart';
 import 'guard.dart' show Origin;
 import 'net.dart';
 import 'phone.dart';
@@ -135,6 +136,18 @@ class Calls extends ChangeNotifier {
 
   /// У кого-то из говорящих слабая связь.
   bool weak = false;
+
+  /// Замеры связи идущего звонка: в конце попадают в отчёт об ошибках.
+  CallStats? _stats;
+  Timer? _statsTimer;
+  Timer? _soundCheck;
+  DateTime? _weakSince;
+  int _weakSeconds = 0;
+  bool _cellular = false;
+
+  /// Кто включил звук разговора на iPhone: система или мы сами.
+  String _soundNote = '';
+  Future<void> Function(String why)? _takeSound;
 
   /// Групповые звонки, которые идут без нас: к ним можно присоединиться.
   final _ongoing = <String, ActiveCall>{};
@@ -785,14 +798,20 @@ class Calls extends ChangeNotifier {
     );
     await keys.setSharedKey(call.key);
     final group = !call.room.isDirectChat;
+    final cellular = _cellular = await onCellular();
+    if (current != call) return;
     final media = lk.Room(
       roomOptions: lk.RoomOptions(
         // В группе каждому приходит размер, который подходит его экрану.
         adaptiveStream: group,
-        dynacast: group,
+        // Слои, которые никто не смотрит, телефон не отправляет: на узком
+        // канале место нужнее голосу.
+        dynacast: true,
         encryption: lk.E2EEOptions(keyProvider: keys),
-        defaultCameraCaptureOptions: const lk.CameraCaptureOptions(
-          params: lk.VideoParametersPresets.h720_169,
+        defaultCameraCaptureOptions: lk.CameraCaptureOptions(
+          params: cellular
+              ? lk.VideoParametersPresets.h540_169
+              : lk.VideoParametersPresets.h720_169,
         ),
         defaultVideoPublishOptions: lk.VideoPublishOptions(
           // iPhone сжимает H.264 отдельной микросхемой, а VP8 процессором:
@@ -800,16 +819,20 @@ class Calls extends ChangeNotifier {
           videoCodec: defaultTargetPlatform == TargetPlatform.iOS && !kIsWeb
               ? 'h264'
               : 'vp8',
+          // Мобильная сеть копит лишнее в очереди, и опаздывает уже всё,
+          // включая голос. Поэтому там картинка заметно легче.
           videoEncoding: lk.VideoEncoding(
-            maxBitrate: group ? 1500 * 1000 : 2500 * 1000,
-            maxFramerate: 30,
+            maxBitrate: cellular
+                ? 800 * 1000
+                : (group ? 1200 * 1000 : 1800 * 1000),
+            maxFramerate: cellular ? 24 : 30,
           ),
           // Маленький поток идёт рядом с большим: его получит тот, у кого
           // слабая связь, а хорошая картинка у остальных не пострадает.
           simulcast: true,
           videoSimulcastLayers: [
             lk.VideoParametersPresets.h180_169,
-            lk.VideoParametersPresets.h360_169,
+            if (!cellular) lk.VideoParametersPresets.h360_169,
           ],
           degradationPreference: lk.DegradationPreference.balanced,
         ),
@@ -853,8 +876,17 @@ class Calls extends ChangeNotifier {
             );
         if (now == weak) return;
         weak = now;
+        final since = _weakSince;
+        if (now) {
+          _weakSince = DateTime.now();
+        } else if (since != null) {
+          _weakSeconds += DateTime.now().difference(since).inSeconds;
+          _weakSince = null;
+        }
         notifyListeners();
       });
+    _watchScreen();
+    _cameraAway = false;
     await _waitForSound();
     await media.connect(access.url, access.token);
     if (current != call) return;
@@ -871,32 +903,49 @@ class Calls extends ChangeNotifier {
 
   VoidCallback? _soundWatch;
 
+  /// iPhone отбирает камеру у свёрнутого приложения, а собеседник видел бы
+  /// застывший кадр. Камера честно выключается и возвращается с экраном.
+  AppLifecycleListener? _life;
+  bool _cameraAway = false;
+
+  void _watchScreen() => _life ??= AppLifecycleListener(
+    onStateChange: (state) {
+      final me = current?.media?.localParticipant;
+      if (!Phone.ios || me == null) return;
+      if (state == AppLifecycleState.paused && me.isCameraEnabled()) {
+        _cameraAway = true;
+        unawaited(me.setCameraEnabled(false).catchError((Object _) => null));
+      } else if (state == AppLifecycleState.resumed && _cameraAway) {
+        _cameraAway = false;
+        unawaited(
+          me.setCameraEnabled(true).then((_) => notifyListeners()).catchError((
+            Object e,
+          ) {
+            Logs().w('Камера не вернулась', e);
+          }),
+        );
+      }
+    },
+  );
+
   /// На iPhone звук разговора включает и выключает система. Пока она его не
   /// отдала, микрофон и динамик ждут. Если не отдала совсем, берём сами.
   Future<void> _waitForSound() async {
     if (!Phone.ios) return;
     final audio = lk.AudioManager.instance;
     final sound = Phone.instance.sound;
-    Future<void> follow() => audio.setEngineAvailability(
-      sound.value
-          ? lk.AudioEngineAvailability.defaultAvailability
-          : lk.AudioEngineAvailability.none,
-    );
-    void onChange() => unawaited(
-      follow().catchError((Object e) {
-        Logs().w('Звук звонка не переключился', e);
-      }),
-    );
+    var own = false;
+    var stopped = false;
+    bool? applied;
+    // Переключения идут строго по очереди: система может отдать и забрать
+    // звук быстрее, чем выполнится одно из них.
+    Future<void> queue = Future.value();
 
-    await audio.setAudioSessionManagementMode(
-      lk.AudioSessionManagementMode.externalCallSystem,
-    );
-    await follow();
-    sound.addListener(onChange);
-    final fallback = Timer(const Duration(seconds: 5), () async {
-      if (sound.value) return;
-      Logs().w('Система не отдала звук, включаем сами');
-      sound.removeListener(onChange);
+    Future<void> takeOver(String why) async {
+      if (own || stopped) return;
+      own = true;
+      _soundNote = 'сами: $why';
+      Logs().w('Звук звонка берём сами: $why');
       try {
         await audio.setAudioSessionManagementMode(
           lk.AudioSessionManagementMode.automatic,
@@ -907,11 +956,114 @@ class Calls extends ChangeNotifier {
       } catch (e) {
         Logs().w('Звук не включился', e);
       }
+    }
+
+    Future<void> follow() async {
+      if (own || stopped) return;
+      final on = sound.value;
+      if (applied == on) return;
+      await audio.setEngineAvailability(
+        on
+            ? lk.AudioEngineAvailability.defaultAvailability
+            : lk.AudioEngineAvailability.none,
+      );
+      applied = on;
+      if (on && _soundNote.isEmpty) _soundNote = 'система';
+    }
+
+    void onChange() {
+      queue = queue.then((_) => follow()).catchError((Object e) {
+        // Молча остаться без звука хуже, чем взять его в обход системы.
+        return takeOver('не переключился ($e)');
+      });
+    }
+
+    _soundNote = '';
+    await audio.setAudioSessionManagementMode(
+      lk.AudioSessionManagementMode.externalCallSystem,
+    );
+    // Слушаем раньше, чем спрашиваем: ответ системы, пришедший между этими
+    // двумя шагами, иначе терялся, и разговор шёл без звука.
+    sound.addListener(onChange);
+    onChange();
+    await queue;
+    final fallback = Timer(const Duration(seconds: 5), () {
+      if (applied == true) return;
+      queue = queue.then((_) => takeOver('система не отдала'));
     });
+    _takeSound = (why) => queue = queue.then((_) => takeOver(why));
     _soundWatch = () {
+      stopped = true;
+      _takeSound = null;
       fallback.cancel();
       sound.removeListener(onChange);
     };
+  }
+
+  /// Разговор начался, а звук на iPhone так и не заработал: включаем сами.
+  void _checkSound(ActiveCall call) {
+    if (!Phone.ios) return;
+    _soundCheck?.cancel();
+    _soundCheck = Timer(const Duration(seconds: 4), () {
+      final media = call.media;
+      if (current != call || media == null) return;
+      final engine = lk.AudioManager.instance.audioEngineState;
+      final expected = media.remoteParticipants.values.any(
+        (p) => p.audioTrackPublications.any((t) => t.subscribed),
+      );
+      _soundNote =
+          '$_soundNote, слышим ${engine.isPlayoutEnabled ? 'да' : 'нет'}'
+          ', говорим ${engine.isRecordingEnabled ? 'да' : 'нет'}';
+      if (expected && !engine.isPlayoutEnabled) {
+        unawaited(_takeSound?.call('динамик молчал'));
+      }
+    });
+  }
+
+  /// Замеры связи: первый вскоре после начала разговора, дальше раз в 5 с.
+  void _measure(ActiveCall call) {
+    if (_stats != null) return;
+    final stats = _stats = CallStats();
+    Future<void> once() async {
+      final media = call.media;
+      if (current != call || media == null) return;
+      try {
+        await stats.sample(media);
+      } catch (e) {
+        Logs().v('Замер связи не удался', e);
+      }
+    }
+
+    _statsTimer?.cancel();
+    Timer(const Duration(seconds: 2), once);
+    _statsTimer = Timer.periodic(const Duration(seconds: 5), (_) => once());
+  }
+
+  /// Итог звонка для отчёта об ошибках. Имён и содержания в нём нет.
+  void _summary(ActiveCall call) {
+    final since = call.talkingSince;
+    final weakSince = _weakSince;
+    if (weakSince != null) {
+      _weakSeconds += DateTime.now().difference(weakSince).inSeconds;
+    }
+    final stats = _stats;
+    if (since != null) {
+      Logs().w(
+        'Звонок ${DateTime.now().difference(since).inSeconds} с, '
+        '${call.video ? 'видео' : 'голос'}, '
+        '${call.outgoing ? 'исходящий' : 'входящий'}, '
+        'сеть ${_cellular ? 'мобильная' : 'не мобильная'}, '
+        'звук ${_soundNote.isEmpty ? '-' : _soundNote}, '
+        'динамик ${call.speaker ? 'да' : 'нет'}, '
+        'слабая связь $_weakSeconds с',
+      );
+    }
+    if (stats != null && stats.samples > 0) Logs().w('Связь: ${stats.line()}');
+    _statsTimer?.cancel();
+    _soundCheck?.cancel();
+    _stats = null;
+    _weakSince = null;
+    _weakSeconds = 0;
   }
 
   /// Ответить можно и на экране блокировки, но камера там запрещена: она
@@ -962,6 +1114,8 @@ class Calls extends ChangeNotifier {
       call.talkingSince = DateTime.now();
       unawaited(HapticFeedback.mediumImpact());
       unawaited(Phone.instance.talking(call));
+      _measure(call);
+      _checkSound(call);
     }
     _phase(call, CallPhase.talking);
   }
@@ -1042,6 +1196,7 @@ class Calls extends ChangeNotifier {
 
   Future<void> _close(String? message) async {
     final media = current?.media;
+    if (current case final call?) _summary(call);
     if (current?.id case final id?) unawaited(Phone.instance.ended(id));
     _soundWatch?.call();
     _soundWatch = null;

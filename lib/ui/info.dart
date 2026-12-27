@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -118,6 +119,78 @@ class _InfoPageState extends State<InfoPage> {
     if (face == null) return;
     await room.setAvatar(MatrixImageFile(bytes: face, name: 'group.jpg'));
   }, 'Фото не сохранилось');
+
+  Future<void> _resetPassword(String person, String name) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Сбросить пароль?'),
+        content: Text(
+          'Для $name появится новый временный пароль, старый перестанет '
+          'подходить. Сообщения он не откроет: для них нужен ключ '
+          'восстановления.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Сбросить'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    await _do(() async {
+      final fresh = await Session.instance.resetPassword(person);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('Временный пароль'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(
+                fresh,
+                semanticsLabel: 'Пароль: $fresh',
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Передайте его лично или по телефону: больше он нигде не '
+                'записан. После входа пусть $name сменит пароль: «Профиль», '
+                '«Мои телефоны».',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: fresh));
+                if (context.mounted) showMessage(context, 'Пароль скопирован');
+              },
+              child: const Text('Скопировать'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Я передал'),
+            ),
+          ],
+        ),
+      );
+    }, 'Пароль не сбросился. Проверьте интернет');
+  }
 
   Future<void> _leave() async {
     final sure = await showDialog<bool>(
@@ -275,9 +348,21 @@ class _InfoPageState extends State<InfoPage> {
                 const SliverToBoxAdapter(
                   child: LinearProgressIndicator(minHeight: 3),
                 ),
-              if (peer != null)
-                SliverToBoxAdapter(child: _SafetyRow(peer, name))
-              else ...[
+              if (peer != null) ...[
+                SliverToBoxAdapter(child: _SafetyRow(peer, name)),
+                if (Session.instance.isAdmin)
+                  SliverToBoxAdapter(
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                      ),
+                      leading: const Icon(Icons.lock_reset_rounded),
+                      title: const Text('Сбросить пароль'),
+                      subtitle: const Text('Если человек его забыл'),
+                      onTap: () => _resetPassword(peer, name),
+                    ),
+                  ),
+              ] else ...[
                 SliverToBoxAdapter(child: MembersList(room)),
                 SliverToBoxAdapter(
                   child: ListTile(

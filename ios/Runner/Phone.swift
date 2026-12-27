@@ -14,6 +14,7 @@ final class Phone: NSObject {
   private struct Known {
     let id: String
     var outgoing: Bool
+    var video = false
     var answered = false
   }
 
@@ -97,7 +98,7 @@ final class Phone: NSObject {
         if !call.outgoing, !call.answered { request(CXAnswerCallAction(call: uuid)) }
         return
       }
-      calls[uuid] = Known(id: id, outgoing: true)
+      calls[uuid] = Known(id: id, outgoing: true, video: video)
       let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: name))
       action.isVideo = video
       request(action)
@@ -180,7 +181,7 @@ final class Phone: NSObject {
   ) {
     let uuid = Phone.uuid(id)
     let isNew = calls[uuid] == nil
-    if isNew { calls[uuid] = Known(id: id, outgoing: false) }
+    if isNew { calls[uuid] = Known(id: id, outgoing: false, video: video) }
     if isNew {
       // Если приложение так и не ответило, экран вызова не должен остаться.
       DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
@@ -280,7 +281,7 @@ extension Phone: CXProviderDelegate {
     guard let call = calls[action.callUUID] else { return action.fail() }
     calls[action.callUUID]?.answered = true
     NotificationCenter.default.post(name: Phone.callStarted, object: nil)
-    prepareSound(video: false)
+    prepareSound(video: call.video)
     send("answer", ["id": call.id])
     action.fulfill()
     // Приложение не запустилось: пустой разговор не должен висеть на экране.

@@ -18,6 +18,7 @@ import '../guard.dart';
 import '../links.dart';
 import '../lock.dart';
 import '../media.dart';
+import '../net.dart';
 import '../photos.dart';
 import '../phone.dart';
 import '../prefs.dart';
@@ -737,7 +738,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         } else {
           full = PlainFile(bytes: bytes, name: Media.safeName(file.name));
         }
-        unawaited(Media.forget(file.path));
+        if (!shot) unawaited(Media.forget(file.path));
         if (lighter != null) unawaited(Media.forget(lighter.path));
         final lead = first;
         first = false;
@@ -758,7 +759,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         );
         // Снимки сразу видны в чате и сохранены на телефоне, а уходят по
         // очереди. Ждут друг друга только большие, чтобы хватило памяти.
-        onWay.add(sending);
+        onWay.add(shot ? sending.then((_) => _keepShot(id, file)) : sending);
         heavy += bytes.length;
         if (heavy > 60 * 1024 * 1024) {
           await Future.wait(onWay);
@@ -772,6 +773,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
     }
     preparing(0);
+  }
+
+  /// Снятое камерой есть только здесь. Копия стирается, когда снимок точно лёг
+  /// в чат, иначе он уходит в галерею.
+  Future<void> _keepShot(String id, Picked file) async {
+    final kept =
+        Net.isCancelled(id) ||
+        await room.client.database.getEventById(EventId(id), room) != null ||
+        (_timeline?.events.any((e) => e.transactionId == id) ?? false);
+    if (!kept) await _rescue([file]);
+    await Media.forget(file.path);
   }
 
   /// Не ушедшее остаётся в чате и уйдёт само, когда вернётся связь.
