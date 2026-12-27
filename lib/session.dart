@@ -14,8 +14,10 @@ import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 
 import 'guard.dart';
 import 'lock.dart';
+import 'media.dart';
 import 'photos.dart';
 import 'prefs.dart';
+import 'voice.dart';
 
 /// Что сейчас должен видеть человек.
 enum Stage { loading, welcome, restoreKey, showKey, home }
@@ -81,6 +83,7 @@ class Session extends ChangeNotifier {
 
   Future<void> start() async {
     await vod.init();
+    await Media.clear();
     // Подробный журнал библиотеки содержит ключи звонков, поэтому он выключен.
     Logs().level = Level.warning;
     client = Client(
@@ -99,7 +102,11 @@ class Session extends ChangeNotifier {
     client.onUiaRequest.stream.listen(_confirmWithPassword);
     client.onSync.stream.listen((_) => _acceptInvites());
     client.onLoginStateChanged.stream.listen((state) {
-      if (state == LoginState.loggedOut) Photos.clear();
+      if (state == LoginState.loggedOut) {
+        Photos.clear();
+        unawaited(VoicePlayer.instance.stop());
+        unawaited(Media.clear());
+      }
       if (state == LoginState.loggedOut && stage != Stage.loading) {
         _go(Stage.welcome);
       }

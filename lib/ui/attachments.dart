@@ -1,0 +1,615 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:gal/gal.dart';
+import 'package:matrix/matrix.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:video_player/video_player.dart';
+
+import '../media.dart';
+import '../photos.dart';
+import '../voice.dart';
+import 'photo.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+bool _waiting(Event event) => event.status == EventStatus.sending;
+
+/// Открывает системное окно: сохранить, переслать или открыть в программе.
+Future<void> shareFile(BuildContext context, Event event) async {
+  final box = context.findRenderObject() as RenderBox?;
+  try {
+    final file = await Media.open(event);
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path)],
+        sharePositionOrigin: box == null || !box.hasSize
+            ? null
+            : box.localToGlobal(Offset.zero) & box.size,
+      ),
+    );
+  } catch (e) {
+    Logs().w('Файл не открылся', e);
+    if (context.mounted) showMessage(context, 'Файл не загрузился');
+  }
+}
+
+Future<void> saveToGallery(BuildContext context, Event event) async {
+  try {
+    final path = (await Media.open(event)).path;
+    await (event.messageType == MessageTypes.Video
+        ? Gal.putVideo(path)
+        : Gal.putImage(path));
+    if (context.mounted) showMessage(context, 'Сохранено в галерею');
+  } on GalException catch (e) {
+    if (!context.mounted) return;
+    showMessage(
+      context,
+      e.type == GalExceptionType.permissionDenied
+          ? 'Разрешите доступ к фото в настройках телефона'
+          : 'Не получилось сохранить',
+    );
+  } catch (e) {
+    Logs().w('Не сохранилось в галерею', e);
+    if (context.mounted) showMessage(context, 'Не получилось сохранить');
+  }
+}
+
+/// Голосовое: кнопка, рисунок громкости, время и скорость.
+class VoiceTile extends StatelessWidget {
+  final Event event;
+  final Color ink;
+  const VoiceTile(this.event, {super.key, required this.ink});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: VoicePlayer.instance,
+    builder: (context, _) {
+      final player = VoicePlayer.instance;
+      final current = player.isCurrent(event);
+      final length = Voice.lengthOf(event);
+      final at = current ? player.position : Duration.zero;
+      final part = length.inMilliseconds == 0
+          ? 0.0
+          : (at.inMilliseconds / length.inMilliseconds).clamp(0.0, 1.0);
+      final busy = _waiting(event) || (current && player.loading);
+      return SizedBox(
+        width: 248,
+        child: Row(
+          children: [
+            Semantics(
+              button: true,
+              label: current && player.playing ? 'Пауза' : 'Слушать голосовое',
+              excludeSemantics: true,
+              onTap: _waiting(event) ? null : () => _toggle(context),
+              child: Material(
+                color: ink.withValues(alpha: .18),
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _waiting(event) ? null : () => _toggle(context),
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: busy
+                        ? Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: ink,
+                            ),
+                          )
+                        : Icon(
+                            current && player.playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            size: 30,
+                            color: ink,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  void seek(Offset at) => unawaited(
+                    player.seek(
+                      length * (at.dx / box.maxWidth).clamp(0.0, 1.0),
+                    ),
+                  );
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: current ? (d) => seek(d.localPosition) : null,
+                    onHorizontalDragUpdate: current
+                        ? (d) => seek(d.localPosition)
+                        : null,
+                    child: SizedBox(
+                      height: 40,
+                      child: CustomPaint(
+                        painter: WavePainter(Voice.waveOf(event), part, ink),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (current)
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  padding: EdgeInsets.zero,
+                  foregroundColor: ink,
+                ),
+                onPressed: () => unawaited(player.nextSpeed()),
+                child: Text(
+                  '${player.speed.toString().replaceAll('.0', '').replaceAll('.', ',')}×',
+                ),
+              )
+            else
+              SizedBox(
+                width: 44,
+                child: Text(
+                  duration(length.inSeconds),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: ink,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+
+  Future<void> _toggle(BuildContext context) async {
+    try {
+      await VoicePlayer.instance.toggle(event);
+    } catch (e) {
+      Logs().w('Голосовое не открылось', e);
+      if (context.mounted) showMessage(context, 'Голосовое не загрузилось');
+    }
+  }
+}
+
+class WavePainter extends CustomPainter {
+  final List<double> wave;
+  final double part;
+  final Color ink;
+  const WavePainter(this.wave, this.part, this.ink);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final step = size.width / wave.length;
+    for (final (i, level) in wave.indexed) {
+      final height = (level * size.height).clamp(3.0, size.height);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset((i + .5) * step, size.height / 2),
+            width: step * .55,
+            height: height,
+          ),
+          Radius.circular(step),
+        ),
+        Paint()
+          ..color = (i + .5) / wave.length <= part
+              ? ink
+              : ink.withValues(alpha: .4),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(WavePainter old) =>
+      old.part != part || old.ink != ink || old.wave != wave;
+}
+
+class FileTile extends StatefulWidget {
+  final Event event;
+  final Color ink;
+  const FileTile(this.event, {super.key, required this.ink});
+
+  @override
+  State<FileTile> createState() => _FileTileState();
+}
+
+class _FileTileState extends State<FileTile> {
+  bool _busy = false;
+
+  Future<void> _open() async {
+    if (_busy || _waiting(widget.event)) return;
+    setState(() => _busy = true);
+    await shareFile(context, widget.event);
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = widget.event.infoMap.tryGet<num>('size');
+    return Semantics(
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: _open,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: widget.ink.withValues(alpha: .18),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: _busy || _waiting(widget.event)
+                  ? Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: widget.ink,
+                      ),
+                    )
+                  : Icon(Icons.insert_drive_file_rounded, color: widget.ink),
+            ),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    Media.nameOf(widget.event),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: widget.ink,
+                    ),
+                  ),
+                  if (size != null)
+                    Text(
+                      fileSize(size),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: widget.ink.withValues(alpha: .8),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Кадр видео в ленте. Само видео загружается по касанию.
+class VideoTile extends StatelessWidget {
+  final Event event;
+  const VideoTile(this.event, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final length = event.infoMap.tryGet<int>('duration');
+    final framed =
+        event.hasThumbnail || Photos.cached(event, small: true) != null;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        if (framed)
+          Photo(event, preview: true)
+        else
+          const SizedBox(
+            width: 240,
+            height: 180,
+            child: ColoredBox(color: callNight),
+          ),
+        if (!_waiting(event) || !framed)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: const BoxDecoration(
+              color: Color(0x8C000000),
+              shape: BoxShape.circle,
+            ),
+            child: _waiting(event)
+                ? const SizedBox.square(
+                    dimension: 26,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(
+                    Icons.play_arrow_rounded,
+                    size: 34,
+                    color: Colors.white,
+                    semanticLabel: 'Смотреть видео',
+                  ),
+          ),
+        if (length != null)
+          Positioned(
+            left: 8,
+            top: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: const ShapeDecoration(
+                shape: StadiumBorder(),
+                color: Color(0x8C000000),
+              ),
+              child: Text(
+                duration(length ~/ 1000),
+                style: const TextStyle(fontSize: 13, color: Colors.white),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Видео на весь экран. Закрывается движением, как и фото.
+class VideoPage extends StatefulWidget {
+  final Event event;
+  const VideoPage(this.event, {super.key});
+
+  @override
+  State<VideoPage> createState() => _VideoPageState();
+}
+
+class _VideoPageState extends State<VideoPage> {
+  VideoPlayerController? _player;
+  bool _failed = false;
+  double _shift = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(VoicePlayer.instance.stop());
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    VideoPlayerController? player;
+    try {
+      final file = await Media.open(widget.event);
+      if (!mounted) return;
+      player = VideoPlayerController.file(file);
+      await player.initialize();
+      if (!mounted) {
+        await player.dispose();
+        return;
+      }
+      setState(() => _player = player);
+      await player.play();
+    } catch (e) {
+      Logs().w('Видео не открылось', e);
+      unawaited(player?.dispose());
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_player?.dispose());
+    super.dispose();
+  }
+
+  void _toggle() {
+    final player = _player;
+    if (player == null) return;
+    unawaited(player.value.isPlaying ? player.pause() : player.play());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final player = _player;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _toggle,
+        onVerticalDragUpdate: (d) => setState(() => _shift += d.delta.dy),
+        onVerticalDragEnd: (d) {
+          if (_shift.abs() > 110 || (d.primaryVelocity ?? 0).abs() > 700) {
+            Navigator.of(context).pop();
+          } else {
+            setState(() => _shift = 0);
+          }
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Transform.translate(
+              offset: Offset(0, _shift),
+              child: Center(
+                child: player != null
+                    ? AspectRatio(
+                        aspectRatio: player.value.aspectRatio,
+                        child: VideoPlayer(player),
+                      )
+                    : _failed
+                    ? const Text(
+                        'Видео не загрузилось',
+                        style: TextStyle(fontSize: 17, color: Colors.white),
+                      )
+                    : const CircularProgressIndicator(color: Colors.white),
+              ),
+            ),
+            SafeArea(
+              child: Column(
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: IconButton(
+                      tooltip: 'Закрыть',
+                      color: Colors.white,
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.arrow_back_rounded),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (player != null)
+                    ValueListenableBuilder(
+                      valueListenable: player,
+                      builder: (context, value, _) => _Controls(
+                        value: value,
+                        onToggle: _toggle,
+                        onSeek: player.seekTo,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Controls extends StatelessWidget {
+  final VideoPlayerValue value;
+  final VoidCallback onToggle;
+  final ValueChanged<Duration> onSeek;
+  const _Controls({
+    required this.value,
+    required this.onToggle,
+    required this.onSeek,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final length = value.duration.inMilliseconds.toDouble();
+    const small = TextStyle(
+      fontSize: 14,
+      color: Colors.white,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 16, 12),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: value.isPlaying ? 'Пауза' : 'Смотреть',
+            color: Colors.white,
+            iconSize: 34,
+            onPressed: onToggle,
+            icon: Icon(
+              value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            ),
+          ),
+          Text(duration(value.position.inSeconds), style: small),
+          Expanded(
+            child: Slider(
+              activeColor: Colors.white,
+              inactiveColor: Colors.white30,
+              max: length <= 0 ? 1 : length,
+              value: value.position.inMilliseconds.toDouble().clamp(
+                0,
+                length <= 0 ? 1 : length,
+              ),
+              onChanged: (v) => onSeek(Duration(milliseconds: v.round())),
+            ),
+          ),
+          Text(duration(value.duration.inSeconds), style: small),
+        ],
+      ),
+    );
+  }
+}
+
+/// Панель записи вместо поля ввода.
+class RecordingBar extends StatelessWidget {
+  final VoiceRecorder recorder;
+  final VoidCallback onCancel;
+  final VoidCallback onSend;
+  const RecordingBar({
+    super.key,
+    required this.recorder,
+    required this.onCancel,
+    required this.onSend,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Glass(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 5, 5, 5),
+            child: ListenableBuilder(
+              listenable: recorder,
+              builder: (context, _) {
+                final last = recorder.levels.length > Voice.bars
+                    ? recorder.levels.sublist(
+                        recorder.levels.length - Voice.bars,
+                      )
+                    : [
+                        ...List.filled(Voice.bars - recorder.levels.length, 0),
+                        ...recorder.levels,
+                      ];
+                return Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Удалить запись',
+                      color: scheme.error,
+                      onPressed: onCancel,
+                      icon: const Icon(Icons.delete_outline_rounded),
+                    ),
+                    Icon(
+                      Icons.fiber_manual_record_rounded,
+                      size: 14,
+                      color: scheme.error,
+                      semanticLabel: 'Идёт запись',
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      duration(recorder.length.inSeconds),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: SizedBox(
+                        height: 32,
+                        child: CustomPaint(
+                          painter: WavePainter(
+                            [for (final v in last) v / 1024],
+                            1,
+                            scheme.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    IconButton.filled(
+                      tooltip: 'Отправить голосовое',
+                      style: IconButton.styleFrom(
+                        backgroundColor: cobalt,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: onSend,
+                      icon: const Icon(Icons.arrow_upward_rounded),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -7,64 +7,125 @@ import 'widgets.dart';
 String _name(Room room, String person) =>
     room.unsafeGetUserFromMemoryOrFallback(UserId(person)).calcDisplayname();
 
-void openRoomInfo(BuildContext context, Room room) {
-  final peer = room.isDirectChat ? room.directChatMatrixID : null;
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => peer == null
-          ? MembersPage(room)
-          : SafetyPage(person: peer, name: _name(room, peer)),
-    ),
-  );
-}
-
-class MembersPage extends StatelessWidget {
+/// Люди группы и добавление новых.
+class MembersList extends StatefulWidget {
   final Room room;
-  const MembersPage(this.room, {super.key});
+  const MembersList(this.room, {super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(roomTitle(room))),
-    body: FutureBuilder(
-      future: room.requestParticipants(),
-      builder: (context, snapshot) {
-        final people = snapshot.data;
-        if (people == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        return ListenableBuilder(
-          listenable: Session.instance.guard,
-          builder: (context, _) => ListView(
+  State<MembersList> createState() => _MembersListState();
+}
+
+class _MembersListState extends State<MembersList> {
+  Room get room => widget.room;
+  late Future<List<User>> _people = _load();
+
+  Future<List<User>> _load() async =>
+      (await room.requestParticipants([Membership.join, Membership.invite]))
+        ..sort((a, b) => a.calcDisplayname().compareTo(b.calcDisplayname()));
+
+  Future<void> _add(List<User> inside) async {
+    final ids = {for (final user in inside) user.id};
+    try {
+      final others = [
+        for (final p in await Session.instance.people())
+          if (!ids.contains(p.userId)) p,
+      ];
+      if (!mounted) return;
+      if (others.isEmpty) return showMessage(context, 'Все уже в группе');
+      final person = await showModalBottomSheet<Profile>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
             children: [
-              for (final user in people)
-                if (user.id != room.client.userID)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
-                    leading: Avatar(
-                      name: user.calcDisplayname(),
-                      photo: user.avatarUrl,
-                      size: 48,
-                    ),
-                    title: Text(user.calcDisplayname()),
-                    subtitle: Text(_state(user.id)),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => SafetyPage(
-                          person: user.id,
-                          name: user.calcDisplayname(),
-                        ),
+              for (final p in others)
+                ListTile(
+                  leading: Avatar(
+                    name: Session.nameOf(p),
+                    photo: p.avatarUrl,
+                    size: 46,
+                  ),
+                  title: Text(Session.nameOf(p)),
+                  onTap: () => Navigator.pop(sheet, p),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (person == null) return;
+      await room.invite(person.userId);
+      await Session.instance.guard.acceptPerson(room, person.userId);
+      if (mounted) setState(() => _people = _load());
+    } catch (e) {
+      Logs().w('Человек не добавлен', e);
+      if (mounted) showMessage(context, 'Не получилось добавить');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _people,
+    builder: (context, snapshot) {
+      final people = snapshot.data;
+      if (people == null) {
+        return Padding(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: snapshot.hasError
+                ? TextButton(
+                    onPressed: () => setState(() => _people = _load()),
+                    child: const Text('Список не загрузился. Повторить'),
+                  )
+                : const CircularProgressIndicator(),
+          ),
+        );
+      }
+      return ListenableBuilder(
+        listenable: Session.instance.guard,
+        builder: (context, _) => Column(
+          children: [
+            const SizedBox(height: 8),
+            if (room.canInvite)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                leading: const SizedBox.square(
+                  dimension: 46,
+                  child: Icon(Icons.person_add_alt_1_rounded),
+                ),
+                title: const Text('Добавить человека'),
+                onTap: () => _add(people),
+              ),
+            for (final user in people)
+              if (user.id != room.client.userID)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  leading: Avatar(
+                    name: user.calcDisplayname(),
+                    photo: user.avatarUrl,
+                    size: 46,
+                  ),
+                  title: Text(user.calcDisplayname()),
+                  subtitle: Text(
+                    user.membership == Membership.invite
+                        ? 'Приглашён'
+                        : _state(user.id),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SafetyPage(
+                        person: user.id,
+                        name: user.calcDisplayname(),
                       ),
                     ),
                   ),
-            ],
-          ),
-        );
-      },
-    ),
+                ),
+          ],
+        ),
+      );
+    },
   );
 
   String _state(String person) {

@@ -1,0 +1,147 @@
+import 'dart:io';
+
+import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
+import 'package:flutter/foundation.dart';
+import 'package:matrix/matrix.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:video_player/video_player.dart';
+
+import 'photos.dart';
+
+/// Расшифрованные файлы. Проигрывателю и окну «Поделиться» нужен обычный
+/// файл, поэтому он появляется на время и стирается при каждом запуске.
+abstract class Media {
+  /// Больше сервер не принимает.
+  static const limit = 95 * 1024 * 1024;
+
+  static Future<Directory> _folder() async =>
+      Directory(p.join((await getTemporaryDirectory()).path, 'open'));
+
+  static Future<void> clear() async {
+    if (kIsWeb) return;
+    try {
+      final folder = await _folder();
+      if (await folder.exists()) await folder.delete(recursive: true);
+    } catch (e) {
+      Logs().w('Временные файлы не стёрлись', e);
+    }
+  }
+
+  /// Имя присылает собеседник, поэтому пути и служебные знаки отбрасываем.
+  static String safeName(String name) {
+    final base = p.basename(name.replaceAll('\\', '/'));
+    final clean = base
+        .replaceAll(RegExp(r'[\x00-\x1f/:*?"<>|]'), '_')
+        .replaceFirst(RegExp(r'^\.+'), '');
+    if (clean.isEmpty) return 'Файл';
+    if (clean.length <= 80) return clean;
+    final ext = p.extension(clean);
+    return clean.substring(0, 80 - ext.length.clamp(0, 12)) +
+        (ext.length > 12 ? '' : ext);
+  }
+
+  static String nameOf(Event event) => safeName(
+    event.content.tryGet<String>('filename') ??
+        event.content.tryGet<String>('body') ??
+        '',
+  );
+
+  static final _opening = <String, Future<File>>{};
+
+  static Future<File> open(Event event) {
+    final key = event.transactionId ?? event.eventId;
+    return _opening[key] ??= _write(
+      event,
+      key,
+    ).whenComplete(() => _opening.remove(key));
+  }
+
+  static Future<File> _write(Event event, String key) async {
+    final folder = Directory(
+      p.join(
+        (await _folder()).path,
+        key.replaceAll(RegExp(r'[^A-Za-z0-9]'), ''),
+      ),
+    );
+    final file = File(p.join(folder.path, nameOf(event)));
+    if (await file.exists()) return file;
+    final bytes = await load(event);
+    await folder.create(recursive: true);
+    // Недописанный файл не должен сойти за готовый.
+    final part = await File('${file.path}.part').writeAsBytes(bytes);
+    return part.rename(file.path);
+  }
+
+  static Future<Uint8List> load(Event event) async {
+    if (event.hasAttachment) {
+      return (await event.downloadAndDecryptAttachment()).bytes;
+    }
+    final waiting = await event.room.client.database.getFile(
+      Uri(scheme: 'cache', host: 'file', path: event.transactionId),
+    );
+    if (waiting == null) throw StateError('Файла больше нет на телефоне');
+    return waiting;
+  }
+
+  /// Видео с первым кадром, размером и длиной. Кадр не обязателен.
+  static Future<({MatrixVideoFile full, MatrixImageFile? small})> video(
+    String path,
+    Uint8List bytes,
+    String name,
+  ) async {
+    int? width, height, length;
+    MatrixImageFile? small;
+    if (!kIsWeb) {
+      try {
+        final frame = await FcNativeVideoThumbnail().saveThumbnailToBytes(
+          srcFile: path,
+          width: 640,
+          height: 640,
+          format: 'jpeg',
+          quality: 80,
+        );
+        if (frame != null) {
+          final image = await Photos.decode(frame);
+          (width, height) = (image.width, image.height);
+          image.dispose();
+          small = MatrixImageFile(
+            bytes: frame,
+            name: 'small.jpg',
+            mimeType: 'image/jpeg',
+            width: width,
+            height: height,
+          );
+        }
+      } catch (e) {
+        Logs().w('Кадр видео не получился', e);
+      }
+      final player = VideoPlayerController.file(File(path));
+      try {
+        await player.initialize();
+        length = player.value.duration.inMilliseconds;
+        width ??= player.value.size.width.round();
+        height ??= player.value.size.height.round();
+      } catch (e) {
+        Logs().w('Длина видео неизвестна', e);
+      } finally {
+        await player.dispose();
+      }
+    }
+    return (
+      full: MatrixVideoFile(
+        bytes: bytes,
+        name: name,
+        width: width,
+        height: height,
+        duration: length,
+      ),
+      small: small,
+    );
+  }
+}
+
+String fileSize(num bytes) => switch (bytes) {
+  < 1024 * 1024 => '${(bytes / 1024).ceil()} КБ',
+  _ => '${(bytes / 1024 / 1024).toStringAsFixed(1).replaceAll('.', ',')} МБ',
+};

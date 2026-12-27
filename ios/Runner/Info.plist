@@ -29,9 +29,11 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Камера нужна для видеозвонков и фотографий в чат.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Микрофон нужен для звонков родным.</string>
+	<string>Микрофон нужен для звонков и голосовых сообщений.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Чтобы сохранять фото и видео из чата в галерею.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Доступ к фото нужен, чтобы отправлять их в чат.</string>
+	<string>Доступ нужен, чтобы отправлять фото и видео в чат.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

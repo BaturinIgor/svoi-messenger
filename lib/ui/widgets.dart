@@ -5,8 +5,10 @@ import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart';
 
 import '../calls.dart';
+import '../media.dart';
 import '../session.dart';
 import '../stickers.dart';
+import '../voice.dart';
 
 final _avatarCache = <Uri, Future<Uint8List?>>{};
 
@@ -104,6 +106,8 @@ String shortTime(DateTime time) {
   return DateFormat('dd.MM.yy').format(time);
 }
 
+String shortClock(DateTime time) => DateFormat.Hm().format(time);
+
 String dayTitle(DateTime time) {
   final now = DateTime.now();
   if (DateUtils.isSameDay(now, time)) return 'Сегодня';
@@ -133,8 +137,9 @@ String preview(Event event) {
     EventTypes.Message => switch (event.messageType) {
       MessageTypes.Image => 'Фото',
       MessageTypes.Video => 'Видео',
-      MessageTypes.Audio => 'Аудио',
-      MessageTypes.File => 'Файл',
+      MessageTypes.Audio =>
+        Voice.isVoice(event) ? 'Голосовое сообщение' : 'Аудио',
+      MessageTypes.File => 'Файл: ${Media.nameOf(event)}',
       Stickers.messageType => 'Стикер',
       _ =>
         event.content

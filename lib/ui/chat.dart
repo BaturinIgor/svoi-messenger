@@ -2,17 +2,27 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/gestures.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart';
+import 'package:mime/mime.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../calls.dart';
 import '../guard.dart';
+import '../links.dart';
+import '../media.dart';
 import '../photos.dart';
 import '../prefs.dart';
 import '../reactions.dart';
 import '../session.dart';
 import '../stickers.dart';
+import '../voice.dart';
+import 'attachments.dart';
+import 'forward.dart';
+import 'info.dart';
 import 'photo.dart';
 import 'scene.dart';
 import 'theme.dart';
@@ -43,6 +53,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Timer? _typingTimer;
   String? _lastRead;
   final _opened = DateTime.now();
+  final _recorder = VoiceRecorder();
+
+  /// Недописанные сообщения переживают выход из чата, но не из приложения.
+  static final _drafts = <String, String>{};
+
+  /// Где человек остановился в прошлый раз: там черта «Новые сообщения».
+  late final String _readBefore = room.fullyRead;
+  late final bool _hadUnread = room.notificationCount > 0;
+  bool _farDown = false;
   StreamSubscription<SyncUpdate>? _keysWatch;
 
   Room get room => widget.room;
@@ -64,6 +83,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         .listen((_) => unawaited(_check()));
     unawaited(_check());
     WidgetsBinding.instance.addObserver(this);
+    _readBefore;
+    _hadUnread;
+    _input.text = _drafts[room.id] ?? '';
+    _recorder.addListener(_onGuard);
     _scroll.addListener(_onScroll);
     unawaited(_load());
   }
@@ -122,6 +145,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _onScroll() {
+    final far = _scroll.position.pixels > 500;
+    if (far != _farDown) setState(() => _farDown = far);
     if (_scroll.position.extentAfter < 600) unawaited(_loadHistory());
   }
 
@@ -253,88 +278,196 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ?.tryGet<String>('body');
   }
 
-  Future<void> _sendPhotos(ImageSource source) async {
+  Future<void> _pickMedia(ImageSource source, {bool film = false}) async {
     final picker = ImagePicker();
-    final List<XFile> picked;
     try {
-      if (source == ImageSource.camera) {
-        final shot = await picker.pickImage(
-          source: source,
-          maxWidth: 2048,
-          maxHeight: 2048,
-          imageQuality: 85,
-        );
-        picked = [?shot];
-      } else {
-        picked = await picker.pickMultiImage(
+      final picked = switch (source) {
+        ImageSource.camera => [
+          ?film
+              ? await picker.pickVideo(
+                  source: source,
+                  maxDuration: const Duration(minutes: 3),
+                )
+              : await picker.pickImage(
+                  source: source,
+                  maxWidth: 2048,
+                  maxHeight: 2048,
+                  imageQuality: 85,
+                ),
+        ],
+        ImageSource.gallery => await picker.pickMultipleMedia(
           maxWidth: 2048,
           maxHeight: 2048,
           imageQuality: 85,
           limit: 10,
-        );
-      }
+        ),
+      };
+      await _sendFiles([
+        for (final file in picked)
+          (
+            path: file.path,
+            name: file.name,
+            type: file.mimeType ?? lookupMimeType(file.path),
+            read: file.readAsBytes,
+            size: file.length,
+          ),
+      ]);
     } on PlatformException catch (e) {
-      Logs().w('Фото не открылись', e);
-      if (mounted) {
-        showMessage(
-          context,
-          source == ImageSource.camera
-              ? 'Разрешите доступ к камере в настройках телефона'
-              : 'Не получилось открыть фото',
-        );
-      }
-      return;
+      Logs().w('Камера или галерея не открылись', e);
+      if (!mounted) return;
+      showMessage(
+        context,
+        source == ImageSource.camera
+            ? 'Разрешите доступ к камере в настройках телефона'
+            : 'Не получилось открыть галерею',
+      );
     }
-    if (picked.isEmpty || !await _check()) return;
+  }
+
+  Future<void> _pickFiles() async {
+    try {
+      final picked = await FilePicker.pickFiles();
+      await _sendFiles([
+        for (final file in picked)
+          (
+            path: file.path ?? '',
+            name: file.name,
+            type: lookupMimeType(file.name),
+            read: file.readAsBytes,
+            size: () async => await file.length() ?? 0,
+          ),
+      ], asIs: true);
+    } on PlatformException catch (e) {
+      Logs().w('Файлы не открылись', e);
+      if (mounted) showMessage(context, 'Не получилось открыть файлы');
+    }
+  }
+
+  /// Отправляет по одному и в том порядке, в каком выбрали. [asIs]: не
+  /// показывать как фото, отдать файлом.
+  Future<void> _sendFiles(List<_Picked> files, {bool asIs = false}) async {
+    if (files.isEmpty || !await _check()) return;
     final reply = _replyTo;
     if (mounted) setState(() => _replyTo = null);
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    // Фото уходят по одному и в том порядке, в каком их выбрали.
-    for (final (i, file) in picked.indexed) {
+    for (final (i, file) in files.indexed) {
       try {
-        final photo = await Photos.prepare(
-          await file.readAsBytes(),
-          'photo.jpg',
-        );
+        // Размер проверяем до чтения: большое видео не влезет в память.
+        if (await file.size() > Media.limit) {
+          if (mounted) showMessage(context, 'Файл больше 95 МБ не отправить');
+          continue;
+        }
+        final bytes = await file.read();
         final id = room.client.generateUniqueTransactionId();
-        Photos.remember(id, photo);
+        final MatrixFile full;
+        MatrixImageFile? small;
+        if (!asIs && (file.type?.startsWith('video/') ?? false)) {
+          final video = await Media.video(
+            file.path,
+            bytes,
+            Media.safeName(file.name),
+          );
+          (full, small) = (video.full, video.small);
+          if (small != null) Photos.rememberSmall(id, small.bytes);
+        } else if (!asIs) {
+          final photo = await Photos.prepare(bytes, 'photo.jpg');
+          (full, small) = (photo.full, photo.small);
+          Photos.remember(id, photo);
+        } else {
+          full = PlainFile(bytes: bytes, name: Media.safeName(file.name));
+        }
         await room.sendFileEvent(
-          photo.full,
-          thumbnail: photo.small,
+          full,
+          thumbnail: small,
           txid: id,
           inReplyTo: i == 0 ? reply : null,
         );
       } catch (e) {
-        // Само фото остаётся в чате с кнопкой повтора.
-        Logs().w('Фото не отправилось', e);
+        // Сообщение остаётся в чате с кнопкой повтора.
+        Logs().w('Файл не отправился', e);
         if (mounted) showMessage(context, sendProblem(e));
       }
     }
   }
 
-  void _pickPhoto() => showModalBottomSheet<void>(
+  Future<void> _record() async {
+    if (Calls.instance.current != null) {
+      return showMessage(context, 'Сначала завершите звонок');
+    }
+    _focus.unfocus();
+    await VoicePlayer.instance.stop();
+    try {
+      if (await _recorder.start()) {
+        unawaited(HapticFeedback.mediumImpact());
+      } else if (mounted) {
+        showMessage(context, 'Разрешите микрофон в настройках телефона');
+      }
+    } catch (e) {
+      Logs().w('Запись не началась', e);
+      if (mounted) showMessage(context, 'Запись не началась');
+    }
+  }
+
+  Future<void> _sendVoice() async {
+    try {
+      final voice = await _recorder.stop();
+      // Случайное касание: такое сообщение никому не нужно.
+      if (voice == null || voice.length < const Duration(milliseconds: 700)) {
+        return;
+      }
+      if (!await _check()) return;
+      final reply = _replyTo;
+      if (mounted) setState(() => _replyTo = null);
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      await room.sendFileEvent(
+        MatrixAudioFile(
+          bytes: voice.bytes,
+          name: 'voice.m4a',
+          mimeType: 'audio/mp4',
+          duration: voice.length.inMilliseconds,
+        ),
+        inReplyTo: reply,
+        extraContent: Voice.extra(voice.length, voice.wave),
+      );
+    } catch (e) {
+      Logs().w('Голосовое не отправилось', e);
+      if (mounted) showMessage(context, sendProblem(e));
+    }
+  }
+
+  void _attach() => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     builder: (sheet) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ListTile(
-            leading: const Icon(Icons.photo_library_outlined),
-            title: const Text('Выбрать фото'),
-            onTap: () {
-              Navigator.pop(sheet);
-              unawaited(_sendPhotos(ImageSource.gallery));
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.photo_camera_outlined),
-            title: const Text('Сфотографировать'),
-            onTap: () {
-              Navigator.pop(sheet);
-              unawaited(_sendPhotos(ImageSource.camera));
-            },
-          ),
+          for (final (icon, title, action) in [
+            (
+              Icons.photo_library_rounded,
+              'Фото и видео',
+              () => _pickMedia(ImageSource.gallery),
+            ),
+            (
+              Icons.photo_camera_rounded,
+              'Сфотографировать',
+              () => _pickMedia(ImageSource.camera),
+            ),
+            (
+              Icons.videocam_rounded,
+              'Снять видео',
+              () => _pickMedia(ImageSource.camera, film: true),
+            ),
+            (Icons.insert_drive_file_rounded, 'Файл', _pickFiles),
+          ])
+            ListTile(
+              leading: Icon(icon),
+              title: Text(title),
+              onTap: () {
+                Navigator.pop(sheet);
+                unawaited(action());
+              },
+            ),
         ],
       ),
     ),
@@ -343,6 +476,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _openMenu(Event event) => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (sheet) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -399,6 +533,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 _focus.requestFocus();
               },
             ),
+          if (event.status.isSynced)
+            ListTile(
+              leading: const Icon(Icons.shortcut_rounded),
+              title: const Text('Переслать'),
+              onTap: () {
+                Navigator.pop(sheet);
+                unawaited(
+                  forwardMessage(context, event, edited: _editOf(event)),
+                );
+              },
+            ),
+          if (event.hasAttachment &&
+              const {
+                MessageTypes.Image,
+                MessageTypes.Video,
+              }.contains(event.messageType))
+            ListTile(
+              leading: const Icon(Icons.download_rounded),
+              title: const Text('Сохранить в галерею'),
+              onTap: () {
+                Navigator.pop(sheet);
+                unawaited(saveToGallery(context, event));
+              },
+            ),
           if (event.messageType == MessageTypes.Text)
             ListTile(
               leading: const Icon(Icons.copy_rounded),
@@ -436,6 +594,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _guard.removeListener(_onGuard);
     unawaited(_keysWatch?.cancel());
     _typingTimer?.cancel();
+    if (_editing == null) _drafts[room.id] = _input.text;
+    _recorder.dispose();
     _setTyping(false);
     _timeline?.cancelSubscriptions();
     _input.dispose();
@@ -465,6 +625,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
             child: _guard.of(room)?.ok == false
                 ? TrustBanner(room)
+                : _recorder.active
+                ? RecordingBar(
+                    recorder: _recorder,
+                    onCancel: () => unawaited(_recorder.cancel()),
+                    onSend: () => unawaited(_sendVoice()),
+                  )
                 : _Composer(
                     input: _input,
                     focus: _focus,
@@ -475,7 +641,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       _replyTo = _editing = null;
                     }),
                     onChanged: _onTyping,
-                    onPhoto: _pickPhoto,
+                    onPhoto: _attach,
+                    onVoice: () => unawaited(_record()),
                     onSticker: Stickers.instance.packs.isEmpty
                         ? null
                         : _pickSticker,
@@ -487,19 +654,40 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               : events.isEmpty && !_loadingHistory
               ? _NoMessages(room)
               : Builder(
-                  builder: (context) => ListView.builder(
-                    controller: _scroll,
-                    reverse: true,
-                    padding:
-                        MediaQuery.paddingOf(context) +
-                        const EdgeInsets.fromLTRB(10, 12, 10, 8),
-                    itemCount: events.length + (_loadingHistory ? 1 : 0),
-                    itemBuilder: (context, i) => i == events.length
-                        ? const Padding(
-                            padding: EdgeInsets.all(16),
-                            child: Center(child: CircularProgressIndicator()),
-                          )
-                        : _message(events, i, readFrom, reactions),
+                  builder: (context) => Stack(
+                    children: [
+                      ListView.builder(
+                        controller: _scroll,
+                        reverse: true,
+                        padding:
+                            MediaQuery.paddingOf(context) +
+                            const EdgeInsets.fromLTRB(10, 12, 10, 8),
+                        itemCount: events.length + (_loadingHistory ? 1 : 0),
+                        itemBuilder: (context, i) => i == events.length
+                            ? const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                              )
+                            : _message(events, i, readFrom, reactions),
+                      ),
+                      if (_farDown)
+                        Positioned(
+                          right: 12,
+                          bottom: MediaQuery.paddingOf(context).bottom + 12,
+                          child: _ToBottom(
+                            count: room.notificationCount,
+                            onTap: () => unawaited(
+                              _scroll.animateTo(
+                                0,
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOutCubic,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
         ),
@@ -528,6 +716,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (newDay) _Day(event.originServerTs),
+        if (_hadUnread && older != null && older.eventId == _readBefore)
+          const _NewLine(),
         _Arrive(
           animate: event.originServerTs.isAfter(_opened),
           child: event.type == CallEvents.end
@@ -557,6 +747,61 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ],
     );
   }
+}
+
+typedef _Picked = ({
+  String path,
+  String name,
+  String? type,
+  Future<Uint8List> Function() read,
+  Future<int> Function() size,
+});
+
+/// Файл, выбранный как файл: картинка тоже уходит без сжатия и показа.
+class PlainFile extends MatrixFile {
+  PlainFile({required super.bytes, required super.name});
+
+  @override
+  String get msgType => MessageTypes.File;
+}
+
+class _ToBottom extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+  const _ToBottom({required this.count, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Badge(
+    isLabelVisible: count > 0,
+    label: Text('$count'),
+    backgroundColor: cobalt,
+    offset: const Offset(-2, 2),
+    child: Glass(
+      radius: 24,
+      child: IconButton(
+        tooltip: 'К последним сообщениям',
+        onPressed: onTap,
+        icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 28),
+      ),
+    ),
+  );
+}
+
+class _NewLine extends StatelessWidget {
+  const _NewLine();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.symmetric(vertical: 12),
+    child: Center(
+      child: _Pill(
+        child: Text(
+          'Новые сообщения',
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+      ),
+    ),
+  );
 }
 
 class _TopBar extends StatelessWidget implements PreferredSizeWidget {
@@ -763,15 +1008,27 @@ class _Status extends StatelessWidget {
       final typing = room.typingUsers
           .where((u) => u.id != room.client.userID)
           .toList();
+      final peer = room.directChatMatrixID;
+      if (typing.isEmpty && room.encrypted && peer != null) {
+        return Row(
+          children: [
+            Icon(
+              Session.instance.guard.isVerified(peer)
+                  ? Icons.verified_user_rounded
+                  : Icons.lock_rounded,
+              size: 13,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              semanticLabel: Session.instance.guard.isVerified(peer)
+                  ? 'Зашифрован, код сверен'
+                  : 'Зашифрован',
+            ),
+            const SizedBox(width: 4),
+            Expanded(child: PresenceText(peer)),
+          ],
+        );
+      }
       final text = typing.isEmpty
-          ? !room.encrypted
-                ? 'Не зашифрован'
-                : room.isDirectChat &&
-                      Session.instance.guard.isVerified(
-                        room.directChatMatrixID!,
-                      )
-                ? 'Зашифрован, код сверен'
-                : 'Зашифрован'
+          ? (room.encrypted ? 'Группа зашифрована' : 'Не зашифрован')
           : room.isDirectChat
           ? 'печатает…'
           : '${typing.first.calcDisplayname()} печатает…';
@@ -918,6 +1175,16 @@ class _Bubble extends StatelessWidget {
         !event.redacted &&
         event.messageType == MessageTypes.Image &&
         (event.hasAttachment || !event.status.isSent);
+    final video =
+        genuine && !event.redacted && event.messageType == MessageTypes.Video;
+    final file =
+        genuine &&
+        !event.redacted &&
+        const {
+          MessageTypes.File,
+          MessageTypes.Audio,
+        }.contains(event.messageType);
+    final picture = photo || video;
     final plain =
         genuine &&
         !event.redacted &&
@@ -996,18 +1263,25 @@ class _Bubble extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onLongPress: plain ? onLongPress : null,
-              onDoubleTap: plain && !photo && !failed
+              onDoubleTap: plain && !picture && !file && !failed
                   ? () => onReact(Prefs.instance.quickReaction)
                   : null,
               onTap: failed
                   ? onRetry
                   : photo
-                  ? () => _openPhoto(context)
+                  ? () => openPhoto(context, event)
+                  : video && event.hasAttachment
+                  ? () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        fullscreenDialog: true,
+                        builder: (_) => VideoPage(event),
+                      ),
+                    )
                   : null,
               child: Padding(
                 padding: bare
                     ? const EdgeInsets.symmetric(vertical: 4)
-                    : photo
+                    : picture
                     ? const EdgeInsets.all(4)
                     : const EdgeInsets.fromLTRB(14, 9, 12, 8),
                 child: Column(
@@ -1018,8 +1292,8 @@ class _Bubble extends StatelessWidget {
                     if (showName && !mine && !joined)
                       Padding(
                         padding: EdgeInsets.fromLTRB(
-                          photo ? 8 : 0,
-                          photo ? 4 : 0,
+                          picture ? 8 : 0,
+                          picture ? 4 : 0,
                           8,
                           3,
                         ),
@@ -1032,6 +1306,21 @@ class _Bubble extends StatelessWidget {
                           ),
                         ),
                       ),
+                    if (plain && event.content[forwardedKey] is String)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          picture ? 8 : 0,
+                          picture ? 4 : 0,
+                          8,
+                          4,
+                        ),
+                        child: Text(
+                          'Переслано от ${event.content[forwardedKey]}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: muted),
+                        ),
+                      ),
                     if (event.inReplyToEventId() != null && plain)
                       _Quote(
                         event: event,
@@ -1039,16 +1328,27 @@ class _Bubble extends StatelessWidget {
                         ink: onBubble ? colors.onMine : scheme.primary,
                         text: text,
                       ),
-                    if (photo) ...[
+                    if (picture) ...[
                       ClipRRect(
                         borderRadius: BorderRadius.circular(18),
-                        child: Hero(
-                          tag: photoTag(event),
-                          child: Photo(event, preview: true),
-                        ),
+                        child: video
+                            ? VideoTile(event)
+                            : Hero(
+                                tag: photoTag(event),
+                                child: Photo(event, preview: true),
+                              ),
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(8, 4, 6, 2),
+                        child: meta,
+                      ),
+                    ] else if (file) ...[
+                      Voice.isVoice(event)
+                          ? VoiceTile(event, ink: text)
+                          : FileTile(event, ink: text),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        widthFactor: 1,
                         child: meta,
                       ),
                     ] else if (bare) ...[
@@ -1081,8 +1381,9 @@ class _Bubble extends StatelessWidget {
                         crossAxisAlignment: WrapCrossAlignment.end,
                         spacing: 10,
                         children: [
-                          Text(
+                          _Words(
                             plain ? body : preview(event),
+                            links: plain,
                             style: TextStyle(
                               fontSize: 17 * Prefs.instance.textScale,
                               height: 1.35,
@@ -1113,8 +1414,83 @@ class _Bubble extends StatelessWidget {
       ),
     );
   }
+}
 
-  void _openPhoto(BuildContext context) => openPhoto(context, event);
+/// Текст сообщения. Ссылки подчёркнуты и открываются касанием.
+class _Words extends StatefulWidget {
+  final String text;
+  final bool links;
+  final TextStyle style;
+  const _Words(this.text, {required this.links, required this.style});
+
+  @override
+  State<_Words> createState() => _WordsState();
+}
+
+class _WordsState extends State<_Words> {
+  late List<(Piece, TapGestureRecognizer?)> _pieces = _split();
+
+  List<(Piece, TapGestureRecognizer?)> _split() => [
+    for (final piece
+        in widget.links
+            ? findLinks(widget.text)
+            : <Piece>[(text: widget.text, link: null)])
+      (
+        piece,
+        piece.link == null
+            ? null
+            : (TapGestureRecognizer()..onTap = () => _open(piece.link!)),
+      ),
+  ];
+
+  Future<void> _open(Uri link) async {
+    try {
+      if (await launchUrl(link, mode: LaunchMode.externalApplication)) return;
+    } on PlatformException {
+      // Скажем ниже.
+    }
+    if (mounted) showMessage(context, 'Ссылка не открылась');
+  }
+
+  void _drop() {
+    for (final (_, tap) in _pieces) {
+      tap?.dispose();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_Words old) {
+    super.didUpdateWidget(old);
+    if (old.text == widget.text && old.links == widget.links) return;
+    _drop();
+    _pieces = _split();
+  }
+
+  @override
+  void dispose() {
+    _drop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      children: [
+        for (final (piece, tap) in _pieces)
+          TextSpan(
+            text: piece.text,
+            recognizer: tap,
+            style: tap == null
+                ? null
+                : TextStyle(
+                    decoration: TextDecoration.underline,
+                    decorationColor: widget.style.color,
+                  ),
+          ),
+      ],
+    ),
+    style: widget.style,
+  );
 }
 
 class _ReactionRow extends StatelessWidget {
@@ -1232,6 +1608,7 @@ class _Composer extends StatelessWidget {
   final VoidCallback onCancelReply;
   final ValueChanged<String> onChanged;
   final VoidCallback onPhoto;
+  final VoidCallback onVoice;
   final VoidCallback? onSticker;
   final VoidCallback onSend;
   const _Composer({
@@ -1242,6 +1619,7 @@ class _Composer extends StatelessWidget {
     required this.onCancelReply,
     required this.onChanged,
     required this.onPhoto,
+    required this.onVoice,
     required this.onSticker,
     required this.onSend,
   });
@@ -1288,9 +1666,9 @@ class _Composer extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     IconButton(
-                      tooltip: 'Отправить фото',
+                      tooltip: 'Прикрепить',
                       onPressed: onPhoto,
-                      icon: const Icon(Icons.add_photo_alternate_rounded),
+                      icon: const Icon(Icons.add_circle_outline_rounded),
                     ),
                     Expanded(
                       child: TextField(
@@ -1322,15 +1700,34 @@ class _Composer extends StatelessWidget {
                       ),
                     ValueListenableBuilder(
                       valueListenable: input,
-                      builder: (context, value, _) => IconButton.filled(
-                        tooltip: 'Отправить',
-                        style: IconButton.styleFrom(
-                          backgroundColor: cobalt,
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: value.text.trim().isEmpty ? null : onSend,
-                        icon: const Icon(Icons.arrow_upward_rounded),
-                      ),
+                      builder: (context, value, _) {
+                        final empty = value.text.trim().isEmpty;
+                        return IconButton.filled(
+                          tooltip: empty ? 'Записать голосовое' : 'Отправить',
+                          style: IconButton.styleFrom(
+                            backgroundColor: empty && editing
+                                ? Colors.grey
+                                : cobalt,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: !empty
+                              ? onSend
+                              : editing
+                              ? null
+                              : onVoice,
+                          icon: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 140),
+                            transitionBuilder: (child, animation) =>
+                                ScaleTransition(scale: animation, child: child),
+                            child: Icon(
+                              empty && !editing
+                                  ? Icons.mic_rounded
+                                  : Icons.arrow_upward_rounded,
+                              key: ValueKey(empty && !editing),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -1402,6 +1799,7 @@ class _StickerSheetState extends State<_StickerSheet> {
                   button: true,
                   label: '${_pack.title}, стикер ${i + 1}',
                   excludeSemantics: true,
+                  onTap: () => widget.onPick(id),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(20),
                     onTap: () => widget.onPick(id),

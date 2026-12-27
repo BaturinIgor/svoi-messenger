@@ -1,0 +1,513 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:matrix/matrix.dart';
+
+import '../calls.dart';
+import '../session.dart';
+import 'attachments.dart';
+import 'crop.dart';
+import 'photo.dart';
+import 'theme.dart';
+import 'trust.dart';
+import 'widgets.dart';
+
+void openRoomInfo(BuildContext context, Room room) =>
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => InfoPage(room)));
+
+/// Карточка собеседника или группы: кто это, звонок, фото, безопасность.
+class InfoPage extends StatefulWidget {
+  final Room room;
+  const InfoPage(this.room, {super.key});
+
+  @override
+  State<InfoPage> createState() => _InfoPageState();
+}
+
+class _InfoPageState extends State<InfoPage> {
+  Room get room => widget.room;
+  Timeline? _timeline;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadPictures());
+  }
+
+  @override
+  void dispose() {
+    _timeline?.cancelSubscriptions();
+    super.dispose();
+  }
+
+  Future<void> _loadPictures() async {
+    final timeline = await room.getTimeline(
+      onUpdate: () {
+        if (mounted) setState(() {});
+      },
+    );
+    if (!mounted) return timeline.cancelSubscriptions();
+    setState(() => _timeline = timeline);
+    try {
+      // Несколько страниц истории: этого хватает на свежие снимки.
+      for (var i = 0; i < 4 && timeline.canRequestHistory && mounted; i++) {
+        await timeline.requestHistory(historyCount: 100);
+      }
+    } catch (e) {
+      Logs().w('Старые фото не загрузились', e);
+    }
+  }
+
+  List<Event> _pictures() => [
+    for (final e in _timeline?.events ?? const <Event>[])
+      if (!e.redacted &&
+          e.hasAttachment &&
+          const {
+            MessageTypes.Image,
+            MessageTypes.Video,
+          }.contains(e.messageType) &&
+          Session.instance.guard.looksGenuine(e))
+        e,
+  ];
+
+  Future<void> _do(Future<void> Function() action, String problem) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } catch (e) {
+      Logs().w(problem, e);
+      if (mounted) showMessage(context, problem);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _rename() async {
+    final field = TextEditingController(text: roomTitle(room));
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Название группы'),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          maxLength: 40,
+          textCapitalization: TextCapitalization.sentences,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, field.text.trim()),
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    await _do(() => room.setName(name), 'Название не сохранилось');
+  }
+
+  Future<void> _photo() => _do(() async {
+    final face = await pickFace(context);
+    if (face == null) return;
+    await room.setAvatar(MatrixImageFile(bytes: face, name: 'group.jpg'));
+  }, 'Фото не сохранилось');
+
+  Future<void> _leave() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Выйти из группы?'),
+        content: const Text(
+          'Новые сообщения приходить не будут. Вернуться можно, если вас '
+          'снова добавят.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Остаться'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              'Выйти',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    await _do(() async {
+      await room.leave();
+      if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+    }, 'Не получилось выйти');
+  }
+
+  void _call({required bool video}) =>
+      unawaited(Calls.instance.start(room, video: video));
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final peer = room.isDirectChat ? room.directChatMatrixID : null;
+    final muted = room.pushRuleState == PushRuleState.dontNotify;
+    final canEdit =
+        peer == null && room.canChangeStateEvent(EventTypes.RoomName);
+    return Scaffold(
+      body: StreamBuilder(
+        stream: room.client.onSync.stream,
+        builder: (context, _) {
+          final name = roomTitle(room);
+          final pictures = _pictures();
+          return CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: SkyField(
+                  child: SafeArea(
+                    bottom: false,
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: BackButton(color: Colors.white),
+                            ),
+                            const Spacer(),
+                            if (canEdit)
+                              IconButton(
+                                tooltip: 'Изменить название',
+                                color: Colors.white,
+                                onPressed: _rename,
+                                icon: const Icon(Icons.edit_rounded),
+                              ),
+                            const SizedBox(width: 8),
+                          ],
+                        ),
+                        Semantics(
+                          button: canEdit,
+                          label: canEdit ? 'Сменить фото группы' : null,
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: canEdit ? _photo : null,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Avatar(
+                                name: name,
+                                photo: room.avatar,
+                                size: 124,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Text(
+                            name,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 27,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        if (peer != null)
+                          PresenceText(peer, color: Colors.white)
+                        else
+                          Text(
+                            _count(room.summary.mJoinedMemberCount ?? 1),
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                        const SizedBox(height: 18),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _Action(
+                              Icons.call_rounded,
+                              'Звонок',
+                              () => _call(video: false),
+                            ),
+                            _Action(
+                              Icons.videocam_rounded,
+                              'Видео',
+                              () => _call(video: true),
+                            ),
+                            _Action(
+                              muted
+                                  ? Icons.notifications_off_rounded
+                                  : Icons.notifications_rounded,
+                              muted ? 'Без звука' : 'Звук',
+                              () => _do(
+                                () => room.setPushRuleState(
+                                  muted
+                                      ? PushRuleState.notify
+                                      : PushRuleState.dontNotify,
+                                ),
+                                'Не получилось сохранить',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (_busy)
+                const SliverToBoxAdapter(
+                  child: LinearProgressIndicator(minHeight: 3),
+                ),
+              if (peer != null)
+                SliverToBoxAdapter(child: _SafetyRow(peer, name))
+              else ...[
+                SliverToBoxAdapter(child: MembersList(room)),
+                SliverToBoxAdapter(
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                    leading: Icon(Icons.logout_rounded, color: scheme.error),
+                    title: Text(
+                      'Выйти из группы',
+                      style: TextStyle(color: scheme.error),
+                    ),
+                    onTap: _leave,
+                  ),
+                ),
+              ],
+              if (pictures.isNotEmpty) ...[
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20, 20, 20, 10),
+                    child: Text(
+                      'Фото и видео',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 150,
+                    mainAxisSpacing: 3,
+                    crossAxisSpacing: 3,
+                  ),
+                  itemCount: pictures.length,
+                  itemBuilder: (context, i) =>
+                      _Cell(pictures[i], key: ValueKey(pictures[i].eventId)),
+                ),
+              ],
+              const SliverToBoxAdapter(child: SizedBox(height: 40)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  static String _count(int n) {
+    final tail = n % 100 > 10 && n % 100 < 20 ? 0 : n % 10;
+    return '$n ${switch (tail) {
+      1 => 'участник',
+      2 || 3 || 4 => 'участника',
+      _ => 'участников',
+    }}';
+  }
+}
+
+class _Action extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _Action(this.icon, this.label, this.onTap);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+    child: Semantics(
+      button: true,
+      child: Material(
+        color: const Color(0x33FFFFFF),
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 98,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Column(
+                children: [
+                  Icon(icon, color: Colors.white, size: 26),
+                  const SizedBox(height: 4),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SafetyRow extends StatelessWidget {
+  final String person;
+  final String name;
+  const _SafetyRow(this.person, this.name);
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Session.instance.guard,
+    builder: (context, _) {
+      final verified = Session.instance.guard.isVerified(person);
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          leading: Icon(
+            verified ? Icons.verified_user_rounded : Icons.lock_rounded,
+            color: verified ? mint : null,
+          ),
+          title: Text(verified ? 'Код сверен' : 'Чат зашифрован'),
+          subtitle: Text(
+            verified
+                ? 'Это точно $name, вас никто не подслушивает'
+                : 'Сверьте код, чтобы убедиться, что это $name',
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => SafetyPage(person: person, name: name),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _Cell extends StatelessWidget {
+  final Event event;
+  const _Cell(this.event, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final video = event.messageType == MessageTypes.Video;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: () => video
+            ? Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  fullscreenDialog: true,
+                  builder: (_) => VideoPage(event),
+                ),
+              )
+            : openPhoto(context, event),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (!video || event.hasThumbnail)
+              Photo(event, preview: true, square: true)
+            else
+              const ColoredBox(color: callNight),
+            if (video)
+              const Center(
+                child: Icon(
+                  Icons.play_circle_fill_rounded,
+                  size: 36,
+                  color: Colors.white,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// «В сети» или когда человек заходил последний раз.
+class PresenceText extends StatefulWidget {
+  final String person;
+  final Color? color;
+  const PresenceText(this.person, {super.key, this.color});
+
+  @override
+  State<PresenceText> createState() => _PresenceTextState();
+}
+
+class _PresenceTextState extends State<PresenceText> {
+  CachedPresence? _presence;
+  StreamSubscription<CachedPresence>? _changes;
+
+  @override
+  void initState() {
+    super.initState();
+    final client = Session.instance.client;
+    _changes = client.onPresenceChanged.stream
+        .where((p) => p.userid == widget.person)
+        .listen((p) => setState(() => _presence = p));
+    unawaited(
+      client
+          .fetchCurrentPresence(UserId(widget.person))
+          .then<void>((p) {
+            if (mounted) setState(() => _presence ??= p);
+          })
+          .catchError((Object _) {}),
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_changes?.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(
+    presenceLine(_presence),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: TextStyle(
+      fontSize: 14,
+      color: widget.color ?? Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+  );
+}
+
+String presenceLine(CachedPresence? presence) {
+  if (presence == null) return 'сообщения зашифрованы';
+  if (presence.presence == PresenceType.online) return 'в сети';
+  final at = presence.lastActiveTimestamp;
+  if (at == null) return 'сообщения зашифрованы';
+  final ago = DateTime.now().difference(at);
+  if (ago.inMinutes < 2) return 'был(а) только что';
+  final day = dayTitle(at).toLowerCase();
+  final time = shortClock(at);
+  return day == 'сегодня' ? 'был(а) в $time' : 'был(а) $day в $time';
+}

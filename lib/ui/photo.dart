@@ -197,7 +197,15 @@ class _PhotoPageState extends State<PhotoPage> {
 class Photo extends StatefulWidget {
   final Event event;
   final bool preview;
-  const Photo(this.event, {super.key, required this.preview});
+
+  /// Для сетки снимков: заполняет клетку, а не держит пропорции.
+  final bool square;
+  const Photo(
+    this.event, {
+    super.key,
+    required this.preview,
+    this.square = false,
+  });
 
   @override
   State<Photo> createState() => _PhotoState();
@@ -248,7 +256,7 @@ class _PhotoState extends State<Photo> {
         );
       },
     );
-    if (!widget.preview) return image;
+    if (!widget.preview || widget.square) return image;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 320),
       child: AspectRatio(

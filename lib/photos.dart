@@ -101,6 +101,9 @@ abstract class Photos {
     _put('$id-small', (photo.small ?? photo.full).bytes);
   }
 
+  static void rememberSmall(String id, Uint8List frame) =>
+      _put('$id-small', frame);
+
   static void _put(String key, Uint8List bytes) {
     _ready.remove(key);
     _ready[key] = bytes;
@@ -115,6 +118,9 @@ abstract class Photos {
     final key = _key(event, small);
     final known = _ready[key];
     if (known != null) return known;
+    if (event.messageType == MessageTypes.Video && !event.hasThumbnail) {
+      throw StateError('У видео нет кадра');
+    }
     final Uint8List bytes;
     if (event.hasAttachment) {
       bytes = (await event.downloadAndDecryptAttachment(
