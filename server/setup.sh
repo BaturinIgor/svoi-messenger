@@ -257,6 +257,14 @@ if [ ! -s invite.code ]; then
 fi
 docker compose up -d --remove-orphans --force-recreate || { say "ОШИБКА: программы не запустились"; exit 1; }
 
+if [ -s push/apns.json ]; then
+  for n in $(seq 1 15); do
+    ANSWER=$(docker compose logs push 2>/dev/null | grep -o 'КЛЮЧ APPLE.*' | tail -1)
+    [ -n "$ANSWER" ] && break
+    sleep 2
+  done
+  say "Уведомления iPhone: ${ANSWER:-Apple пока не ответила}"
+fi
 for n in $(seq 1 60); do
   curl -sf -m 5 ${CURL_OPTS:-} "https://$DOMAIN/_matrix/client/versions" --resolve "$DOMAIN:443:127.0.0.1" >/dev/null && { say "ГОТОВО. Первое приглашение, оно срабатывает один раз: $DOMAIN/$(cat invite.code)"; exit 0; }
   sleep 5

@@ -64,8 +64,24 @@ function apple() {
   return (link = fresh);
 }
 
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
 /** Отправляет уведомление. Возвращает false, если телефона больше нет. */
-function push(token, headers, payload) {
+async function push(token, headers, payload) {
+  for (const pause of [0, 500, 2000]) {
+    if (pause) await wait(pause);
+    const { status, reason } = await send(token, headers, payload);
+    if (status === 200) return true;
+    console.error('Apple ответила', status, reason);
+    if (status === 410 || reason === 'BadDeviceToken') return false;
+    // Обрыв и перегрузка проходят сами, остальное повтор не исправит.
+    if (status !== 0 && status !== 429 && status < 500) return null;
+  }
+  return null;
+}
+
+/** Один запрос к Apple. Без ответа status равен 0. */
+function send(token, headers, payload) {
   return new Promise((resolve) => {
     const request = apple().request({
       ':method': 'POST',
@@ -80,9 +96,13 @@ function push(token, headers, payload) {
     request.on('data', (d) => (text += d));
     request.on('error', (e) => console.error('Apple:', e.message));
     request.on('close', () => {
-      if (status !== 200) console.error('Apple ответила', status, text);
-      const gone = status === 410 || text.includes('BadDeviceToken');
-      resolve(gone ? false : status === 200 || null);
+      let reason = '';
+      try {
+        reason = JSON.parse(text).reason ?? '';
+      } catch {
+        // Удачный ответ пустой.
+      }
+      resolve({ status, reason });
     });
     request.end(JSON.stringify(payload));
   });
@@ -116,7 +136,8 @@ async function notify({ notification: n }) {
         pushkey,
         {
           'apns-topic': BUNDLE,
-          'apns-push-type': loud ? 'alert' : 'background',
+          // Счётчик меняется и без звука, а «background» Apple придерживает.
+          'apns-push-type': 'alert',
           'apns-priority': loud ? '10' : '5',
           'apns-expiration': String(Math.floor(Date.now() / 1000) + 86400),
         },
@@ -129,13 +150,34 @@ async function notify({ notification: n }) {
 }
 
 /** Спрашивает Tuwunel от имени того, кто прислал запрос. */
-async function matrix(path, auth) {
+async function matrix(path, auth, body) {
   const answer = await fetch(`${MATRIX}/_matrix/client/v3${path}`, {
-    headers: { authorization: auth },
+    method: body ? 'POST' : 'GET',
+    headers: { authorization: auth, 'content-type': 'application/json' },
+    body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
   });
   if (!answer.ok) throw Object.assign(new Error('нет доступа'), { code: 403 });
   return answer.json();
+}
+
+/** Телефон, отключённый от аккаунта, больше не звонит. */
+async function living(targets, auth) {
+  if (!targets.length) return targets;
+  const people = Object.fromEntries(targets.map(([, who]) => [who.user, []]));
+  let known;
+  try {
+    known = (await matrix('/keys/query', auth, { device_keys: people })).device_keys ?? {};
+  } catch {
+    // Лучше лишний звонок, чем пропущенный.
+    return targets;
+  }
+  // Адрес остаётся записанным: только что вошедший телефон мог ещё не успеть
+  // выложить свои ключи.
+  return targets.filter(([, who]) => {
+    const devices = known[who.user];
+    return !devices || Object.hasOwn(devices, who.device);
+  });
 }
 
 async function ring(body, auth) {
@@ -145,8 +187,11 @@ async function ring(body, auth) {
   // Не участник чата эту страницу не получит, значит и позвонить не сможет.
   const { joined } = await matrix(`/rooms/${encodeURIComponent(room_id)}/joined_members`, auth);
   const title = isId(name) ? name : (joined[me.user_id]?.display_name ?? 'Свои');
-  const targets = Object.entries(voip).filter(
-    ([, who]) => who.user !== me.user_id && who.user in joined,
+  const targets = await living(
+    Object.entries(voip).filter(
+      ([, who]) => who.user !== me.user_id && Object.hasOwn(joined, who.user),
+    ),
+    auth,
   );
   const results = await Promise.all(
     targets.map(async ([token]) => {
@@ -181,7 +226,10 @@ async function register({ token }, auth) {
 }
 
 function remove({ token }) {
-  if (delete voip[token]) save();
+  if (isToken(token) && Object.hasOwn(voip, token)) {
+    delete voip[token];
+    save();
+  }
   return {};
 }
 
@@ -213,3 +261,11 @@ http
     }
   })
   .listen(PORT, '127.0.0.1', () => console.log('Уведомления готовы'));
+
+// Верный ключ Apple узнаёт сразу: отвечает, что такого телефона нет.
+send('0'.repeat(64), { 'apns-topic': BUNDLE, 'apns-push-type': 'alert' }, { aps: {} }).then(
+  ({ status, reason }) => {
+    const good = reason === 'BadDeviceToken' || status === 200;
+    console.log(good ? 'КЛЮЧ APPLE ПРИНЯТ' : `КЛЮЧ APPLE НЕ ПРИНЯТ: ${status} ${reason}`);
+  },
+);
