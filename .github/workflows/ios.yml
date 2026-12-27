@@ -1,0 +1,108 @@
+name: iPhone
+
+# Собирает приложение для iPhone. Если в репозитории заданы три секрета, подписывает
+# его в облаке Apple и отправляет в TestFlight; без них только проверяет сборку.
+#   ASC_KEY_ID, ASC_ISSUER_ID   ключ App Store Connect API с ролью Admin
+#   ASC_PRIVATE_KEY             весь текст файла AuthKey_XXXX.p8
+# Минута на macOS стоит десяти обычных, поэтому запуск только вручную.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    env:
+      FLUTTER_VERSION: 3.50.4
+      FLUTTER_SHA256: e8bda45ddb055a6358e5d466f98390a713e52de3703980fd248e9660be03a539
+      TEAM: 46V47ZSX5V
+      BUNDLE: com.baturinigor.svoi
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode 26 или новее
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -E '/Xcode_(2[6-9]|[3-9][0-9])[0-9.]*\.app$' | sort -V | tail -1)
+          [ -n "$X" ] || { ls -d /Applications/Xcode*.app; echo "::error::На машине нет Xcode 26"; exit 1; }
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+      - name: Flutter
+        run: |
+          curl -fsSL -o flutter.zip "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_${FLUTTER_VERSION}-stable.zip"
+          echo "$FLUTTER_SHA256  flutter.zip" | shasum -a 256 -c
+          unzip -q flutter.zip -d "$RUNNER_TEMP" && rm flutter.zip
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Сборка
+        run: |
+          mkdir -p out
+          set -o pipefail
+          flutter build ipa --release --no-codesign --build-number "$GITHUB_RUN_NUMBER" 2>&1 | tee out/build.log
+      # Подпись для разработки требует ключ одной машины, поэтому архив собран без неё.
+      # Экспорт ниже подписывает для TestFlight в облаке Apple и берёт права из этой временной подписи.
+      - name: Права приложения
+        run: |
+          APP=$(ls -d build/ios/archive/Runner.xcarchive/Products/Applications/*.app)
+          for x in "$APP"/Frameworks/*; do codesign --force --sign - "$x"; done
+          cat > "$RUNNER_TEMP/app.entitlements" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>application-identifier</key><string>$TEAM.$BUNDLE</string>
+            <key>com.apple.developer.team-identifier</key><string>$TEAM</string>
+            <key>keychain-access-groups</key><array><string>$TEAM.$BUNDLE</string></array>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/app.entitlements" --generate-entitlement-der "$APP"
+          { du -sh "$APP"; ls "$APP/Frameworks"; codesign -d --entitlements - "$APP"; } 2>&1 | tee out/app.txt
+      - name: TestFlight
+        env:
+          KEY: ${{ secrets.ASC_PRIVATE_KEY || secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER" ] || [ -z "$KEY" ]; then
+            echo "Секретов нет, в TestFlight не отправляем." | tee out/upload.log; exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/asc"
+          # Ключ могли вставить без первой и последней строки.
+          { echo "-----BEGIN PRIVATE KEY-----"
+            printf '%s\n' "$KEY" | tr -d '\r' | grep -v 'PRIVATE KEY' | tr -d ' \n' | fold -w 64; echo
+            echo "-----END PRIVATE KEY-----"; } > "$RUNNER_TEMP/asc/AuthKey.p8"
+          chmod 600 "$RUNNER_TEMP/asc/AuthKey.p8"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          set -o pipefail
+          xcodebuild -exportArchive -archivePath build/ios/archive/Runner.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" 2>&1 | tee out/upload.log
+      - name: Убрать ключ
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
+      # Журнал сборки: только вывод команд, ключей в нём нет.
+      - name: Ветка ios-log
+        if: always()
+        run: |
+          cd out 2>/dev/null || exit 0
+          echo "$GITHUB_SHA $GITHUB_RUN_NUMBER" > run.txt
+          git init -q -b ios-log && git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Сборка $GITHUB_RUN_NUMBER"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" ios-log

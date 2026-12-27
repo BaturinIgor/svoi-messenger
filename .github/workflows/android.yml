@@ -2,7 +2,7 @@ name: Android
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'integration_test/**', '.github/phone.sh', '.github/workflows/phone.yml', '.github/workflows/android.yml']
+    paths-ignore: ['**.md', 'ios/**', '.github/workflows/ios.yml', 'integration_test/**', '.github/phone.sh', '.github/workflows/phone.yml', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: write
