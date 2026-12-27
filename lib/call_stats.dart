@@ -22,6 +22,19 @@ Future<bool> onCellular() async {
   }
 }
 
+/// Сообщает, когда телефон переходит с Wi-Fi на мобильную сеть и обратно.
+Stream<bool> cellularChanges() {
+  if (kIsWeb) return const Stream.empty();
+  return Connectivity().onConnectivityChanged
+      .map(
+        (now) =>
+            now.contains(ConnectivityResult.mobile) &&
+            !now.contains(ConnectivityResult.wifi) &&
+            !now.contains(ConnectivityResult.ethernet),
+      )
+      .handleError((Object _) {});
+}
+
 /// Как шла связь в звонке. Нужна, чтобы разобрать жалобу «не слышно» или
 /// «подлагивает» по отчёту: телефон человека нам не виден.
 class CallStats {
@@ -48,6 +61,10 @@ class CallStats {
   bool heard = false;
   int samples = 0;
 
+  /// Пакеты звука за последний замер: сколько пришло и сколько ушло.
+  int audioIn = 0;
+  int audioOut = 0;
+
   final _last = <String, num>{};
   DateTime? _at;
 
@@ -69,7 +86,7 @@ class CallStats {
         : now.difference(_at!).inMilliseconds / 1000;
     _at = now;
     num sent = 0, got = 0, lost = 0, arrived = 0;
-    num delay = 0, emitted = 0, concealed = 0, total = 0;
+    num delay = 0, emitted = 0, concealed = 0, total = 0, spoken = 0;
     double? up;
     var top = 0, seen = 0;
     final pcs = {
@@ -92,6 +109,9 @@ class CallStats {
             if (v['selected'] == true) pairId ??= r.id;
           case 'outbound-rtp':
             sent += _step('$i out ${r.id}', v['bytesSent']);
+            if (kind == 'audio') {
+              spoken += _step('$i apk ${r.id}', v['packetsSent']);
+            }
             if (kind == 'video') {
               final h = _n(v['frameHeight'])?.toInt() ?? 0;
               if (h >= top) {
@@ -157,6 +177,8 @@ class CallStats {
       if (audioDelayMs! > worstAudioDelayMs) worstAudioDelayMs = audioDelayMs!;
     }
     if (total > 0) patched = (concealed / total).clamp(0, 1).toDouble();
+    audioIn = arrived.toInt();
+    audioOut = spoken.toInt();
     samples++;
   }
 

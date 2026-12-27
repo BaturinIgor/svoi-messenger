@@ -12,6 +12,7 @@ import 'phone.dart';
 import 'prefs.dart';
 import 'session.dart';
 import 'stickers.dart';
+import 'trouble.dart';
 import 'ui/call.dart';
 import 'ui/chat.dart';
 import 'ui/chats.dart';
@@ -30,7 +31,11 @@ Future<void> main() async {
   );
   await initializeDateFormatting('ru');
   await lk.LiveKitClient.initialize();
-  await Future.wait([Prefs.instance.load(), Stickers.instance.load()]);
+  await Future.wait([
+    Prefs.instance.load(),
+    Stickers.instance.load(),
+    CallNotes.load(),
+  ]);
   // Блокировка первой узнаёт о кнопке «Назад», поэтому стартует до экрана.
   final lock = AppLock.instance.start();
   runApp(const SvoiApp());

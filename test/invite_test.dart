@@ -17,6 +17,20 @@ void main() {
     }
   });
 
+  test('приглашение несёт логин пригласившего', () {
+    for (final text in [
+      'dom.example/abcd-1234/igor',
+      'Вставь это сообщение целиком:\n\nhttps://dom.example/abcd-1234/Igor.',
+    ]) {
+      final invite = Invite.parse(text);
+      expect(invite?.server, 'dom.example', reason: text);
+      expect(invite?.code, 'abcd-1234', reason: text);
+      expect(invite?.from, 'igor', reason: text);
+    }
+    expect(Invite.parse('dom.example/abcd-1234')?.from, isNull);
+    expect(Invite.parse('dom.example/abcd/tetya.gulnar')?.from, 'tetya.gulnar');
+  });
+
   test('код без адреса сервера не принимается', () {
     expect(Invite.parse('abcd-1234'), isNull);
     expect(Invite.parse('dom.example/'), isNull);

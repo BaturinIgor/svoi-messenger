@@ -19,6 +19,7 @@ import 'net.dart';
 import 'phone.dart';
 import 'prefs.dart';
 import 'session.dart';
+import 'trouble.dart';
 import 'voice.dart';
 
 /// События звонка. Идут обычными сообщениями чата, то есть зашифрованными:
@@ -44,6 +45,8 @@ abstract class CallEvents {
 }
 
 enum CallPhase { incoming, connecting, ringing, talking, reconnecting }
+
+enum SoundTrouble { none, cantHear, cantBeHeard }
 
 class ActiveCall {
   final String id;
@@ -148,6 +151,15 @@ class Calls extends ChangeNotifier {
   int _weakSeconds = 0;
   bool _cellular = false;
 
+  /// Что не так со звуком прямо сейчас. Экран звонка говорит об этом словами:
+  /// молчаливая тишина хуже любой подсказки.
+  SoundTrouble soundTrouble = SoundTrouble.none;
+  int _deaf = 0;
+  int _mute = 0;
+  bool _micKicked = false;
+  bool _cryptoBroken = false;
+  StreamSubscription<Object?>? _netWatch;
+
   /// Кто включил звук разговора на iPhone: система или мы сами.
   String _soundNote = '';
   Future<void> Function(String why)? _takeSound;
@@ -172,6 +184,7 @@ class Calls extends ChangeNotifier {
   void notifyListeners() {
     super.notifyListeners();
     final call = current;
+    Net.inCall.value = call != null && call.phase != CallPhase.incoming;
     if (call == null || call.phase == CallPhase.incoming) {
       unawaited(CallService.stop());
       return;
@@ -802,6 +815,13 @@ class Calls extends ChangeNotifier {
     await keys.setSharedKey(call.key);
     final group = !call.room.isDirectChat;
     final cellular = _cellular = await onCellular();
+    // Wi-Fi может пропасть посреди разговора: приём облегчается и тогда.
+    unawaited(_netWatch?.cancel());
+    _netWatch = cellularChanges().listen((now) {
+      if (now == _cellular || current != call) return;
+      _cellular = now;
+      _tuneIncoming(call);
+    });
     if (current != call) return;
     final media = lk.Room(
       roomOptions: lk.RoomOptions(
@@ -855,7 +875,27 @@ class Calls extends ChangeNotifier {
         _names[e.participantIdentity] = who;
         notifyListeners();
       })
-      ..on<lk.TrackSubscribedEvent>((_) => _onTalking(call))
+      ..on<lk.TrackSubscribedEvent>((_) {
+        _onTalking(call);
+        _tuneIncoming(call);
+      })
+      // Чужой звук, который не расшифровался, молча выбрасывается: без этой
+      // записи тишину не отличить от плохой сети.
+      ..on<lk.TrackE2EEStateEvent>((e) {
+        if (e.participant is lk.LocalParticipant) return;
+        final bad = const {
+          lk.E2EEState.kMissingKey,
+          lk.E2EEState.kDecryptionFailed,
+          lk.E2EEState.kInternalError,
+        }.contains(e.state);
+        if (e.publication.kind != lk.TrackType.AUDIO) return;
+        if (bad == _cryptoBroken) return;
+        _cryptoBroken = bad;
+        if (bad) Logs().w('Звук собеседника не расшифровался: ${e.state.name}');
+      })
+      ..on<lk.TrackSubscriptionExceptionEvent>((e) {
+        Logs().w('Дорожка собеседника не подключилась: ${e.reason.name}');
+      })
       ..on<lk.RoomReconnectingEvent>((_) => _shaky(call))
       ..on<lk.RoomResumingEvent>((_) => _shaky(call))
       ..on<lk.RoomReconnectedEvent>((_) {
@@ -875,6 +915,7 @@ class Calls extends ChangeNotifier {
         final now = mine || media.remoteParticipants.values.any(poor);
         if (mine != weakMine) {
           weakMine = mine;
+          _tuneIncoming(call);
           if (now == weak) notifyListeners();
         }
         if (now == weak) return;
@@ -944,10 +985,15 @@ class Calls extends ChangeNotifier {
     // звук быстрее, чем выполнится одно из них.
     Future<void> queue = Future.value();
 
+    var taken = 0;
     Future<void> takeOver(String why) async {
-      if (own || stopped) return;
+      // Первая попытка могла не удасться: проверка звука попросит ещё раз.
+      if (stopped || taken >= 3) return;
+      taken++;
       own = true;
-      _soundNote = 'сами: $why';
+      _soundNote = _soundNote.isEmpty || _soundNote == 'система'
+          ? 'сами: $why'
+          : '$_soundNote; $why';
       Logs().w('Звук звонка берём сами: $why');
       try {
         await audio.setAudioSessionManagementMode(
@@ -972,6 +1018,9 @@ class Calls extends ChangeNotifier {
       );
       applied = on;
       if (on && _soundNote.isEmpty) _soundNote = 'система';
+      // Система отдала звук уже после выбора громкой связи: повторяем его.
+      final call = current;
+      if (on && call?.media != null) await _setSpeaker(call!.speaker);
     }
 
     void onChange() {
@@ -1023,6 +1072,82 @@ class Calls extends ChangeNotifier {
     });
   }
 
+  /// Звук проверяется весь разговор, а не один раз: система может забрать его
+  /// и посередине. Два замера подряд без звука: чиним и говорим человеку.
+  void _judgeSound(ActiveCall call, CallStats stats) {
+    final media = call.media;
+    if (media == null || call.talkingSince == null || stats.samples < 2) return;
+    final expected = media.remoteParticipants.values.any(
+      (p) => p.audioTrackPublications.any((t) => t.subscribed && !t.muted),
+    );
+    final micOn =
+        !_muted && (media.localParticipant?.isMicrophoneEnabled() ?? false);
+    _deaf = expected && (stats.audioIn == 0 || _cryptoBroken) ? _deaf + 1 : 0;
+    _mute = micOn && stats.audioOut == 0 ? _mute + 1 : 0;
+    if (Phone.ios) {
+      final engine = lk.AudioManager.instance.audioEngineState;
+      if (expected && !engine.isPlayoutEnabled) {
+        unawaited(_takeSound?.call('динамик молчал'));
+      }
+      if (micOn && !engine.isRecordingEnabled) {
+        unawaited(_takeSound?.call('микрофон молчал'));
+      }
+    }
+    // Микрофон включён, а звук не уходит: один раз включаем его заново.
+    if (_mute == 2 && !_micKicked) {
+      _micKicked = true;
+      Logs().w('Микрофон включаем заново: звук не уходил');
+      unawaited(() async {
+        try {
+          await media.localParticipant?.setMicrophoneEnabled(false);
+          if (current != call || _muted) return;
+          await media.localParticipant?.setMicrophoneEnabled(true);
+        } catch (e) {
+          Logs().w('Микрофон не включился заново', e);
+        }
+      }());
+    }
+    final now = _deaf >= 2
+        ? SoundTrouble.cantHear
+        : _mute >= 3
+        ? SoundTrouble.cantBeHeard
+        : SoundTrouble.none;
+    if (now == soundTrouble) return;
+    soundTrouble = now;
+    if (now != SoundTrouble.none) {
+      Logs().w(
+        now == SoundTrouble.cantHear
+            ? 'В звонке не слышно собеседника'
+            : 'В звонке не уходит наш звук',
+      );
+      _soundNote =
+          '$_soundNote; ${now == SoundTrouble.cantHear ? 'не слышали' : 'нас не слышали'}';
+    }
+    notifyListeners();
+  }
+
+  /// На мобильной сети и при слабой связи просим у сервера картинку полегче:
+  /// облегчать только свою отправку мало, приём забивает канал так же.
+  void _tuneIncoming(ActiveCall call) {
+    final media = call.media;
+    if (media == null || current != call) return;
+    final quality = weakMine
+        ? lk.VideoQuality.LOW
+        : _cellular
+        ? lk.VideoQuality.MEDIUM
+        : lk.VideoQuality.HIGH;
+    for (final person in media.remoteParticipants.values) {
+      for (final video in person.videoTrackPublications) {
+        if (!video.subscribed) continue;
+        unawaited(
+          video.setVideoQuality(quality).catchError((Object e) {
+            Logs().v('Качество приёма не поменялось', e);
+          }),
+        );
+      }
+    }
+  }
+
   /// Замеры связи: первый вскоре после начала разговора, дальше раз в 5 с.
   void _measure(ActiveCall call) {
     if (_stats != null) return;
@@ -1034,7 +1159,9 @@ class Calls extends ChangeNotifier {
         await stats.sample(media);
       } catch (e) {
         Logs().v('Замер связи не удался', e);
+        return;
       }
+      if (current == call) _judgeSound(call, stats);
     }
 
     _statsTimer?.cancel();
@@ -1051,19 +1178,30 @@ class Calls extends ChangeNotifier {
     }
     final stats = _stats;
     if (since != null) {
-      Logs().w(
-        'Звонок ${DateTime.now().difference(since).inSeconds} с, '
-        '${call.video ? 'видео' : 'голос'}, '
-        '${call.outgoing ? 'исходящий' : 'входящий'}, '
-        'сеть ${_cellular ? 'мобильная' : 'не мобильная'}, '
-        'звук ${_soundNote.isEmpty ? '-' : _soundNote}, '
-        'динамик ${call.speaker ? 'да' : 'нет'}, '
-        'слабая связь $_weakSeconds с',
-      );
+      final line =
+          'Звонок ${DateTime.now().difference(since).inSeconds} с, '
+          '${call.video ? 'видео' : 'голос'}, '
+          '${call.outgoing ? 'исходящий' : 'входящий'}, '
+          'сеть ${_cellular ? 'мобильная' : 'не мобильная'}, '
+          'звук ${_soundNote.isEmpty ? '-' : _soundNote}, '
+          'динамик ${call.speaker ? 'да' : 'нет'}, '
+          'слабая связь $_weakSeconds с';
+      Logs().w(line);
+      CallNotes.add(line);
     }
-    if (stats != null && stats.samples > 0) Logs().w('Связь: ${stats.line()}');
+    if (stats != null && stats.samples > 0) {
+      Logs().w('Связь: ${stats.line()}');
+      if (since != null) CallNotes.add('Связь: ${stats.line()}');
+    }
     _statsTimer?.cancel();
     _soundCheck?.cancel();
+    unawaited(_netWatch?.cancel());
+    _netWatch = null;
+    soundTrouble = SoundTrouble.none;
+    _deaf = 0;
+    _mute = 0;
+    _micKicked = false;
+    _cryptoBroken = false;
     _stats = null;
     _weakSince = null;
     _weakSeconds = 0;

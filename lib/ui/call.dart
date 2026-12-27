@@ -136,6 +136,8 @@ class _CallScreenState extends State<_CallScreen> {
     _wait();
   }
 
+  bool _hadVideo = false;
+
   @override
   void initState() {
     super.initState();
@@ -165,6 +167,14 @@ class _CallScreenState extends State<_CallScreen> {
     final group = !call.room.isDirectChat;
     final incoming = call.phase == CallPhase.incoming;
     // Экранному диктору прятать нечего: он кнопок просто не найдёт.
+    // Отсчёт идёт с появления лица: после долгих гудков кнопки иначе гасли
+    // бы в ту же секунду, что и начался разговор.
+    final seeing = anyVideo && call.phase == CallPhase.talking;
+    if (seeing != _hadVideo) {
+      _hadVideo = seeing;
+      _hidden = false;
+      if (seeing) _wait();
+    }
     final away =
         _hidden &&
         anyVideo &&
@@ -226,6 +236,16 @@ class _CallScreenState extends State<_CallScreen> {
                           const _Hint('Ваш микрофон выключен')
                         else if (silent)
                           const _Hint('У собеседника выключен микрофон')
+                        else if (calls.soundTrouble == SoundTrouble.cantHear)
+                          const _Hint(
+                            'Звук собеседника не доходит. Завершите и '
+                            'позвоните ещё раз',
+                          )
+                        else if (calls.soundTrouble == SoundTrouble.cantBeHeard)
+                          const _Hint(
+                            'Вас могут не слышать. Завершите и позвоните '
+                            'ещё раз',
+                          )
                         else if (calls.weak)
                           _Hint(
                             !calls.weakMine
@@ -425,7 +445,7 @@ class _Hint extends StatelessWidget {
     liveRegion: true,
     child: Container(
       margin: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-      padding: EdgeInsets.fromLTRB(14, 7, 14, action == null ? 7 : 2),
+      padding: EdgeInsets.fromLTRB(14, 7, 14, action == null ? 7 : 10),
       decoration: BoxDecoration(
         color: const Color(0xB30B1130),
         borderRadius: BorderRadius.circular(18),
@@ -439,13 +459,24 @@ class _Hint extends StatelessWidget {
             style: const TextStyle(fontSize: 15),
           ),
           if (action != null)
-            TextButton(
-              onPressed: onAction,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(44, 44),
-                foregroundColor: const Color(0xFFFFC9A8),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: FilledButton(
+                onPressed: onAction,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(44, 48),
+                  backgroundColor: const Color(0xFFFFC9A8),
+                  foregroundColor: const Color(0xFF0B1130),
+                  shape: const StadiumBorder(),
+                ),
+                child: Text(
+                  action!,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-              child: Text(action!, style: const TextStyle(fontSize: 15)),
             ),
         ],
       ),

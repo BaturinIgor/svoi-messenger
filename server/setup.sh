@@ -214,11 +214,13 @@ cat > zvonki.sh <<'CALLS'
 #!/bin/bash
 # Показывает, каким путём шли последние звонки. Имён и адресов в выводе нет.
 # Путь udp: напрямую. Путь tcp или turn: в обход, со звуком возможна задержка.
+# Строки до последнего обновления сервера берутся из файла calls.log.
 cd /opt/family || exit 1
-docker compose logs --no-log-prefix --since "${1:-24h}" livekit 2>&1 | grep -E 'participant (active|closing)' | tail -20 | while read -r l; do
-  echo "${l%%Z*}" $(echo "$l" | grep -oE 'participant (active|closing)|"(connectionType|deviceModel|network|reason|sessionDuration)": "[^"]*"' | tr -d '"' | tr '\n' ' ')
+all() { cat calls.log 2>/dev/null; docker compose logs --no-log-prefix -t livekit 2>&1; }
+all | grep -E 'participant (active|closing)' | tail -"${1:-20}" | while read -r l; do
+  echo "${l%%.*}" $(echo "$l" | grep -oE 'participant (active|closing)|"(connectionType|deviceModel|network|reason|sessionDuration)": "[^"]*"' | tr -d '"' | tr '\n' ' ')
 done
-echo "Предупреждений сервера звонков за это время: $(docker compose logs --no-log-prefix --since "${1:-24h}" livekit 2>&1 | grep -cE '[[:space:]](WARN|ERROR)[[:space:]]')"
+echo "Предупреждений сервера звонков: $(all | grep -cE '[[:space:]](WARN|ERROR)[[:space:]]')"
 CALLS
 # Уведомления на iPhone включаются, когда на сервере есть ключ Apple.
 if [ -s push/apns.json ]; then
@@ -275,6 +277,10 @@ if [ ! -s invite.code ]; then
   docker stop -t 30 family-first >/dev/null; docker rm family-first >/dev/null
   [ -s invite.code ] || { say "ОШИБКА: приглашение не создалось"; exit 1; }
 fi
+# Журнал звонков стирается вместе со старой программой, а по нему разбирают
+# жалобы на связь: нужные строки переносим в файл.
+docker compose logs --no-log-prefix -t livekit 2>/dev/null | grep -E 'participant (active|closing)|[[:space:]](WARN|ERROR)[[:space:]]' >> calls.log || true
+tail -n 3000 calls.log > calls.log.new 2>/dev/null && mv calls.log.new calls.log
 docker compose up -d --remove-orphans --force-recreate || { say "ОШИБКА: программы не запустились"; exit 1; }
 
 if [ -s push/apns.json ]; then

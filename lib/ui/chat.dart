@@ -93,7 +93,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   static final _preparing = ValueNotifier(const <String, int>{});
 
   /// Где человек остановился в прошлый раз: там черта «Новые сообщения».
-  late final String _readBefore = room.fullyRead;
+  late String _readBefore = room.fullyRead;
+  bool _reloadWaiting = false;
   late final bool _hadUnread = room.notificationCount > 0;
   bool _farDown = false;
   StreamSubscription<SyncUpdate>? _keysWatch;
@@ -206,13 +207,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _reload() async {
+    // Человек читает старое: место под пальцем не трогаем, лента соберётся,
+    // когда он вернётся вниз.
+    if (_farDown) {
+      _reloadWaiting = true;
+      return;
+    }
+    _reloadWaiting = false;
     try {
+      // Последнее, что было на экране до перерыва: с него начнётся новое.
+      final seen = _timeline?.events
+          .where((e) => e.status == EventStatus.synced)
+          .firstOrNull
+          ?.eventId;
       final fresh = await room.getTimeline(onUpdate: _onUpdate);
       if (!mounted) return fresh.cancelSubscriptions();
       _timeline?.cancelSubscriptions();
       setState(() => _timeline = fresh);
       Logs().i('Лента собрана заново после перерыва');
       if (_visible().length < 20) unawaited(_loadHistory());
+      if (seen != null && fresh.events.every((e) => e.eventId != seen)) {
+        // За перерыв пришло больше, чем отдал сервер: показываем черту и
+        // встаём на первое непрочитанное, а не в самый низ.
+        _readBefore = seen;
+        await _showUnread();
+        if (!mounted) return;
+      }
       _markRead();
     } catch (e) {
       Logs().w('Лента не обновилась после перерыва', e);
@@ -309,6 +329,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (far != _farDown) {
       setState(() => _farDown = far);
       _markRead();
+      if (!far && _reloadWaiting) unawaited(_reload());
     }
     if (_scroll.position.extentAfter < 600) unawaited(_loadHistory());
   }

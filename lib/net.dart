@@ -30,6 +30,23 @@ class Net extends http.BaseClient {
   static const _patience = Duration(seconds: 75);
 
   static final _progress = <String, ValueNotifier<Progress?>>{};
+
+  /// Идёт разговор. Файлы в это время идут не быстрее [_callPace]: на узком
+  /// канале они забирали бы его у голоса, и звук опаздывал бы.
+  static final inCall = ValueNotifier(false);
+  static const _callPace = 32 * 1024;
+
+  /// Сколько подождать после куска такого размера, чтобы уложиться в темп.
+  static Duration _breath(int bytes) =>
+      Duration(milliseconds: bytes * 1000 ~/ _callPace);
+
+  static Stream<List<int>> _paced(Stream<List<int>> body) async* {
+    await for (final piece in body) {
+      yield piece;
+      if (inCall.value) await Future<void>.delayed(_breath(piece.length));
+    }
+  }
+
   static final _cancelled = <String>{};
   static final _active = <String>{};
 
@@ -110,6 +127,8 @@ class Net extends http.BaseClient {
                     .toBytes()
                     .then(cleanEvents),
               )
+            : path.contains('media') && request.method == 'GET'
+            ? _paced(answer.stream.timeout(_patience))
             : answer.stream.timeout(_patience),
       );
     }
@@ -213,6 +232,10 @@ class Net extends http.BaseClient {
         yield Uint8List.sublistView(bytes, at, end);
         moved = DateTime.now();
         notifier?.value = (sent: end, total: bytes.length);
+        if (inCall.value && end < bytes.length) {
+          await Future<void>.delayed(_breath(end - at));
+          moved = DateTime.now();
+        }
       }
     }
 

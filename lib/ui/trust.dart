@@ -321,6 +321,9 @@ class TrustBanner extends StatelessWidget {
     final trust = guard.of(room)!;
     if (trust.open) return const _OpenRoom();
     final changed = trust.changed.firstOrNull;
+    if (changed == null && trust.newcomers.length > 1) {
+      return _WhoIsHere(room, trust.newcomers, waiting: waiting);
+    }
     final person = changed ?? trust.newcomers.first;
     final mine = person == room.client.userID;
     final name = _name(room, person);
@@ -415,6 +418,81 @@ Future<void> _confirmMine(BuildContext context) async {
     await Session.instance.confirmMyKey();
   } on UserError catch (e) {
     if (context.mounted) showMessage(context, e.message);
+  }
+}
+
+/// Первый взгляд на группу, которую создали не на этом телефоне: человек сам
+/// подтверждает, что в ней только свои.
+class _WhoIsHere extends StatelessWidget {
+  final Room room;
+  final Set<String> people;
+  final int waiting;
+  const _WhoIsHere(this.room, this.people, {required this.waiting});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final sorted = people.toList()
+      ..sort((a, b) => _name(room, a).compareTo(_name(room, b)));
+    return ColoredBox(
+      color: scheme.surface,
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .6,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Проверьте, кто в этом чате',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Эти люди будут читать ваши сообщения здесь. Если кого-то '
+                  'не знаете, ничего не пишите и спросите родных.',
+                  style: TextStyle(
+                    fontSize: 15,
+                    height: 1.4,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (final person in sorted)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Text(
+                      '${_name(room, person)} · ${UserId(person).localpart}',
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                  ),
+                if (waiting > 0) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Ждёт отправки: $waiting. Уйдёт после вашего ответа.',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                FilledButton(
+                  onPressed: () =>
+                      Session.instance.guard.acceptPeople(room, people),
+                  child: const Text('Да, здесь все свои'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

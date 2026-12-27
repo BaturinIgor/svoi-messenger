@@ -6,6 +6,7 @@ import 'package:matrix/matrix.dart';
 
 import '../calls.dart';
 import '../media.dart';
+import '../reactions.dart';
 import '../session.dart';
 import '../stickers.dart';
 import '../voice.dart';
@@ -150,9 +151,11 @@ String preview(Event event) {
     },
     // После пропуска в сети последним в чате может оказаться и не сообщение:
     // строка в списке при этом не должна пустеть.
-    EventTypes.Reaction =>
-      'Реакция ${event.content.tryGetMap<String, Object?>('m.relates_to')?.tryGet<String>('key') ?? ''}'
-          .trim(),
+    Reactions.type => switch (event.content.tryGet<String>('emoji')) {
+      final emoji? when emoji.isNotEmpty && emoji.length <= 16 =>
+        'Реакция $emoji',
+      _ => 'Реакция',
+    },
     CallEvents.join => 'Звонок',
     _ => '',
   };

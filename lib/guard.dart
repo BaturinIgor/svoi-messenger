@@ -162,6 +162,10 @@ class Guard extends ChangeNotifier {
       // В личном чате двое. Третий, которого добавил сервер, должен быть
       // замечен и при самом первом открытии.
       _book.expect(room.id, {partner, _client.userID!});
+    } else if (partner == null && !_book.knows(room.id)) {
+      // Группу создали не на этом телефоне: её состав пришёл с сервера, и он
+      // мог добавить лишнего. Человек один раз подтверждает список сам.
+      _book.expect(room.id, {_client.userID!});
     }
     final people = {
       ...await _members(room),
@@ -213,6 +217,15 @@ class Guard extends ChangeNotifier {
 
   Future<void> acceptPerson(Room room, String person) async {
     _book.acceptPerson(room.id, person);
+    await _save();
+    await check(room, opened: true);
+  }
+
+  /// Человек посмотрел на список группы и узнал всех.
+  Future<void> acceptPeople(Room room, Iterable<String> people) async {
+    for (final person in people) {
+      _book.acceptPerson(room.id, person);
+    }
     await _save();
     await check(room, opened: true);
   }

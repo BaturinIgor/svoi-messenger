@@ -114,6 +114,20 @@ void main() {
     expect(book.mayRead('@mama', 'другой'), isFalse);
   });
 
+  test('группа, созданная не здесь, ждёт согласия на каждого', () {
+    final book = TrustBook()..expect('!g', {'@я'});
+    final people = {'@я': 'M', '@мама': 'K', '@чужой': 'X'};
+    final first = book.check('!g', people, opened: true, me: '@я');
+    expect(first.newcomers, {'@мама', '@чужой'});
+    expect(book.mayRead('@чужой', 'X'), isFalse);
+    expect(book.mayRead('@мама', 'K'), isFalse);
+    book.acceptPerson('!g', '@мама');
+    final second = book.check('!g', people, opened: true, me: '@я');
+    expect(second.newcomers, {'@чужой'});
+    expect(book.mayRead('@мама', 'K'), isTrue);
+    expect(book.mayRead('@чужой', 'X'), isFalse);
+  });
+
   test('после обновления прежние родные остаются своими', () {
     final old = TrustBook()..check('!a', {'@mama': 'K'}, opened: true);
     final json = old.toJson()..remove('opened');

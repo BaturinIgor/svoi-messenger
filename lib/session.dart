@@ -22,6 +22,7 @@ import 'phone.dart';
 import 'photos.dart';
 import 'prefs.dart';
 import 'store.dart';
+import 'trouble.dart';
 import 'trust.dart';
 import 'voice.dart';
 
@@ -49,15 +50,21 @@ String recoveryKeyIn(String text) {
   return (found?.group(0) ?? text).replaceAll(RegExp(r'\s'), '');
 }
 
-/// Приглашение вида «сервер/код». Понимает и ссылку, и строку без https.
+/// Приглашение вида «сервер/код» или «сервер/код/логин пригласившего».
+/// Понимает и ссылку, и строку без https.
 class Invite {
   final String server;
   final String code;
-  const Invite(this.server, this.code);
+
+  /// Кто пригласил. С ним у новичка сразу появляется чат: общий список людей
+  /// скрыт, и иначе первый экран был бы пустым.
+  final String? from;
+  const Invite(this.server, this.code, [this.from]);
 
   /// Приглашение часто копируют вместе с письмом, поэтому ищем его в тексте.
   static final _inside = RegExp(
-    r'(?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?/#?[A-Za-z0-9._~-]+',
+    r'(?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?/#?[A-Za-z0-9._~-]+'
+    r'(?:/[A-Za-z0-9._=-]+)?',
     caseSensitive: false,
   );
 
@@ -76,7 +83,14 @@ class Invite {
     if (slash <= 0 || slash == text.length - 1) return null;
     final server = text.substring(0, slash).toLowerCase();
     if (!RegExp(r'^[a-z0-9.-]+(:\d+)?$').hasMatch(server)) return null;
-    return Invite(server, text.substring(slash + 1));
+    final rest = text.substring(slash + 1).split('/');
+    if (rest.first.isEmpty) return null;
+    final from = rest.length > 1 ? rest[1].toLowerCase() : '';
+    return Invite(
+      server,
+      rest.first,
+      RegExp(r'^[a-z0-9._=-]+$').hasMatch(from) ? from : null,
+    );
   }
 }
 
@@ -85,9 +99,12 @@ class IssuedInvite {
   final String server;
   final String code;
   final DateTime? until;
-  const IssuedInvite(this.server, this.code, this.until);
 
-  String get text => '$server/$code';
+  /// Логин того, кто приглашает.
+  final String? from;
+  const IssuedInvite(this.server, this.code, this.until, [this.from]);
+
+  String get text => from == null ? '$server/$code' : '$server/$code/$from';
 
   /// То, что уходит родным: с такой запиской не нужно объяснять по телефону.
   String get letter =>
@@ -336,6 +353,22 @@ class Session extends ChangeNotifier {
     }
     outbox.listen();
     await _afterLogin(fresh: true);
+    if (invite.from case final from?) unawaited(_meetInviter(from));
+  }
+
+  /// Новичок сразу видит чат с тем, кто его позвал, а тот узнаёт, что
+  /// приглашение сработало.
+  Future<void> _meetInviter(String login) async {
+    try {
+      final id = '@$login:${client.userID!.domain}';
+      if (id == client.userID) return;
+      final room = await openDirectChat(id);
+      if ((await guard.check(room, opened: true)).ok) {
+        await room.sendTextEvent('Привет! Я теперь в «Своих».');
+      }
+    } catch (e) {
+      Logs().w('Чат с пригласившим не открылся', e);
+    }
   }
 
   Future<bool> _isMine(String login, String password) async {
@@ -653,6 +686,7 @@ class Session extends ChangeNotifier {
       guard.forget,
       AppLock.instance.forget,
       if (!kIsWeb) _wipeFiles,
+      CallNotes.clear,
     ]) {
       try {
         await step();
@@ -910,6 +944,7 @@ class Session extends ChangeNotifier {
                     token['expiry_time'] as int,
                   )
                 : null,
+            client.userID?.localpart,
           ),
     ].where((i) => i.until?.isAfter(DateTime.now()) ?? true).toList();
   }
