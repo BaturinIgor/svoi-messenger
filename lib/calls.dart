@@ -114,6 +114,16 @@ class Calls extends ChangeNotifier {
 
   final _ended = <String>{};
 
+  /// Отклонённые на системном экране раньше, чем вызов дошёл через чат:
+  /// звонящий должен узнать об отказе.
+  final _refusedEarly = <String>{};
+
+  /// Микрофон выключили на системном экране ещё до соединения.
+  bool _muted = false;
+
+  /// У кого-то из говорящих слабая связь.
+  bool weak = false;
+
   /// Групповые звонки, которые идут без нас: к ним можно присоединиться.
   final _ongoing = <String, ActiveCall>{};
   final _names = <String, String>{};
@@ -175,16 +185,16 @@ class Calls extends ChangeNotifier {
     if (_answeredEarly == id) _answeredEarly = null;
     final call = current;
     if (call?.id != id) {
-      _ended.add(id);
+      if (_ended.add(id)) _refusedEarly.add(id);
       return;
     }
     call!.phase == CallPhase.incoming ? await decline() : await hangUp();
   }
 
   Future<void> muteFromSystem(String id, bool muted) async {
-    final me = current?.media?.localParticipant;
-    if (current?.id != id || me == null) return;
-    await me.setMicrophoneEnabled(!muted);
+    if (current?.id != id) return;
+    _muted = muted;
+    await current?.media?.localParticipant?.setMicrophoneEnabled(!muted);
     notifyListeners();
   }
 
@@ -201,7 +211,7 @@ class Calls extends ChangeNotifier {
     final call = ongoingIn(room);
     if (call == null) return;
     _ongoing.remove(room.id);
-    current = ActiveCall(
+    final joining = current = ActiveCall(
       id: call.id,
       room: room,
       key: call.key,
@@ -210,6 +220,7 @@ class Calls extends ChangeNotifier {
       callerName: call.callerName,
       phase: CallPhase.incoming,
     );
+    unawaited(Phone.instance.outgoing(joining));
     await accept();
   }
 
@@ -286,7 +297,10 @@ class Calls extends ChangeNotifier {
       notifyListeners();
     } catch (e, s) {
       Logs().e('Звонок не начался', e, s);
-      if (current == call) await _close(_explain(e));
+      if (current == call) {
+        if (call.announced) unawaited(_sendEnd(call, 'missed'));
+        await _close(_explain(e));
+      }
     }
   }
 
@@ -319,7 +333,10 @@ class Calls extends ChangeNotifier {
       }
     } catch (e, s) {
       Logs().e('Не удалось ответить', e, s);
-      if (current == call) await _close(_explain(e));
+      if (current == call) {
+        if (!call.room.isDirectChat) _ongoing[call.room.id] = call;
+        await _close(_explain(e));
+      }
     }
   }
 
@@ -369,6 +386,30 @@ class Calls extends ChangeNotifier {
       _ongoing[call.room.id] = call;
     }
     await _close(reason == 'missed' ? 'Не отвечает' : null);
+  }
+
+  /// Связь пропала совсем. Собеседник должен узнать, что разговор окончен, а
+  /// в группу можно вернуться.
+  Future<void> _lost(ActiveCall call) async {
+    if (current != call) return;
+    if (!call.room.isDirectChat) {
+      _ongoing[call.room.id] = call;
+      return _close('Связь прервалась. Можно войти снова');
+    }
+    final talked = call.talkingSince;
+    if (call.announced) {
+      _ended.add(call.id);
+      unawaited(
+        _sendEnd(
+          call,
+          talked == null && call.outgoing ? 'missed' : 'ended',
+          seconds: talked == null
+              ? 0
+              : DateTime.now().difference(talked).inSeconds,
+        ).catchError((Object e) => Logs().w('Конец звонка не отправился', e)),
+      );
+    }
+    await _close('Связь прервалась');
   }
 
   Future<void> _sendEnd(ActiveCall call, String reason, {int seconds = 0}) =>
@@ -441,21 +482,28 @@ class Calls extends ChangeNotifier {
     final key = event.content.tryGet<String>('key');
     if (key == null || event.senderId == _client.userID) return;
     final age = DateTime.now().difference(event.originServerTs);
-    if (age > ringTime || _ended.contains(callId)) return;
+    final late = age > ringTime;
+    // Старый групповой звонок может ещё идти: звонить уже поздно, а войти нет.
+    if (late && (event.room.isDirectChat || age > const Duration(hours: 3))) {
+      return _dismiss(callId);
+    }
+    final refused = _refusedEarly.remove(callId);
+    if (_ended.contains(callId) && !refused) return _dismiss(callId);
     // Ключ звонка принимается только из зашифрованного сообщения, которое
     // отправлено с подтверждённого устройства человека из этого чата.
     try {
-      if (!await _session.guard.isFromOwner(event)) return;
+      if (!await _session.guard.isFromOwner(event)) return _dismiss(callId);
       if (!(await _session.guard.check(event.room)).ok) {
+        _dismiss(callId);
         final name = event.senderFromMemoryOrFallback.calcDisplayname();
         notice.value = '$name звонит. Откройте чат: нужно проверить ключ.';
         return;
       }
     } catch (e) {
       Logs().w('Звонок не проверился', e);
-      return;
+      return _dismiss(callId);
     }
-    if (_ended.contains(callId)) return;
+    if (_ended.contains(callId) && !refused) return;
     final call = ActiveCall(
       id: callId,
       room: event.room,
@@ -465,41 +513,81 @@ class Calls extends ChangeNotifier {
       callerName: event.senderFromMemoryOrFallback.calcDisplayname(),
       phase: CallPhase.incoming,
     );
+    if (refused) {
+      unawaited(
+        call.room.isDirectChat
+            ? _sendEnd(call, 'declined')
+            : call.room.sendEvent({
+                'call_id': callId,
+                ...CallEvents.mark,
+              }, type: CallEvents.decline),
+      );
+      if (!call.room.isDirectChat) {
+        _ended.remove(callId);
+        _ongoing[call.room.id] = call;
+        notifyListeners();
+      }
+      return;
+    }
+    if (late) {
+      // Конец мог прийти следом, в той же пачке.
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (_ended.contains(callId) || current?.id == callId) return;
+      _ongoing[call.room.id] = call;
+      return super.notifyListeners();
+    }
     // Конец звонка может прийти в той же пачке, поэтому ждём её до конца.
     scheduleMicrotask(() {
       if (_ended.contains(callId)) return;
       final busy = current;
-      if (busy != null) return _whileBusy(busy, call);
-      _ongoing.remove(call.room.id);
-      unawaited(VoicePlayer.instance.stop());
-      current = call;
-      minimized = false;
-      _woken.remove(call.id)?.cancel();
-      unawaited(Phone.instance.incoming(call));
-      // На iPhone звонит и вибрирует сама система.
-      if (!Phone.ios) {
-        unawaited(_play('ring'));
-        _buzz?.cancel();
-        _buzz = Timer.periodic(const Duration(milliseconds: 1500), (_) {
-          unawaited(HapticFeedback.vibrate());
-        });
-      }
-      _ringTimer = Timer(ringTime, () {
-        if (current == call && call.phase == CallPhase.incoming) {
-          if (!call.room.isDirectChat) _ongoing[call.room.id] = call;
-          unawaited(_close(null));
-        }
+      busy == null ? _ringFor(call) : _whileBusy(busy, call);
+    });
+  }
+
+  void _ringFor(ActiveCall call) {
+    _ongoing.remove(call.room.id);
+    unawaited(VoicePlayer.instance.stop());
+    current = call;
+    minimized = false;
+    _woken.remove(call.id)?.cancel();
+    unawaited(Phone.instance.incoming(call));
+    // На iPhone звонит и вибрирует сама система.
+    // Android звонит сам: громкостью звонка и с настоящей вибрацией.
+    if (!Phone.ios && !Phone.android) {
+      unawaited(_play('ring'));
+      _buzz?.cancel();
+      _buzz = Timer.periodic(const Duration(milliseconds: 1500), (_) {
+        unawaited(HapticFeedback.vibrate());
       });
-      notifyListeners();
-      if (_answeredEarly == call.id) {
-        _answeredEarly = null;
-        unawaited(accept());
+    }
+    _ringTimer = Timer(ringTime, () {
+      if (current == call && call.phase == CallPhase.incoming) {
+        if (!call.room.isDirectChat) _ongoing[call.room.id] = call;
+        unawaited(_close(null));
       }
     });
+    notifyListeners();
+    if (_answeredEarly == call.id) {
+      _answeredEarly = null;
+      unawaited(accept());
+    }
+  }
+
+  /// Системный экран вызова убирается, если самого вызова не будет.
+  void _dismiss(String id) {
+    _woken.remove(id)?.cancel();
+    if (current?.id != id) unawaited(Phone.instance.ended(id));
   }
 
   void _whileBusy(ActiveCall mine, ActiveCall theirs) {
     if (mine.id == theirs.id) return;
+    // Собеседник звонит снова: прежний звонок для него уже закончился.
+    if (mine.room.id == theirs.room.id &&
+        mine.room.isDirectChat &&
+        (mine.talkingSince != null || !mine.outgoing)) {
+      final ringing = mine.phase == CallPhase.incoming;
+      return _switchTo(theirs, ringing: ringing);
+    }
     if (!theirs.room.isDirectChat) {
       _ongoing[theirs.room.id] = theirs;
       notice.value = 'Идёт звонок в «${theirs.room.getLocalizedDisplayname()}»';
@@ -517,19 +605,32 @@ class Calls extends ChangeNotifier {
     // Оба позвонили друг другу. Остаётся звонок с меньшим номером: так
     // решат оба телефона, не договариваясь.
     if (mine.id.compareTo(theirs.id) < 0) return;
-    _ended.add(mine.id);
+    _switchTo(theirs);
+  }
+
+  void _switchTo(ActiveCall next, {bool ringing = false}) {
+    _ended.add(current!.id);
     unawaited(() async {
       await _close(null);
-      if (current != null || _ended.contains(theirs.id)) return;
-      current = theirs;
+      if (current != null || _ended.contains(next.id)) return;
+      if (ringing) return _ringFor(next);
+      current = next;
+      unawaited(Phone.instance.outgoing(next));
       await accept();
     }());
   }
 
   Future<void> _connect(ActiveCall call, {bool camera = true}) async {
     final access = await _session.callAccess(call.room, call.id);
+    // Кадры с этой меткой проходят без расшифровки. Обычная метка известна
+    // всем, и сервер мог бы ею воспользоваться, а случайную он не угадает.
+    final random = Random.secure();
     final keys = await lk.BaseKeyProvider.create(
       discardFrameWhenCryptorNotReady: true,
+      uncryptedMagicBytes: String.fromCharCodes([
+        for (var i = 0; i < 24; i++) 33 + random.nextInt(94),
+      ]),
+      ratchetWindowSize: 0,
     );
     await keys.setSharedKey(call.key);
     final group = !call.room.isDirectChat;
@@ -583,14 +684,25 @@ class Calls extends ChangeNotifier {
         _onTalking(call);
       })
       ..on<lk.RoomDisconnectedEvent>((_) {
-        if (current == call) unawaited(_close('Связь прервалась'));
+        unawaited(_lost(call));
+      })
+      ..on<lk.ParticipantConnectionQualityUpdatedEvent>((_) {
+        final now = <lk.Participant?>[
+          media.localParticipant,
+          ...media.remoteParticipants.values,
+        ].any((p) => p?.connectionQuality == lk.ConnectionQuality.poor);
+        if (now == weak) return;
+        weak = now;
+        notifyListeners();
       });
     await _waitForSound();
     await media.connect(access.url, access.token);
     if (current != call) return;
     if (!kIsWeb) await _setSpeaker(call.speaker);
-    await media.localParticipant?.setMicrophoneEnabled(true);
+    await media.localParticipant?.setMicrophoneEnabled(!_muted);
     if (current != call) return;
+    // Служба звонка, запущенная до разрешения на микрофон, его не удержит.
+    unawaited(CallService.again());
     if (call.video && camera) await _camera(call);
     if (current != call) return;
     await _introduce(media);
@@ -650,6 +762,7 @@ class Calls extends ChangeNotifier {
         await call.media?.localParticipant?.setCameraEnabled(true);
       } catch (e) {
         Logs().w('Камера недоступна, продолжаем голосом', e);
+        if (current == call) notice.value = 'Камера не включилась';
       }
       notifyListeners();
     }
@@ -687,6 +800,7 @@ class Calls extends ChangeNotifier {
     unawaited(_silence());
     if (call.talkingSince == null) {
       call.talkingSince = DateTime.now();
+      unawaited(HapticFeedback.mediumImpact());
       unawaited(Phone.instance.talking(call));
     }
     _phase(call, CallPhase.talking);
@@ -767,6 +881,7 @@ class Calls extends ChangeNotifier {
     _ringTimer?.cancel();
     _lostTimer?.cancel();
     _names.clear();
+    _muted = weak = false;
     minimized = false;
     banner = null;
     unawaited(_silence());
@@ -795,6 +910,20 @@ class Calls extends ChangeNotifier {
   Future<void> _play(String name) async {
     if (name == 'ring' && !Prefs.instance.ringtone) return;
     try {
+      await _player.setAudioContext(
+        AudioContext(
+          // Гудки идут туда же, куда и голос, и не отбирают звук у звонка.
+          iOS: AudioContextIOS(
+            category: AVAudioSessionCategory.playAndRecord,
+            options: const {AVAudioSessionOptions.allowBluetooth},
+          ),
+          android: const AudioContextAndroid(
+            usageType: AndroidUsageType.voiceCommunicationSignalling,
+            contentType: AndroidContentType.sonification,
+            audioFocus: AndroidAudioFocus.none,
+          ),
+        ),
+      );
       await _player.setReleaseMode(ReleaseMode.loop);
       await _player.play(AssetSource('sounds/$name.wav'));
     } catch (e) {

@@ -4,7 +4,9 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
+import 'package:gal/gal.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart';
@@ -78,9 +80,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     unawaited(send ? _sendVoice() : _recorder.cancel());
   }
 
-  /// Записанные голосовые, которые пока нельзя отправить: чат ждёт ответа о
-  /// новом телефоне собеседника.
-  static final _held = <String, Recorded>{};
+  /// Записанное и снятое, что пока нельзя отправить: чат ждёт ответа о новом
+  /// телефоне собеседника.
+  static final _held =
+      <String, List<Future<void> Function(_ChatPageState page)>>{};
+
+  /// Сколько файлов ещё готовится к отправке, по чатам.
+  static final _preparing = ValueNotifier(const <String, int>{});
 
   /// Где человек остановился в прошлый раз: там черта «Новые сообщения».
   late final String _readBefore = room.fullyRead;
@@ -113,6 +119,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _hadUnread;
     _input.text = Prefs.instance.drafts[room.id] ?? '';
     _recorder.addListener(_onGuard);
+    VoicePlayer.instance.next = _nextVoice;
     _scroll.addListener(_onScroll);
     unawaited(_load());
   }
@@ -121,10 +128,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {});
     if (_guard.of(room)?.ok ?? false) {
-      if (_held.remove(room.id) case final voice?) {
-        unawaited(_sendRecorded(voice));
+      for (final send in _held.remove(room.id) ?? const []) {
+        unawaited(send(this));
       }
     }
+  }
+
+  /// Голосовые подряд от одного человека слушаются одно за другим.
+  Event? _nextVoice(String id) {
+    final events = _visible();
+    final at = events.indexWhere((e) => (e.transactionId ?? e.eventId) == id);
+    if (at < 1) return null;
+    final next = events[at - 1];
+    return next.senderId == events[at].senderId &&
+            !next.redacted &&
+            Voice.isVoice(next) &&
+            _guard.looksGenuine(next)
+        ? next
+        : null;
   }
 
   void _keepDraft() {
@@ -133,12 +154,29 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// Можно ли сейчас отправлять. Причину отказа показывает баннер.
   Future<bool> _check() async {
+    // Знакомый чат не ждёт сервера: сообщение появляется сразу, а новый ответ
+    // сервера догоняет.
+    if (_guard.ready(room)) {
+      unawaited(
+        _guard
+            .check(room)
+            .then(
+              (_) {},
+              onError: (Object e) {
+                Logs().w('Ключи не проверились', e);
+              },
+            ),
+      );
+      return true;
+    }
     try {
       return (await _guard.check(room)).ok;
     } catch (e) {
       Logs().w('Ключи не проверились', e);
-      // Без связи с сервером остаётся последний известный итог.
-      return _guard.of(room)?.ok ?? false;
+      if (mounted && _guard.of(room) == null) {
+        showMessage(context, 'Нет связи с сервером. Попробуйте ещё раз');
+      }
+      return false;
     }
   }
 
@@ -401,9 +439,41 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> _react(Event event, String emoji) async {
     if (!event.status.isSynced || !await _check()) return;
-    final mine = _reactions()[event.eventId]?[room.client.userID];
+    // Реакция на снимок из альбома относится ко всему альбому.
+    final together = _collapse(_visible()).albums.values
+        .where((group) => group.any((e) => e.eventId == event.eventId))
+        .firstOrNull;
+    final mine = _reactionsTo(
+      together ?? [event],
+      _reactions(),
+    )[room.client.userID];
     unawaited(HapticFeedback.lightImpact());
-    await Reactions.send(room, event.eventId, mine == emoji ? '' : emoji);
+    await Reactions.send(
+      room,
+      (together?.last ?? event).eventId,
+      mine == emoji ? '' : emoji,
+    );
+  }
+
+  static Map<String, String> _reactionsTo(
+    List<Event> pictures,
+    Map<String, Map<String, String>> all,
+  ) => {for (final picture in pictures) ...?all[picture.eventId]};
+
+  /// Снятое камерой есть только здесь. Если оно не ушло, пусть останется в
+  /// галерее.
+  Future<void> _rescue(List<Picked> shots) async {
+    if (kIsWeb) return;
+    for (final shot in shots) {
+      try {
+        await (isVideo(shot)
+            ? Gal.putVideo(shot.path)
+            : Gal.putImage(shot.path));
+        if (mounted) showMessage(context, 'Не отправлено, сохранено в галерею');
+      } catch (e) {
+        Logs().w('Снятое не сохранилось в галерею', e);
+      }
+    }
   }
 
   Map<String, Map<String, String>> _reactions() => Reactions.collect([
@@ -475,8 +545,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ];
       if (files.isEmpty || !mounted) return;
       final chosen = await reviewPictures(context, files, roomTitle(room));
-      if (chosen == null) return;
-      await _sendFiles(chosen.files, caption: chosen.caption);
+      final shot = source == ImageSource.camera;
+      if (chosen == null) {
+        if (shot) await _rescue(files);
+        return;
+      }
+      await _sendFiles(chosen.files, caption: chosen.caption, shot: shot);
     } on PlatformException catch (e) {
       Logs().w('Камера или галерея не открылись', e);
       if (!mounted) return;
@@ -514,21 +588,37 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     List<Picked> files, {
     bool asIs = false,
     String caption = '',
+    bool shot = false,
   }) async {
-    if (files.isEmpty || !await _check()) return;
+    if (files.isEmpty) return;
+    if (!await _check()) {
+      return _keep(
+        (page) =>
+            page._sendFiles(files, asIs: asIs, caption: caption, shot: shot),
+      );
+    }
     final reply = _replyTo;
     if (mounted) setState(() => _replyTo = null);
     if (_scroll.hasClients) _scroll.jumpTo(0);
     final album = !asIs && files.length > 1
         ? room.client.generateUniqueTransactionId()
         : null;
+    void preparing(int left) =>
+        _preparing.value = {..._preparing.value, room.id: left};
+    // Подпись и цитата достаются первому, кто действительно ушёл.
+    var first = true;
+    final onWay = <Future<void>>[];
+    var heavy = 0;
     for (final (i, file) in files.indexed) {
+      preparing(files.length - i);
       try {
         final video = !asIs && isVideo(file);
         final lighter = video ? await Media.shrink(file.path) : null;
         // Размер проверяем до чтения: большое видео не влезет в память.
         if ((await lighter?.length() ?? await file.size()) > Media.limit) {
           if (mounted) showMessage(context, 'Файл больше 95 МБ не отправить');
+          if (lighter != null) unawaited(Media.forget(lighter.path));
+          if (shot) await _rescue([file]);
           continue;
         }
         final bytes = await (lighter?.readAsBytes() ?? file.read());
@@ -552,27 +642,39 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }
         unawaited(Media.forget(file.path));
         if (lighter != null) unawaited(Media.forget(lighter.path));
+        final lead = first;
+        first = false;
         final sending = _upload(
           id,
           () => room.sendFileEvent(
             full,
             thumbnail: small,
             txid: id,
-            inReplyTo: i == 0 ? reply : null,
+            inReplyTo: lead ? reply : null,
             extraContent: {
               albumKey: ?album,
-              if (i == 0 && caption.isNotEmpty) 'body': caption,
+              if (lead && caption.isNotEmpty) 'body': caption,
+              // Десять снимков звенят один раз, а не десять.
+              if (!lead) ...CallEvents.mark,
             },
           ),
         );
         // Снимки сразу видны в чате и сохранены на телефоне, а уходят по
-        // очереди. Большие файлы ждут друг друга, чтобы хватило памяти.
-        if (bytes.length > 8 * 1024 * 1024) await sending;
+        // очереди. Ждут друг друга только большие, чтобы хватило памяти.
+        onWay.add(sending);
+        heavy += bytes.length;
+        if (heavy > 60 * 1024 * 1024) {
+          await Future.wait(onWay);
+          onWay.clear();
+          heavy = 0;
+        }
       } catch (e) {
         Logs().w('Файл не открылся', e);
         if (mounted) showMessage(context, 'Файл не открылся: ${file.name}');
+        if (shot) await _rescue([file]);
       }
     }
+    preparing(0);
   }
 
   /// Не ушедшее остаётся в чате и уйдёт само, когда вернётся связь.
@@ -617,8 +719,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     if (await _check()) return _sendRecorded(voice);
-    _held[room.id] = voice;
-    if (mounted) showMessage(context, 'Голосовое уйдёт, когда вы ответите');
+    final kept = voice;
+    _keep((page) => page._sendRecorded(kept));
+  }
+
+  void _keep(Future<void> Function(_ChatPageState page) send) {
+    (_held[room.id] ??= []).add(send);
+    if (mounted) showMessage(context, 'Уйдёт, когда вы ответите внизу чата');
   }
 
   Future<void> _sendRecorded(Recorded voice) async {
@@ -903,6 +1010,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _typingTimer?.cancel();
     _keepDraft();
     _recorder.dispose();
+    if (VoicePlayer.instance.next == _nextVoice) {
+      VoicePlayer.instance.next = null;
+    }
     _setTyping(false);
     _timeline?.cancelSubscriptions();
     _input.dispose();
@@ -1026,6 +1136,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           right: 12,
                           child: _OngoingCall(room),
                         ),
+                        Positioned(
+                          bottom: MediaQuery.paddingOf(context).bottom + 12,
+                          left: 72,
+                          right: 72,
+                          child: ValueListenableBuilder(
+                            valueListenable: _preparing,
+                            builder: (_, all, _) =>
+                                _Preparing(all[room.id] ?? 0),
+                          ),
+                        ),
                         if (_farDown)
                           Positioned(
                             right: 12,
@@ -1103,7 +1223,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   child: _Bubble(
                     event: event,
                     edit: _editOf(event),
-                    reactions: reactions[event.eventId] ?? const {},
+                    reactions: _reactionsTo(
+                      albums[event.eventId] ?? [event],
+                      reactions,
+                    ),
                     onReact: (emoji) => _react(event, emoji),
                     onWhoReacted: _whoReacted,
                     onQuote: (id) => unawaited(_goTo(id)),
@@ -1158,6 +1281,38 @@ class _ToBottom extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Видео перед отправкой уменьшается, и это занимает время.
+class _Preparing extends StatelessWidget {
+  final int left;
+  const _Preparing(this.left);
+
+  @override
+  Widget build(BuildContext context) => left == 0
+      ? const SizedBox.shrink()
+      : Center(
+          child: _Pill(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    left == 1
+                        ? 'Готовим к отправке'
+                        : 'Готовим к отправке: $left',
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
 }
 
 /// В группе разговор можно застать на середине.

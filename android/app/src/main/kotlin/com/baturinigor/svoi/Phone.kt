@@ -9,15 +9,23 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -27,6 +35,7 @@ import java.lang.ref.WeakReference
 /// семейным сервером. Экран может быть закрыт, приложение при этом одно.
 @SuppressLint("StaticFieldLeak") // Хранится только контекст приложения.
 object Phone {
+    const val ENGINE = "svoi"
     const val OPEN = "room"
     const val ANSWER = "answer"
     const val CALL = "call"
@@ -38,6 +47,7 @@ object Phone {
     private var engine: FlutterEngine? = null
     private var channel: MethodChannel? = null
     private var ear: PowerManager.WakeLock? = null
+    private var melody: Ringtone? = null
     private var ready = false
     private val waiting = mutableListOf<Pair<String, Map<String, Any?>>>()
     private var screen = WeakReference<MainActivity>(null)
@@ -83,6 +93,7 @@ object Phone {
         }
         fresh.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         engine = fresh
+        FlutterEngineCache.getInstance().put(ENGINE, fresh)
         return fresh
     }
 
@@ -121,6 +132,7 @@ object Phone {
                 id,
                 call.argument<String>("name").orEmpty(),
                 call.argument<Boolean>("video") ?: false,
+                call.argument<Boolean>("ring") ?: true,
             )
             "answered" -> hush(id)
             "ended" -> {
@@ -132,8 +144,49 @@ object Phone {
 
     private fun hush(id: String) {
         if (ringing != id) return
+        melody?.stop()
+        melody = null
+        vibrator().cancel()
         ringing = null
         notices.cancel(RINGING)
+    }
+
+    private fun vibrator(): Vibrator =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(VibratorManager::class.java).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Vibrator::class.java)
+        }
+
+    /// Звонит как обычный телефон: его мелодией, его громкостью и с учётом
+    /// режима без звука.
+    private fun ring() {
+        val mode = context.getSystemService(AudioManager::class.java).ringerMode
+        val voice = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        if (mode == AudioManager.RINGER_MODE_NORMAL) {
+            melody?.stop()
+            melody = RingtoneManager.getRingtone(
+                context,
+                RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+            )?.apply {
+                audioAttributes = voice
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
+                play()
+            }
+        }
+        if (mode == AudioManager.RINGER_MODE_SILENT) return
+        val pattern = longArrayOf(0, 900, 900)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator().vibrate(VibrationEffect.createWaveform(pattern, 0), voice)
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator().vibrate(pattern, 0, voice)
+        }
     }
 
     /// Разрешение на уведомления и на работу в спящем режиме. Второе система
@@ -202,8 +255,9 @@ object Phone {
         )
     }
 
-    private fun incoming(id: String, name: String, video: Boolean) {
+    private fun incoming(id: String, name: String, video: Boolean, loud: Boolean) {
         ringing = id
+        if (loud) ring()
         val decline = PendingIntent.getService(
             context,
             id.hashCode(),

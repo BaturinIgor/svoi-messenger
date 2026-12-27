@@ -10,6 +10,13 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 abstract class CallService {
   static const _channel = MethodChannel('svoi/call');
   static String? _last;
+  static Future<void> Function()? _again;
+
+  /// Повторяет последнюю просьбу: после разрешения на микрофон или камеру
+  /// система относится к ней иначе.
+  static Future<void> again() async {
+    if (_last != null) await _again?.call();
+  }
 
   static Future<void> update({
     required String name,
@@ -21,7 +28,8 @@ abstract class CallService {
     _last = state;
     // У уха экран гасит датчик, иначе разговор виден и не должен гаснуть.
     await _quietly(() => WakelockPlus.toggle(enable: !atEar));
-    await _native('start', {'name': name, 'video': video});
+    _again = () => _native('start', {'name': name, 'video': video});
+    await _again!();
     await _native('ear', {'on': atEar});
   }
 

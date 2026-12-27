@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
@@ -15,6 +16,9 @@ import 'photos.dart';
 abstract class Media {
   /// Больше сервер не принимает.
   static const limit = 95 * 1024 * 1024;
+
+  static Future<Directory> folder() async =>
+      (await _folder()).create(recursive: true);
 
   static Future<Directory> _folder() async =>
       Directory(p.join((await getTemporaryDirectory()).path, 'open'));
@@ -34,7 +38,13 @@ abstract class Media {
   static Future<void> forget(String path) async {
     if (kIsWeb || path.isEmpty) return;
     try {
-      if (!p.isWithin((await getTemporaryDirectory()).path, path)) return;
+      // iPhone кладёт выбранное и в свою временную папку, не только в нашу.
+      if (![
+        (await getTemporaryDirectory()).path,
+        Directory.systemTemp.path,
+      ].any((folder) => p.isWithin(folder, path))) {
+        return;
+      }
       await File(path).delete();
     } on FileSystemException {
       // Уже стёрта.
@@ -42,6 +52,33 @@ abstract class Media {
   }
 
   static const _files = MethodChannel('svoi/files');
+
+  /// iPhone даёт время дослать файл, если приложение свернули.
+  static void busy(bool on) {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    unawaited(
+      _files
+          .invokeMethod<void>('busy', {'on': on})
+          .catchError((Object e) => Logs().w('Время на отправку не дали', e)),
+    );
+  }
+
+  /// Папка для ждущих и загруженных файлов. Временную систему может очистить,
+  /// и неотправленное видео пропало бы.
+  static Future<Directory> storage() async {
+    final folder = Directory(
+      p.join((await getApplicationSupportDirectory()).path, 'files'),
+    );
+    await folder.create(recursive: true);
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      try {
+        await _files.invokeMethod<void>('local', {'path': folder.path});
+      } catch (e) {
+        Logs().w('Папка попадёт в резервную копию', e);
+      }
+    }
+    return folder;
+  }
 
   /// Показывает файл. false: на этом телефоне открыть его нечем.
   static Future<bool> show(File file) async =>

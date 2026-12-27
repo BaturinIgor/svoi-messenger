@@ -106,11 +106,12 @@ class E2EEManager {
             await event.track.stop();
             return;
           }
-          final frameCryptor = await _addRtpReceiver(
-            receiver: event.track.receiver!,
-            identity: event.participant.identity,
-            sid: event.publication.sid,
-          );
+          final frameCryptor = _receiver(event.participant.identity, event.publication.sid) ??
+              await _addRtpReceiver(
+                receiver: event.track.receiver!,
+                identity: event.participant.identity,
+                sid: event.publication.sid,
+              );
           if (kIsWeb) {
             await frameCryptor.updateCodec(codec.toLowerCase());
           }
@@ -163,6 +164,25 @@ class E2EEManager {
     _earlyKeys[track] = _frameCryptors.keys.firstWhere(
       (key) => key[participant.identity] == cid,
     );
+  }
+
+  FrameCryptor? _receiver(String identity, String sid) {
+    for (final MapEntry(:key, :value) in _frameCryptors.entries) {
+      if (key[identity] == sid) return value;
+    }
+    return null;
+  }
+
+  /// СВОИ: ставит расшифровщик до того, как дорожка зазвучит. Иначе первые
+  /// мгновения сервер мог бы проиграть собеседнику открытый звук.
+  @internal
+  Future<void> protectReceiver({
+    required RTCRtpReceiver receiver,
+    required String identity,
+    required String sid,
+  }) async {
+    if (_receiver(identity, sid) != null) return;
+    await _addRtpReceiver(receiver: receiver, identity: identity, sid: sid);
   }
 
   Future<void> ratchetKey({String? participantId, int? keyIndex}) async {

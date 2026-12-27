@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:family_messenger/net.dart';
@@ -60,5 +61,37 @@ void main() {
     server.gates.single.complete();
     await next;
     expect(server.sizes, [20]);
+  });
+
+  group('сервер не выдаёт свой текст за недосланный', () {
+    const key = 'com.famedly.famedlysdk.message_sending_status';
+    Object? cleaned(String text) =>
+        jsonDecode(utf8.decode(Net.cleanEvents(utf8.encode(text))));
+
+    test('пометка убирается на любой глубине', () {
+      expect(
+        cleaned('{"a":[{"unsigned":{"$key":0,"age":1}}],"b":{"$key":-1}}'),
+        {
+          'a': [
+            {
+              'unsigned': {'age': 1},
+            },
+          ],
+          'b': <String, Object?>{},
+        },
+      );
+    });
+
+    test('и когда её спрятали за кодами знаков', () {
+      final hidden = key.replaceFirst('c', r'\u0063');
+      expect(cleaned('{"$hidden":0,"c":2}'), {'c': 2});
+    });
+
+    test('обычный ответ и не JSON не меняются', () {
+      for (final text in ['{"body":"привет"}', 'не json $key']) {
+        final bytes = utf8.encode(text);
+        expect(Net.cleanEvents(bytes), same(bytes));
+      }
+    });
   });
 }

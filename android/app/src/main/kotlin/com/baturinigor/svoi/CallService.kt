@@ -33,8 +33,6 @@ class CallService : Service() {
         return START_NOT_STICKY
     }
 
-    override fun onTaskRemoved(rootIntent: Intent?) = stopSelf()
-
     private fun kind(video: Boolean): Int {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0
         val camera = video && granted(Manifest.permission.CAMERA)

@@ -67,4 +67,17 @@ void main() {
     book.rememberDevice('ключ', '@chuzhoy:s');
     expect(book.ownerOf('ключ'), '@mama:s');
   });
+
+  test('от кого пришёл ключ сообщений, помнится после сохранения', () {
+    final book = TrustBook()..rememberBackdated('письмо');
+    expect(book.rememberReceived('чат', 's1', 'мама'), isTrue);
+    expect(book.rememberReceived('чат', 's1', 'мама'), isFalse);
+    final again = TrustBook.fromJson(
+      jsonDecode(jsonEncode(book.toJson())) as Map<String, Object?>,
+    );
+    expect(again.receivedFrom('чат', 's1'), 'мама');
+    expect(again.receivedFrom('другой', 's1'), isNull);
+    expect(again.isBackdated('письмо'), isTrue);
+    expect(again.isBackdated('другое'), isFalse);
+  });
 }

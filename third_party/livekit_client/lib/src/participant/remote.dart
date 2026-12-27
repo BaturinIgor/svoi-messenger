@@ -29,6 +29,7 @@ import '../track/remote/audio.dart';
 import '../track/remote/remote.dart';
 import '../track/remote/video.dart';
 import '../types/other.dart';
+import '../utils.dart' show isAV1Codec;
 import 'participant.dart';
 
 /// Result of creating a RemoteParticipant with all its initial data populated.
@@ -246,6 +247,15 @@ class RemoteParticipant extends Participant<RemoteTrackPublication> {
     if (pub.kind == TrackType.AUDIO && lkPlatformIs(PlatformType.web)) {
       if (audioOutputOptions.deviceId != null) {
         (track as RemoteAudioTrack).setSinkId(audioOutputOptions.deviceId!);
+      }
+    }
+
+    // СВОИ: до расшифровщика дорожка молчит.
+    final encryption = room.e2eeManager;
+    if (encryption != null && receiver != null) {
+      mediaTrack.enabled = false;
+      if (!isAV1Codec(pub.mimeType.split('/').last)) {
+        await encryption.protectReceiver(receiver: receiver, identity: identity, sid: pub.sid);
       }
     }
 

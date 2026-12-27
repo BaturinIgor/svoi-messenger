@@ -41,12 +41,61 @@ class Guard extends ChangeNotifier {
     if (_book.since == null) await _startNow();
   }
 
+  /// Слушает ключи и сообщения с сервера. [seen]: этот телефон уже получал
+  /// переписку раньше, то есть первая порция не история.
+  void listen({required bool seen}) {
+    var live = seen;
+    _client.onToDeviceEvent.stream.listen((event) {
+      if (event.type != EventTypes.RoomKey) return;
+      final from = event.encryptedContent?.tryGet<String>('sender_key');
+      final room = event.content.tryGet<String>('room_id');
+      final session = event.content.tryGet<String>('session_id');
+      if (from == null || room == null || session == null) return;
+      if (!_book.rememberReceived(room, session, from)) return;
+      _saveSoon();
+      if (_genuine.containsValue(Origin.unsure)) {
+        _forgetOrigins();
+        notifyListeners();
+      }
+    });
+    _client.onSync.stream.listen((sync) {
+      if (!live) {
+        live = true;
+        return;
+      }
+      final since = _book.since?.subtract(const Duration(hours: 1));
+      if (since == null) return;
+      for (final joined in sync.rooms?.join?.values ?? <JoinedRoomUpdate>[]) {
+        for (final event in joined.timeline?.events ?? <MatrixEvent>[]) {
+          if (event.type == EventTypes.Encrypted &&
+              event.originServerTs.isBefore(since)) {
+            _book.rememberBackdated(event.eventId);
+            _saveSoon();
+          }
+        }
+      }
+    });
+    _client.onLoginStateChanged.stream.listen((state) {
+      if (state == LoginState.loggedOut) live = false;
+    });
+  }
+
+  Timer? _saveTimer;
+
+  /// Ключи приходят пачками, записывать каждый отдельно незачем.
+  void _saveSoon() => _saveTimer ??= Timer(const Duration(seconds: 1), () {
+    _saveTimer = null;
+    unawaited(_save());
+  });
+
   Future<void> _startNow() {
     _book.since = DateTime.now();
     return _save();
   }
 
   Future<void> forget() async {
+    _saveTimer?.cancel();
+    _saveTimer = null;
     _book = TrustBook();
     _rooms.clear();
     _genuine.clear();
@@ -68,6 +117,12 @@ class Guard extends ChangeNotifier {
   bool isVerified(String person) => _book.isVerified(person, keyOf(person));
 
   bool isChanged(String person) => _book.isChanged(person, keyOf(person));
+
+  /// Можно ли писать, не дожидаясь новой проверки. Ключи всё равно получат
+  /// только закреплённые люди, поэтому проверка здесь для человека, а не для
+  /// защиты.
+  bool ready(Room room) =>
+      room.encrypted && (_rooms[room.id]?.ok ?? _book.knows(room.id));
 
   /// Последний итог проверки, для показа на экране.
   RoomTrust? of(Room room) => _rooms[room.id];
@@ -118,10 +173,23 @@ class Guard extends ChangeNotifier {
       if (key != null && !key.blocked) await key.setBlocked(true);
     }
     if (jsonEncode(_book) != before) await _save();
+    for (final person in people) {
+      await _vouch(person);
+    }
     if (trust.changed.isNotEmpty) _forgetOrigins();
     _rooms[room.id] = trust;
     notifyListeners();
     return trust;
+  }
+
+  /// Библиотека отдаёт ключи сообщений только людям с отметкой о доверии, а
+  /// ставится она лишь закреплённому в книге ключу. Поэтому человек, которого
+  /// сервер добавит в последний миг, ничего не прочитает.
+  Future<void> _vouch(String person) async {
+    final key = _master(person);
+    if (key == null) return;
+    final pinned = _book.isPinned(person, key.ed25519Key);
+    if (key.directVerified != pinned) await key.setVerified(pinned, false);
   }
 
   void _forgetOrigins() {
@@ -152,6 +220,7 @@ class Guard extends ChangeNotifier {
         ? _book.acceptKey(person, value)
         : _book.setVerified(person, value, verified);
     if (key.blocked) await key.setBlocked(false);
+    await _vouch(person);
     await _save();
     _forgetOrigins();
     for (final id in _rooms.keys.toList()) {
@@ -235,16 +304,20 @@ class Guard extends ChangeNotifier {
     final keys = _client.encryption?.keyManager;
     if (session == null || keys == null) return Origin.unsure;
     final found = await keys.loadInboundGroupSession(event.room.id, session);
-    final senderKey = found?.senderKey;
+    final received = _book.receivedFrom(event.room.id, session);
+    final senderKey = received ?? found?.senderKey;
     if (found == null || senderKey == null || senderKey.isEmpty) {
       return Origin.unsure;
     }
     // Ключ из резервной копии: положить её мог и сервер, вместе с чужим
     // именем. Для истории до входа другого источника нет, для новых
     // сообщений это повод не верить.
-    final copied = found.content.containsKey('sender_key');
+    final copied = received == null && found.content.containsKey('sender_key');
     final since = _book.since;
-    if (copied && since != null && event.originServerTs.isAfter(since)) {
+    if (copied &&
+        since != null &&
+        (event.originServerTs.isAfter(since) ||
+            _book.isBackdated(event.eventId))) {
       return Origin.unsure;
     }
     final known = _book.ownerOf(senderKey);
@@ -259,7 +332,13 @@ class Guard extends ChangeNotifier {
     // Устройство могли давно удалить: для старых сообщений это не подмена.
     if (device == null) return copied ? Origin.genuine : Origin.unsure;
     if (device.userId != event.senderId || !_signed(device)) return Origin.fake;
-    if (isChanged(event.senderId)) return Origin.unsure;
+    // Первый звонок или сообщение в чате, который ещё не открывали: ключи
+    // закрепляются так же, как при открытии.
+    if (!_book.knows(event.room.id)) await check(event.room);
+    // Запоминать можно только устройство человека, чей ключ уже закреплён.
+    if (!_book.isPinned(event.senderId, keyOf(event.senderId))) {
+      return Origin.unsure;
+    }
     if (_book.rememberDevice(senderKey, event.senderId)) await _save();
     return Origin.genuine;
   }

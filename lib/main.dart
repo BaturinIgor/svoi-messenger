@@ -22,7 +22,11 @@ import 'ui/widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  // Ждать нельзя: Android отвечает на это только экрану, а приложение
+  // запускается и без него, чтобы принимать сообщения и звонки.
+  unawaited(
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]),
+  );
   await initializeDateFormatting('ru');
   await lk.LiveKitClient.initialize();
   await Future.wait([Prefs.instance.load(), Stickers.instance.load()]);
@@ -53,6 +57,19 @@ class _SvoiAppState extends State<SvoiApp> {
     Calls.instance.notice.addListener(_showNotice);
     Phone.instance.wanted.addListener(_openWanted);
     Session.instance.addListener(_openWanted);
+    Session.instance.addListener(_onStage);
+  }
+
+  Stage _stage = Session.instance.stage;
+
+  /// После выхода из аккаунта открытые чаты не остаются поверх приветствия.
+  void _onStage() {
+    final now = Session.instance.stage;
+    if (now == _stage) return;
+    _stage = now;
+    if (now == Stage.welcome) {
+      _navigator.currentState?.popUntil((route) => route.isFirst);
+    }
   }
 
   /// Открывает чат из уведомления, как только переписка готова.

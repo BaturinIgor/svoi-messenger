@@ -7,20 +7,47 @@ import UIKit
 final class Files: NSObject, QLPreviewControllerDataSource {
   private let channel: FlutterMethodChannel
   private var shown: URL?
+  private weak var preview: UIViewController?
+  private var busy = UIBackgroundTaskIdentifier.invalid
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "svoi/files", binaryMessenger: messenger)
     super.init()
+    // Открытый файл не должен остаться поверх замка.
+    NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+    ) { [weak self] _ in self?.preview?.dismiss(animated: false) }
     channel.setMethodCallHandler { [weak self] request, result in
       let args = request.arguments as? [String: Any]
+      if request.method == "busy" {
+        self?.work(args?["on"] as? Bool ?? false)
+        return result(nil)
+      }
       guard let self, let path = args?["path"] as? String else { return result(nil) }
       let file = URL(fileURLWithPath: path)
       switch request.method {
       case "open": result(self.open(file))
       case "shrink": self.shrink(file, result)
+      case "local":
+        // Переписка вернётся с сервера, в копию iCloud ей не нужно.
+        var folder = file
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
+        result(nil)
       default: result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  /// Просит iOS дать дослать начатое, когда приложение свернули.
+  private func work(_ on: Bool) {
+    if busy != .invalid {
+      UIApplication.shared.endBackgroundTask(busy)
+      busy = .invalid
+    }
+    guard on else { return }
+    busy = UIApplication.shared.beginBackgroundTask { [weak self] in self?.work(false) }
   }
 
   private func open(_ file: URL) -> Bool {
@@ -33,6 +60,7 @@ final class Files: NSObject, QLPreviewControllerDataSource {
     let preview = QLPreviewController()
     preview.dataSource = self
     top.present(preview, animated: true)
+    self.preview = preview
     return true
   }
 

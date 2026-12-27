@@ -55,10 +55,15 @@ class Invite {
 
   static Invite? parse(String raw) {
     final found = RegExp(r'\s').hasMatch(raw.trim())
-        ? _inside.firstMatch(raw)?.group(0)
+        // Приглашение стоит в конце, перед ним в письме бывают другие ссылки.
+        ? _inside.allMatches(raw).lastOrNull?.group(0)
         : null;
     var text = (found ?? raw).trim().replaceFirst(RegExp(r'^https?://'), '');
-    text = text.replaceFirst('/#', '/').replaceAll(RegExp(r'\s'), '');
+    text = text
+        .replaceFirst('/#', '/')
+        .replaceAll(RegExp(r'\s'), '')
+        // Точку или скобку после ссылки поставил тот, кто писал письмо.
+        .replaceFirst(RegExp(r'[.,;:!?)»"]+$'), '');
     final slash = text.indexOf('/');
     if (slash <= 0 || slash == text.length - 1) return null;
     final server = text.substring(0, slash).toLowerCase();
@@ -83,6 +88,31 @@ class IssuedInvite {
       '2. Нажми «У меня есть приглашение».\n'
       '3. Вставь это сообщение целиком:\n\n'
       '$text';
+}
+
+/// Библиотека стирает переписку при любой ошибке запуска, даже если файл всего
+/// лишь не прочитался с первого раза. Здесь она остаётся до следующей попытки.
+class _Client extends Client {
+  _Client(
+    super.clientName, {
+    required super.database,
+    required super.httpClient,
+    required super.roomPreviewLastEvents,
+    required super.sendTimelineEventTimeout,
+    required super.nativeImplementations,
+    required super.shareKeysWith,
+    required super.onSoftLogout,
+  });
+
+  @override
+  Future<void> clear({
+    SessionClearReason reason = SessionClearReason.unspecified,
+  }) async {
+    if (reason != SessionClearReason.initFailed) {
+      return super.clear(reason: reason);
+    }
+    accessToken = null;
+  }
 }
 
 class Session extends ChangeNotifier {
@@ -113,6 +143,7 @@ class Session extends ChangeNotifier {
       if (!_opened) await _open(onOpen);
       _opened = true;
       await client.init(waitForFirstSync: false);
+      guard.listen(seen: client.prevBatch != null);
     } catch (e, s) {
       Logs().e('Приложение не запустилось', e, s);
       setupError =
@@ -134,7 +165,7 @@ class Session extends ChangeNotifier {
     await Media.clear();
     // Подробный журнал библиотеки содержит ключи звонков, поэтому он выключен.
     Logs().level = Level.warning;
-    client = Client(
+    client = _Client(
       'Свои',
       database: await _openDatabase(),
       httpClient: Net(plainClient()),
@@ -145,11 +176,12 @@ class Session extends ChangeNotifier {
       // заканчивалась, и вместо снимка вечно крутилось ожидание. Шифрует код
       // на Rust, даже большое фото занимает у него доли секунды.
       nativeImplementations: NativeImplementations.dummy,
-      // Ключи сообщений получают только устройства, которые подтвердил сам
-      // владелец. Иначе сервер мог бы подключить к переписке своё.
-      shareKeysWith: ShareKeysWith.crossVerified,
+      // Ключи сообщений получают только закреплённые люди (см. Guard) и только
+      // их подтверждённые устройства. Сервер не подключит к переписке своё.
+      shareKeysWith: ShareKeysWith.verifiedOnly,
       onSoftLogout: (client) => client.refreshAccessToken(),
     );
+    Net.onBusy = Media.busy;
     await guard.load();
     client.onUiaRequest.stream.listen(_confirmWithPassword);
     client.onSync.stream.listen((_) => _acceptInvites());
@@ -159,8 +191,9 @@ class Session extends ChangeNotifier {
         unawaited(VoicePlayer.instance.stop());
         unawaited(Media.clear());
       }
+      // Телефон могли отключить с другого: следов остаться не должно и тогда.
       if (state == LoginState.loggedOut && stage != Stage.loading) {
-        _go(Stage.welcome);
+        unawaited(_wipe());
       }
     });
     onOpen();
@@ -173,7 +206,7 @@ class Session extends ChangeNotifier {
       'svoi',
       database: await _openEncrypted('${dir.path}/svoi.db'),
       maxFileSize: 100 * 1024 * 1024,
-      fileStorageLocation: (await getApplicationCacheDirectory()).uri,
+      fileStorageLocation: (await Media.storage()).uri,
       deleteFilesAfterDuration: const Duration(days: 30),
     );
   }
@@ -262,7 +295,13 @@ class Session extends ChangeNotifier {
         );
       }
     } on MatrixException catch (e) {
-      throw UserError(_explain(e));
+      // Связь могла оборваться сразу после регистрации: логин занят нами же.
+      if (e.errcode != 'M_USER_IN_USE' || !await _isMine(login, password)) {
+        throw UserError(_explain(e));
+      }
+    } catch (e) {
+      if (!_isNetwork(e)) rethrow;
+      throw const UserError('Нет связи с сервером. Попробуйте ещё раз.');
     }
     _password = password;
     try {
@@ -274,6 +313,20 @@ class Session extends ChangeNotifier {
     }
     outbox.listen();
     await _afterLogin(fresh: true);
+  }
+
+  Future<bool> _isMine(String login, String password) async {
+    try {
+      await client.login(
+        LoginType.mLoginPassword,
+        identifier: AuthenticationUserIdentifier(user: login),
+        password: password,
+        initialDeviceDisplayName: _deviceName,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> login({
@@ -291,6 +344,9 @@ class Session extends ChangeNotifier {
       );
     } on MatrixException catch (e) {
       throw UserError(_explain(e, login: true));
+    } catch (e) {
+      if (!_isNetwork(e)) rethrow;
+      throw const UserError('Нет связи с сервером. Попробуйте ещё раз.');
     }
     _password = password;
     outbox.listen();
@@ -318,7 +374,7 @@ class Session extends ChangeNotifier {
           e.requireAdditionalAuthentication
               ? 'Приглашение уже использовано или устарело. Попросите новое.'
               : 'Приглашение не подошло. Попросите новое.',
-        _ => 'Сервер ответил: ${e.errorMessage}',
+        _ => 'Сервер не принял запрос. Попробуйте ещё раз чуть позже.',
       };
 
   /// Готовит шифрование. Пока оно не готово, чаты не показываются: иначе
@@ -404,11 +460,18 @@ class Session extends ChangeNotifier {
   Future<void> restoreKey(String key) async {
     final clean = key.trim();
     try {
-      await client.restoreCryptoIdentity(clean);
+      // Прошлая попытка могла оборваться уже после того, как ключ подошёл.
+      final done =
+          clean == await secureStore.read(key: _recoveryKey) &&
+          (await client.getCryptoIdentityState()).connected;
+      if (!done) await client.restoreCryptoIdentity(clean);
     } catch (e) {
       Logs().w('Ключ не подошёл', e);
       if (_isNetwork(e)) {
         throw const UserError('Нет связи с сервером. Попробуйте ещё раз.');
+      }
+      if (e is MatrixException) {
+        throw const UserError('Сервер не ответил как надо. Попробуйте позже.');
       }
       throw const WrongKey();
     }
@@ -442,6 +505,8 @@ class Session extends ChangeNotifier {
       Logs().w('Телефон не отключился', e);
       throw _isNetwork(e)
           ? const UserError('Нет связи с сервером. Попробуйте ещё раз.')
+          : e is MatrixException && e.errcode == 'M_LIMIT_EXCEEDED'
+          ? UserError(_explain(e))
           : const UserError('Пароль не подошёл.');
     } finally {
       _password = null;
@@ -478,18 +543,26 @@ class Session extends ChangeNotifier {
     } finally {
       // Библиотека стирает переписку, даже если сервер не ответил. Ключ от неё
       // остаться не должен.
-      if (!client.isLogged()) {
-        await secureStore.delete(key: _recoveryKey);
-        await secureStore.delete(key: _keyConfirmed);
-        await guard.forget();
-        await AppLock.instance.forget();
-        Prefs.instance.forgetPerson();
-        recoveryKey = null;
-        isAdmin = false;
-        _go(Stage.welcome);
-      }
+      if (!client.isLogged()) await _wipe();
     }
   }
+
+  Future<void>? _wiping;
+
+  Future<void> _wipe() => _wiping ??= () async {
+    await Phone.instance.leave();
+    if (Calls.instance.current != null) await Calls.instance.hangUp();
+    for (final key in const [_recoveryKey, _keyConfirmed]) {
+      await secureStore.delete(key: key);
+    }
+    await guard.forget();
+    await AppLock.instance.forget();
+    Prefs.instance.forgetPerson();
+    recoveryKey = null;
+    _password = null;
+    isAdmin = false;
+    _go(Stage.welcome);
+  }().whenComplete(() => _wiping = null);
 
   /// Чаты семьи. Служебную комнату управления сервером не показываем.
   List<Room> get chats => [
@@ -528,15 +601,22 @@ class Session extends ChangeNotifier {
   /// Все, кто зарегистрирован на семейном сервере, кроме меня и служебных.
   Future<List<Profile>> people() async {
     final found = await client.searchUserDirectory('', limit: 200);
-    return found.results
-        .where(
-          (p) => p.userId != client.userID && p.userId.localpart != 'conduit',
-        )
-        .toList()
-      ..sort(
-        (a, b) => nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase()),
-      );
+    return _people =
+        found.results
+            .where(
+              (p) =>
+                  p.userId != client.userID && p.userId.localpart != 'conduit',
+            )
+            .toList()
+          ..sort(
+            (a, b) =>
+                nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase()),
+          );
   }
+
+  /// Последний известный список: без связи показывать пустоту незачем.
+  List<Profile> _people = const [];
+  List<Profile> get knownPeople => _people;
 
   static String nameOf(Profile p) => p.displayName ?? p.userId.localpart;
 
@@ -593,7 +673,7 @@ class Session extends ChangeNotifier {
           .timeout(const Duration(seconds: 20)),
     );
     if (answer.statusCode != 200) {
-      throw UserError('Сервер отказал: ${answer.statusCode}');
+      throw const UserError('Сервер не ответил как надо. Попробуйте позже.');
     }
     return jsonDecode(utf8.decode(answer.bodyBytes)) as Map<String, Object?>;
   }

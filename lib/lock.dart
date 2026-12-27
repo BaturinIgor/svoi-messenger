@@ -25,15 +25,28 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   /// Приложение видно в списке открытых: переписку надо прикрыть.
   bool covered = false;
   bool _asking = false;
+  int _question = 0;
   DateTime? _leftAt;
+
+  /// Почему не открылось. null, если человек просто передумал.
+  String? problem;
+
+  static bool get _onScreen =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   Future<void> start() async {
     WidgetsBinding.instance.addObserver(this);
     if (kIsWeb) return;
+    // Замок держится на сохранённом решении хозяина. Спросить сам телефон
+    // можно не всегда: без экрана Android отвечает, что блокировки нет.
+    enabled = locked = await _wanted();
     available = await _supported();
-    enabled = available && await _wanted();
-    locked = enabled;
     notifyListeners();
+  }
+
+  Future<void> _lookAgain() async {
+    available = await _supported();
+    if (available) notifyListeners();
   }
 
   Future<bool> _wanted() async {
@@ -55,6 +68,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
 
   /// После первого входа блокировка включается сама, если телефон её умеет.
   Future<void> enableByDefault() async {
+    if (!available && !kIsWeb) available = await _supported();
     if (!available || await secureStore.read(key: _place) != null) return;
     await _write(true);
   }
@@ -89,6 +103,8 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> confirm(String reason) async {
     if (_asking) return false;
     _asking = true;
+    problem = null;
+    final question = ++_question;
     try {
       return await _auth.authenticate(
         localizedReason: reason,
@@ -101,18 +117,37 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
           ),
         ],
       );
+    } on LocalAuthException catch (e) {
+      problem = switch (e.code) {
+        LocalAuthExceptionCode.userCanceled ||
+        LocalAuthExceptionCode.systemCanceled ||
+        LocalAuthExceptionCode.timeout ||
+        LocalAuthExceptionCode.authInProgress => null,
+        LocalAuthExceptionCode.temporaryLockout ||
+        LocalAuthExceptionCode.biometricLockout =>
+          'Слишком много попыток. Подождите минуту или разблокируйте '
+              'телефон кодом.',
+        _ => 'Телефон не смог проверить, что это вы. Попробуйте ещё раз.',
+      };
+      return false;
     } catch (_) {
+      problem = 'Телефон не смог проверить, что это вы. Попробуйте ещё раз.';
       return false;
     } finally {
-      _asking = false;
-      _leftAt = null;
+      if (question == _question) {
+        _asking = false;
+        _leftAt = null;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> unlock() async {
-    if (!locked) return;
+    if (!locked || !_onScreen) return;
     // Человек убрал блокировку с телефона: впустить можно, проверять нечем.
-    final open = !await _supported() || await confirm('Открыть «Свои»');
+    // Без экрана этот же ответ ничего не значит, поэтому он проверен и после.
+    final open =
+        !await _supported() && _onScreen || await confirm('Открыть «Свои»');
     if (!open) return;
     locked = false;
     notifyListeners();
@@ -121,7 +156,14 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final visible = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.detached) {
+      // Экран уничтожен вместе с вопросом, ответа на него уже не будет.
+      _asking = false;
+      _question++;
+      if (enabled) locked = true;
+    }
     if (visible) {
+      if (!available && !kIsWeb) unawaited(_lookAgain());
       final left = _leftAt;
       // Не уходили, только закрылся запрос отпечатка: снова спрашивать незачем.
       if (enabled &&

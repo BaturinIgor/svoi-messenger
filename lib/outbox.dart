@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:matrix/matrix.dart';
 
+import 'calls.dart' show CallEvents;
 import 'guard.dart';
 import 'net.dart';
 
@@ -58,7 +59,9 @@ class Outbox {
     final events = await _client.database.getEventList(room, onlySending: true);
     final stuck = [
       for (final event in events)
-        if (!event.status.isSent && !Net.isActive(_idOf(event)))
+        if (event.senderId == _client.userID &&
+            !event.status.isSent &&
+            !Net.isActive(_idOf(event)))
           if (event.status.isError ||
               // Приложение закрыли посреди отправки.
               !room.sendingQueueEventsByTxId.contains(_idOf(event)))
@@ -67,8 +70,14 @@ class Outbox {
     if (stuck.isEmpty || !(await _guard.check(room)).ok) return;
     for (final event in stuck) {
       final id = _idOf(event);
-      if (Net.isCancelled(id)) {
-        await event.cancelSend();
+      // Вызов, который не ушёл вовремя, никому уже не нужен.
+      if (Net.isCancelled(id) ||
+          const {
+            CallEvents.start,
+            CallEvents.join,
+            CallEvents.decline,
+          }.contains(event.type)) {
+        await _drop(event);
         continue;
       }
       final tries = _tries[id] = (_tries[id] ?? 0) + 1;
@@ -87,7 +96,7 @@ class Outbox {
     } catch (_) {
       if (!Net.isCancelled(id)) rethrow;
       final event = await room.getEventById(EventId(id));
-      if (event != null && !event.status.isSent) await event.cancelSend();
+      if (event != null && !event.status.isSent) await _drop(event);
     }
   }
 
@@ -100,10 +109,16 @@ class Outbox {
       // считает ошибкой.
       // ignore: invalid_use_of_internal_member
       event.status = EventStatus.error;
-      return await Net.sending(id, event.sendAgain) != null;
+      // Библиотека повторяет всё как обычное сообщение: реакция превратилась
+      // бы в пустой пузырь.
+      final again = event.type == EventTypes.Message
+          ? event.sendAgain
+          : () =>
+                event.room.sendEvent(event.content, type: event.type, txid: id);
+      return await Net.sending(id, again) != null;
     } catch (e) {
       if (Net.isCancelled(id)) {
-        await event.cancelSend();
+        await _drop(event);
         return true;
       }
       Logs().w('Повтор не удался', e);
@@ -114,6 +129,15 @@ class Outbox {
   /// Убирает сообщение, которое ещё не ушло.
   Future<void> cancel(Event event) async {
     Net.cancel(_idOf(event));
+    await _drop(event);
+  }
+
+  Future<void> _drop(Event event) async {
     await event.cancelSend();
+    for (final kind in const ['file', 'thumbnail']) {
+      await _client.database.deleteFile(
+        Uri(scheme: 'cache', host: kind, path: _idOf(event)),
+      );
+    }
   }
 }

@@ -232,7 +232,8 @@ class Phone {
     await _tell('clear', {'room': room.id, 'unread': unread});
   }
 
-  Future<void> incoming(ActiveCall call) => _tell('incoming', _about(call));
+  Future<void> incoming(ActiveCall call) =>
+      _tell('incoming', {..._about(call), 'ring': Prefs.instance.ringtone});
   Future<void> outgoing(ActiveCall call) => _tell('outgoing', _about(call));
   Future<void> answered(ActiveCall call) => _tell('answered', _about(call));
   Future<void> talking(ActiveCall call) => _tell('talking', _about(call));

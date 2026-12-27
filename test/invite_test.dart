@@ -9,6 +9,7 @@ void main() {
       ' https://Dom.example/abcd-1234 ',
       'https://dom.example/#abcd-1234',
       'Привет! Вот приглашение: dom.example/abcd-1234 Жду тебя',
+      'Ставь apps.apple.com/app и вставь dom.example/abcd-1234.',
     ]) {
       final invite = Invite.parse(text);
       expect(invite?.server, 'dom.example', reason: text);

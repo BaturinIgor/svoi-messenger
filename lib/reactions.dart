@@ -1,5 +1,7 @@
 import 'package:matrix/matrix.dart';
 
+import 'calls.dart' show CallEvents;
+
 /// Реакции идут зашифрованными сообщениями: обычные реакции Matrix сервер
 /// видит открыто и мог бы подставить свои.
 abstract class Reactions {
@@ -27,5 +29,9 @@ abstract class Reactions {
   }
 
   static Future<void> send(Room room, String target, String emoji) =>
-      room.sendEvent(content(target, emoji), type: type);
+      // Из-за сердечка телефон среди ночи звенеть не должен.
+      room.sendEvent({
+        ...content(target, emoji),
+        ...CallEvents.mark,
+      }, type: type);
 }

@@ -6,9 +6,10 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:matrix/matrix.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'calls.dart';
 import 'media.dart';
 
 /// Голосовое сообщение: пометка и рисунок громкости внутри шифрования.
@@ -58,6 +59,7 @@ class VoiceRecorder extends ChangeNotifier {
   final _levels = <int>[];
   final _watch = Stopwatch();
   StreamSubscription<Amplitude>? _loudness;
+  StreamSubscription<RecordState>? _states;
   String? _path;
   bool _disposed = false;
 
@@ -72,7 +74,7 @@ class VoiceRecorder extends ChangeNotifier {
     if (!await _recorder.hasPermission()) return false;
     _path = kIsWeb
         ? ''
-        : '${(await getTemporaryDirectory()).path}/'
+        : '${(await Media.folder()).path}/'
               'voice-${DateTime.now().microsecondsSinceEpoch}.m4a';
     final aac = await _recorder.isEncoderSupported(AudioEncoder.aacLc);
     await _recorder.start(
@@ -93,6 +95,15 @@ class VoiceRecorder extends ChangeNotifier {
       ..reset()
       ..start();
     active = true;
+    Calls.instance.addListener(_onCall);
+    unawaited(WakelockPlus.enable().catchError((Object _) {}));
+    _states = _recorder.onStateChanged().listen((state) {
+      // Запись прервала система: телефонный звонок или другое приложение.
+      if (state == RecordState.pause && !full) {
+        _watch.stop();
+        notifyListeners();
+      }
+    });
     _loudness = _recorder
         .onAmplitudeChanged(const Duration(milliseconds: 100))
         .listen((a) {
@@ -107,6 +118,14 @@ class VoiceRecorder extends ChangeNotifier {
         });
     notifyListeners();
     return true;
+  }
+
+  /// Пришёл вызов: записанное ждёт, пока человек договорит.
+  void _onCall() {
+    if (Calls.instance.current == null || !active || full) return;
+    _watch.stop();
+    unawaited(_recorder.pause());
+    notifyListeners();
   }
 
   Future<Recorded?> stop() async {
@@ -134,7 +153,15 @@ class VoiceRecorder extends ChangeNotifier {
   }
 
   void _end() {
+    if (active) {
+      Calls.instance.removeListener(_onCall);
+      if (Calls.instance.current == null) {
+        unawaited(WakelockPlus.disable().catchError((Object _) {}));
+      }
+    }
     active = false;
+    unawaited(_states?.cancel());
+    _states = null;
     _watch.stop();
     unawaited(_loudness?.cancel());
     _loudness = null;
@@ -181,6 +208,9 @@ class VoicePlayer extends ChangeNotifier {
       playing = false;
       position = Duration.zero;
       notifyListeners();
+      final id = _id;
+      final after = id == null ? null : next?.call(id);
+      if (after != null) unawaited(toggle(after).catchError((Object _) {}));
     });
   }
   static final instance = VoicePlayer._();
@@ -188,6 +218,9 @@ class VoicePlayer extends ChangeNotifier {
 
   final _player = AudioPlayer();
   String? _id;
+
+  /// Следующее голосовое того же чата: оно играет само, без касания.
+  Event? Function(String id)? next;
   bool playing = false;
   bool loading = false;
   Duration position = Duration.zero;
@@ -215,6 +248,16 @@ class VoicePlayer extends ChangeNotifier {
           ? BytesSource(await Media.load(event), mimeType: 'audio/webm')
           : DeviceFileSource((await Media.open(event)).path);
       if (_id != id) return;
+      // После звонка система оставляет звук тихим, у уха.
+      await _player.setAudioContext(
+        AudioContext(
+          iOS: AudioContextIOS(category: AVAudioSessionCategory.playback),
+          android: const AudioContextAndroid(
+            contentType: AndroidContentType.speech,
+            usageType: AndroidUsageType.media,
+          ),
+        ),
+      );
       // Дослушанное остаётся готовым к повтору.
       await _player.setReleaseMode(ReleaseMode.stop);
       await _player.play(source);

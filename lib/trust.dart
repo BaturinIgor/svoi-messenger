@@ -34,7 +34,21 @@ class TrustBook {
   /// резервной копии.
   DateTime? since;
 
-  TrustBook() : _keys = {}, _verified = {}, _rooms = {}, _devices = {};
+  /// Кто прислал ключ сообщений прямо этому телефону. Резервная копия потом
+  /// может положить такой же ключ поверх, и сам он уже ничего не докажет.
+  final Map<String, String> _received;
+
+  /// Сообщения, которые сервер прислал только что, но с давней датой.
+  final Set<String> _backdated;
+  static const _limit = 1500;
+
+  TrustBook()
+    : _keys = {},
+      _verified = {},
+      _rooms = {},
+      _devices = {},
+      _received = {},
+      _backdated = {};
 
   TrustBook.fromJson(Map<String, Object?> json)
     : _keys = (json['keys'] as Map).cast<String, String>(),
@@ -46,6 +60,12 @@ class TrustBook {
       _devices = (json['devices'] as Map? ?? const {})
           .cast<String, String>()
           .map(MapEntry.new),
+      _received = (json['received'] as Map? ?? const {})
+          .cast<String, String>()
+          .map(MapEntry.new),
+      _backdated = (json['backdated'] as List? ?? const [])
+          .cast<String>()
+          .toSet(),
       since = json['since'] is int
           ? DateTime.fromMillisecondsSinceEpoch(json['since'] as int)
           : null;
@@ -55,6 +75,8 @@ class TrustBook {
     'verified': _verified.toList(),
     'rooms': _rooms.map((room, people) => MapEntry(room, people.toList())),
     'devices': _devices,
+    'received': _received,
+    'backdated': _backdated.toList(),
     'since': ?since?.millisecondsSinceEpoch,
   };
 
@@ -101,6 +123,32 @@ class TrustBook {
   }
 
   String? ownerOf(String deviceKey) => _devices[deviceKey];
+
+  bool isPinned(String person, String? key) =>
+      key != null && _keys[person] == key;
+
+  /// Возвращает true, если раньше этого ключа не было.
+  bool rememberReceived(String roomId, String session, String senderKey) {
+    final id = '$roomId|$session';
+    if (_received[id] == senderKey) return false;
+    _received[id] = senderKey;
+    while (_received.length > _limit) {
+      _received.remove(_received.keys.first);
+    }
+    return true;
+  }
+
+  String? receivedFrom(String roomId, String session) =>
+      _received['$roomId|$session'];
+
+  void rememberBackdated(String eventId) {
+    _backdated.add(eventId);
+    while (_backdated.length > _limit) {
+      _backdated.remove(_backdated.first);
+    }
+  }
+
+  bool isBackdated(String eventId) => _backdated.contains(eventId);
 
   void setVerified(String person, String key, bool value) {
     acceptKey(person, key);

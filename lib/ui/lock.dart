@@ -86,6 +86,14 @@ class _LockPageState extends State<_LockPage> {
                     color: Colors.white,
                   ),
                 ),
+                if (AppLock.instance.problem case final problem?) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    problem,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 16, color: Colors.white),
+                  ),
+                ],
                 const Spacer(),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 412),

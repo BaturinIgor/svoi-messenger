@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:matrix/matrix.dart' show MatrixException;
+import 'package:matrix/matrix.dart'
+    show MatrixException, messageSendingStatusKey;
 
 /// Человек сам остановил отправку. Потомок [MatrixException], потому что на
 /// остальные ошибки библиотека минутами повторяет попытку.
@@ -30,13 +32,18 @@ class Net extends http.BaseClient {
   static final _cancelled = <String>{};
   static final _active = <String>{};
 
+  /// Началась или закончилась отправка файлов.
+  static void Function(bool busy)? onBusy;
+
   /// Всё, что [body] отправит внутри себя, относится к сообщению [id].
   static Future<T> sending<T>(String id, Future<T> Function() body) async {
+    if (_active.isEmpty) onBusy?.call(true);
     _active.add(id);
     try {
       return await runZoned(body, zoneValues: {_slot: id});
     } finally {
       _active.remove(id);
+      if (_active.isEmpty) onBusy?.call(false);
     }
   }
 
@@ -81,9 +88,24 @@ class Net extends http.BaseClient {
         request.method == 'POST' &&
         request.url.path.endsWith('/media/v3/upload');
     if (!upload || request is! http.Request) {
-      return request.url.path.contains('/media/')
-          ? _inner.send(request)
-          : _inner.send(request).timeout(_patience);
+      final path = request.url.pathSegments;
+      // Человек успел нажать «Не отправлять».
+      if (request.method == 'PUT' &&
+          path.contains('send') &&
+          _cancelled.contains(path.last)) {
+        throw SendCancelled();
+      }
+      final answer = await _inner.send(request).timeout(_patience);
+      return _alive(
+        answer,
+        _withEvents.any(path.contains)
+            ? Stream.fromFuture(
+                http.ByteStream(answer.stream.timeout(_patience))
+                    .toBytes()
+                    .then(cleanEvents),
+              )
+            : answer.stream.timeout(_patience),
+      );
     }
     final id = Zone.current[_slot] as String?;
     final bytes = request.bodyBytes;
@@ -93,6 +115,57 @@ class Net extends http.BaseClient {
     } finally {
       _giveTurn();
     }
+  }
+
+  static const _withEvents = {
+    'sync',
+    'messages',
+    'context',
+    'event',
+    'relations',
+  };
+
+  static http.StreamedResponse _alive(
+    http.StreamedResponse answer,
+    Stream<List<int>> body,
+  ) => http.StreamedResponse(
+    body,
+    answer.statusCode,
+    request: answer.request,
+    headers: answer.headers,
+    isRedirect: answer.isRedirect,
+    persistentConnection: answer.persistentConnection,
+    reasonPhrase: answer.reasonPhrase,
+  );
+
+  /// Отметку «ещё не отправлено» ставит только сам телефон. Сервер с её
+  /// помощью мог бы выдать свой текст за недосланный, и телефон отправил бы
+  /// его от имени хозяина.
+  @visibleForTesting
+  static Uint8List cleanEvents(Uint8List bytes) {
+    final text = utf8.decode(bytes, allowMalformed: true);
+    // Ключ можно спрятать за кодами знаков, поэтому они тоже повод разобрать.
+    if (!text.contains(messageSendingStatusKey) && !text.contains(r'\u00')) {
+      return bytes;
+    }
+    final Object? json;
+    try {
+      json = jsonDecode(text);
+    } on FormatException {
+      return bytes;
+    }
+    void clean(Object? part) {
+      if (part is Map) {
+        part
+          ..remove(messageSendingStatusKey)
+          ..values.forEach(clean);
+      } else if (part is List) {
+        part.forEach(clean);
+      }
+    }
+
+    clean(json);
+    return utf8.encode(jsonEncode(json));
   }
 
   Future<http.StreamedResponse> _upload(

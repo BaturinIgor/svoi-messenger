@@ -85,6 +85,11 @@ final class Phone: NSObject {
     case "incoming":
       report(id, name: name, video: video)
     case "outgoing":
+      // Вызов уже на системном экране: это не новый звонок, а ответ.
+      if let call = calls[uuid] {
+        if !call.outgoing, !call.answered { request(CXAnswerCallAction(call: uuid)) }
+        return
+      }
       calls[uuid] = Known(id: id, outgoing: true)
       let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: name))
       action.isVideo = video
@@ -130,6 +135,14 @@ final class Phone: NSObject {
     let uuid = Phone.uuid(id)
     let isNew = calls[uuid] == nil
     if isNew { calls[uuid] = Known(id: id, outgoing: false) }
+    if isNew {
+      // Если приложение так и не ответило, экран вызова не должен остаться.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+        guard let self, let call = self.calls[uuid], !call.answered, !call.outgoing else { return }
+        self.calls[uuid] = nil
+        self.provider.reportCall(with: uuid, endedAt: nil, reason: .unanswered)
+      }
+    }
     let update = CXCallUpdate()
     update.remoteHandle = CXHandle(type: .generic, value: name)
     update.localizedCallerName = name
