@@ -28,6 +28,11 @@ def api(kind, path, body = nil)
 end
 
 app = api('Get', "apps?filter%5BbundleId%5D=#{ENV['BUNDLE']}")['data'][0]['id']
+# Без этой возможности Apple не примет ни одного уведомления.
+bundle = api('Get', "bundleIds?filter%5Bidentifier%5D=#{ENV['BUNDLE']}")['data'].find { |b| b['attributes']['identifier'] == ENV['BUNDLE'] }
+able = api('Get', "bundleIds/#{bundle['id']}/bundleIdCapabilities")['data'].map { |c| c['attributes']['capabilityType'] }
+puts "Возможности приложения: #{able.join(', ')}"
+puts 'ВНИМАНИЕ: уведомления для приложения не включены' unless able.include?('PUSH_NOTIFICATIONS')
 builds = []
 20.times do
   builds = api('Get', "builds?filter%5Bapp%5D=#{app}&sort=-uploadedDate&limit=10")['data']

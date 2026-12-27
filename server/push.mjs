@@ -71,6 +71,11 @@ async function push(token, headers, payload) {
   for (const pause of [0, 500, 2000]) {
     if (pause) await wait(pause);
     const { status, reason } = await send(token, headers, payload);
+    // Молчащее соединение мертво: следующая попытка идёт по новому.
+    if (status === 0) {
+      link?.destroy();
+      link = undefined;
+    }
     if (status === 200) return true;
     console.error('Apple ответила', status, reason);
     if (status === 410 || reason === 'BadDeviceToken') return false;
@@ -91,7 +96,9 @@ function send(token, headers, payload) {
     });
     let status = 0;
     let text = '';
-    request.setTimeout(10_000, () => request.close());
+    // Звонок не ждёт: лучше быстро попробовать ещё раз.
+    const patience = headers['apns-push-type'] === 'voip' ? 3000 : 10_000;
+    request.setTimeout(patience, () => request.close());
     request.on('response', (h) => (status = h[':status']));
     request.on('data', (d) => (text += d));
     request.on('error', (e) => console.error('Apple:', e.message));
@@ -111,6 +118,9 @@ function send(token, headers, payload) {
 const isToken = (x) => typeof x === 'string' && /^[0-9a-f]{32,200}$/i.test(x);
 const isId = (x) => typeof x === 'string' && x.length > 0 && x.length < 256;
 
+/** Звонивший помечает пропущенный звонок снаружи шифра. */
+const isMissedCall = (n) => n.content?.['m.relates_to']?.rel_type === 'ru.svoi.missed';
+
 async function notify({ notification: n }) {
   const rejected = [];
   const unread = n.counts?.unread ?? 0;
@@ -125,7 +135,7 @@ async function notify({ notification: n }) {
         aps.alert = {
           title: name ?? 'Свои',
           ...(group && group !== name ? { subtitle: group } : {}),
-          body: 'Новое сообщение',
+          body: isMissedCall(n) ? 'Пропущенный звонок' : 'Новое сообщение',
         };
         aps.sound = 'default';
         aps['thread-id'] = n.room_id;
