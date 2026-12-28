@@ -3,6 +3,7 @@ import 'package:matrix/matrix.dart';
 
 import '../session.dart';
 import 'chat.dart';
+import 'glass.dart';
 import 'widgets.dart';
 
 /// Выбор родных: один человек открывает личный чат, несколько собирают группу.
@@ -135,7 +136,7 @@ class _PeoplePageState extends State<PeoplePage> {
             onSubmitted: (_) => _find(),
             decoration: InputDecoration(
               labelText: 'Найти по логину',
-              helperText: 'Логин родного виден у него в «Профиле»',
+              helperText: 'Логин родного виден у него в «Настройках»',
               errorText: _searchNote,
               suffixIcon: _searching
                   ? const Padding(
@@ -187,7 +188,7 @@ class _PeoplePageState extends State<PeoplePage> {
               ),
             if (_group)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                 child: TextField(
                   controller: _groupName,
                   decoration: const InputDecoration(
@@ -196,42 +197,51 @@ class _PeoplePageState extends State<PeoplePage> {
                 ),
               )
             else if (people.isNotEmpty)
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                leading: const SizedBox.square(
-                  dimension: 48,
-                  child: Icon(Icons.group_add_outlined, size: 28),
-                ),
-                title: const Text('Создать группу'),
-                onTap: () => setState(() => _group = true),
+              Panel(
+                margin: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                children: [
+                  GroupRow(
+                    icon: Icons.group_add_rounded,
+                    title: 'Создать группу',
+                    onTap: () => setState(() => _group = true),
+                  ),
+                ],
               ),
-            for (final person in people)
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 4,
-                ),
-                leading: Avatar(
-                  name: Session.nameOf(person),
-                  photo: person.avatarUrl,
-                  size: 48,
-                ),
-                title: Text(
-                  Session.nameOf(person),
-                  style: const TextStyle(fontSize: 17),
-                ),
-                subtitle: Text(person.userId.localpart),
-                trailing: !_group
-                    ? null
-                    : Checkbox(
-                        value: _chosen.contains(person.userId),
-                        onChanged: (_) => _toggle(person.userId),
+            if (people.isNotEmpty)
+              Panel(
+                margin: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                children: [
+                  for (final person in people)
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
                       ),
-                onTap: _group
-                    ? () => _toggle(person.userId)
-                    : () => _open(
-                        () => Session.instance.openDirectChat(person.userId),
+                      leading: Avatar(
+                        name: Session.nameOf(person),
+                        photo: person.avatarUrl,
+                        size: 48,
                       ),
+                      title: Text(
+                        Session.nameOf(person),
+                        style: const TextStyle(fontSize: 17),
+                      ),
+                      subtitle: Text(person.userId.localpart),
+                      trailing: !_group
+                          ? null
+                          : Checkbox(
+                              value: _chosen.contains(person.userId),
+                              onChanged: (_) => _toggle(person.userId),
+                            ),
+                      onTap: _group
+                          ? () => _toggle(person.userId)
+                          : () => _open(
+                              () => Session.instance.openDirectChat(
+                                person.userId,
+                              ),
+                            ),
+                    ),
+                ],
               ),
             if (people.isNotEmpty) search,
           ],

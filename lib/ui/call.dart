@@ -6,6 +6,7 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../personal.dart';
 import '../calls.dart';
+import '../prefs.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -66,7 +67,7 @@ class _Strip extends StatelessWidget {
       color: const Color(0xFF14785A),
       textStyle: const TextStyle(
         color: Colors.white,
-        fontFamily: 'Golos',
+        fontFamily: 'Inter',
         fontSize: 15,
         fontWeight: FontWeight.w600,
       ),
@@ -208,7 +209,7 @@ class _CallScreenState extends State<_CallScreen> {
             color: callNight,
             textStyle: const TextStyle(
               color: Colors.white,
-              fontFamily: 'Golos',
+              fontFamily: 'Inter',
             ),
             child: Listener(
               behavior: HitTestBehavior.translucent,
@@ -226,7 +227,12 @@ class _CallScreenState extends State<_CallScreen> {
                     minimum: const EdgeInsets.only(bottom: 12),
                     child: Column(
                       children: [
-                        const SizedBox(height: 24),
+                        if (!small &&
+                            !anyVideo &&
+                            !(group && others.isNotEmpty))
+                          const _Sealed()
+                        else
+                          const SizedBox(height: 24),
                         if (!anyVideo && !(group && others.isNotEmpty)) ...[
                           const Spacer(),
                           _Pulse(
@@ -234,7 +240,7 @@ class _CallScreenState extends State<_CallScreen> {
                             child: Avatar(
                               name: roomTitle(call.room),
                               photo: call.room.avatar,
-                              size: small ? 88 : 148,
+                              size: small ? 92 : 160,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -333,6 +339,7 @@ class _CallScreenState extends State<_CallScreen> {
                                     ),
                                   ])
                                 : _Dock(
+                                    over: anyVideo,
                                     child: Row(
                                       // Подписи стоят на одной линии, хотя
                                       // «Завершить» крупнее соседей.
@@ -700,6 +707,36 @@ class _StatusState extends State<_Status> {
   }
 }
 
+/// Звонок всегда зашифрован на телефонах: ключ знают только собеседники.
+class _Sealed extends StatelessWidget {
+  const _Sealed();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.fromLTRB(60, 12, 60, 0),
+    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+    decoration: const ShapeDecoration(
+      shape: StadiumBorder(),
+      color: Color(0x26FFFFFF),
+    ),
+    child: const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.lock_rounded, size: 15, color: Colors.white),
+        SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            'Звонок зашифрован',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _Title extends StatelessWidget {
   final ActiveCall call;
 
@@ -868,7 +905,7 @@ class _Round extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = big ? 76.0 : (wide ? 66.0 : 56.0);
+    final size = big ? 76.0 : 64.0;
     return Semantics(
       button: true,
       toggled: color == null ? active : null,
@@ -888,13 +925,13 @@ class _Round extends StatelessWidget {
                 dimension: size,
                 child: Icon(
                   icon,
-                  size: big ? 32 : (wide ? 30 : 26),
+                  size: big ? 32 : (wide ? 32 : 28),
                   color: color == null && active ? callNight : Colors.white,
                 ),
               ),
             ),
           ),
-          SizedBox(height: wide ? 3 : 8),
+          const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 3),
             child: FittedBox(
@@ -923,14 +960,17 @@ class _Round extends StatelessWidget {
 
 class _Dock extends StatelessWidget {
   final Widget child;
-  const _Dock({required this.child});
+
+  /// Поверх видео кнопкам нужна тёмная подложка, на своём фоне нет.
+  final bool over;
+  const _Dock({required this.child, required this.over});
 
   @override
   Widget build(BuildContext context) => ConstrainedBox(
     constraints: const BoxConstraints(maxWidth: 420),
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0x8C0B1130),
+        color: over ? const Color(0x8C0B1130) : null,
         borderRadius: BorderRadius.circular(32),
       ),
       child: Padding(
@@ -944,33 +984,32 @@ class _Dock extends StatelessWidget {
 class _Night extends StatelessWidget {
   const _Night();
 
+  static Widget _light(Alignment at, Color color) => DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: RadialGradient(
+        center: at,
+        radius: 1.1,
+        colors: [color, color.withValues(alpha: 0)],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     // Ночью в тёмной теме яркий экран слепит.
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: dark
-              ? const [Color(0xFF17205F), Color(0xFF1D1850), Color(0xFF0B0A22)]
-              : const [Color(0xFF3449CF), Color(0xFF4632A6), Color(0xFF1E1759)],
-          stops: const [0, .5, 1],
-        ),
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(0, -.25),
-            radius: .8,
-            colors: [
-              Color(dark ? 0x1FFFB995 : 0x2EFFB995),
-              const Color(0x00FFB995),
-            ],
-          ),
-        ),
-      ),
+    final dim =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark ||
+        Prefs.instance.theme == ThemeMode.dark;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: Color(0xFF3F5BD8)),
+        _light(const Alignment(-.9, -1), const Color(0xFF3B78F0)),
+        _light(const Alignment(1, -.3), const Color(0xFF7D49DD)),
+        _light(const Alignment(-.7, 1), const Color(0xFF1C8FB5)),
+        _light(const Alignment(.9, 1), const Color(0xFF3B5FD6)),
+        if (dim) const ColoredBox(color: Color(0x8C05061A)),
+      ],
     );
   }
 }
@@ -1033,6 +1072,15 @@ class _PulsePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final inner = size.width / 2 - 44;
+    // Два тихих кольца видны всегда, волна идёт поверх них.
+    for (final ring in const [22.0, 44.0]) {
+      canvas.drawCircle(
+        size.center(Offset.zero),
+        inner + ring,
+        Paint()..color = Colors.white.withValues(alpha: .07),
+      );
+    }
+    if (wave.value == 0) return;
     for (final shift in const [0.0, .5]) {
       final t = (wave.value + shift) % 1;
       canvas.drawCircle(

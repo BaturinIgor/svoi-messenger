@@ -3,6 +3,7 @@ import 'package:matrix/matrix.dart';
 
 import '../session.dart';
 import 'welcome.dart';
+import 'glass.dart';
 import 'widgets.dart';
 
 /// Где открыт аккаунт, и что делать, если телефон потерян.
@@ -82,11 +83,11 @@ class _DevicesPageState extends State<DevicesPage> {
               child: Center(child: CircularProgressIndicator()),
             );
           }
-          return Column(
+          return Panel(
+            margin: EdgeInsets.zero,
             children: [
               for (final device in devices)
                 ListTile(
-                  contentPadding: EdgeInsets.zero,
                   leading: Icon(
                     device.displayName == 'Браузер'
                         ? Icons.laptop_rounded
@@ -112,10 +113,15 @@ class _DevicesPageState extends State<DevicesPage> {
         },
       ),
       const SizedBox(height: 20),
-      OutlinedButton.icon(
-        onPressed: _changePassword,
-        icon: const Icon(Icons.password_rounded),
-        label: const Text('Сменить пароль'),
+      Panel(
+        margin: EdgeInsets.zero,
+        children: [
+          GroupRow(
+            icon: Icons.password_rounded,
+            title: 'Сменить пароль',
+            onTap: _changePassword,
+          ),
+        ],
       ),
     ],
   );

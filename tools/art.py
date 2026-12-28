@@ -68,7 +68,7 @@ for name in ('cute', 'funny', 'cringe', 'dogs', 'cats', 'dino', 'hamster'):
     sheet(name)
 sheet('glossy', 'glossy-1')
 sheet('glossy', 'glossy-2', 10)
-for name in ('welcome', 'wall-light', 'wall-dark'):
+for name in ('welcome',):
     Image.open(f'art/{name}.png').convert('RGB').save(
         f'assets/images/{name}.webp', quality=90, method=6)
 

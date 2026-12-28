@@ -15,26 +15,26 @@ class Prefs extends ChangeNotifier {
 
   /// На всех этих цветах белый текст хорошо читается.
   static const bubbles = [
-    Color(0xFF2B4BF2),
+    Color(0xFF0071EB),
     Color(0xFF7A3FE0),
     Color(0xFFC2326F),
     Color(0xFF14785A),
     Color(0xFFB04A0E),
-    Color(0xFF3B4468),
+    Color(0xFF48484E),
   ];
 
   /// В тёмной теме «Графит» сливался с чужими сообщениями, поэтому там он
   /// светлее.
   static const bubblesDark = [
-    Color(0xFF2B4BF2),
+    Color(0xFF3B6CF0),
     Color(0xFF7A3FE0),
     Color(0xFFC2326F),
     Color(0xFF14785A),
     Color(0xFFB04A0E),
-    Color(0xFF5A6696),
+    Color(0xFF5E5E66),
   ];
   static const bubbleNames = [
-    'Кобальт',
+    'Синий',
     'Фиолетовый',
     'Малиновый',
     'Зелёный',
@@ -71,6 +71,9 @@ class Prefs extends ChangeNotifier {
   /// Как хозяин телефона называет родных: «Мама», «Тётя Оля». Имена знает
   /// только этот телефон, сервер и сами родные их не видят.
   Map<String, String> nicknames = {};
+
+  /// Папки списка чатов: название и чаты в ней. Свои на каждом телефоне.
+  List<({String name, Set<String> rooms})> folders = [];
 
   /// Для кого выписано приглашение: по его коду. Знает только этот телефон.
   Map<String, String> inviteNames = {};
@@ -136,6 +139,14 @@ class Prefs extends ChangeNotifier {
       ).entries)
         if (value is String) key: value,
     };
+    folders = [
+      for (final item in take<List<Object?>>('folders', const []))
+        if (item case {
+          'name': final String name,
+          'rooms': final List<Object?> rooms,
+        })
+          (name: name, rooms: rooms.whereType<String>().toSet()),
+    ];
     inviteNames = {
       for (final MapEntry(:key, :value) in take<Map<String, Object?>>(
         'inviteNames',
@@ -163,6 +174,9 @@ class Prefs extends ChangeNotifier {
     'quietSoft': quietSoft.toList(),
     'inviteNames': inviteNames,
     'nicknames': nicknames,
+    'folders': [
+      for (final f in folders) {'name': f.name, 'rooms': f.rooms.toList()},
+    ],
   };
 
   void change(VoidCallback edit) {
@@ -203,6 +217,7 @@ class Prefs extends ChangeNotifier {
     quietUntil = {};
     quietSoft = {};
     nicknames = {};
+    folders = [];
     inviteNames = {};
   });
 

@@ -39,14 +39,29 @@ class Avatar extends StatelessWidget {
   const Avatar({super.key, required this.name, this.photo, this.size = 52});
 
   static const _tones = [
-    (Color(0xFF5B7BFF), Color(0xFF2338C9)),
-    (Color(0xFFF08A5D), Color(0xFFB8403A)),
-    (Color(0xFF2FB38A), Color(0xFF0C6B66)),
-    (Color(0xFFE86A9A), Color(0xFF9C2C6E)),
-    (Color(0xFFD99A2B), Color(0xFF9A5312)),
-    (Color(0xFF9A7BFF), Color(0xFF5432B8)),
-    (Color(0xFF3BA7DB), Color(0xFF15599C)),
+    (Color(0xFFFF885E), Color(0xFFFF516A)),
+    (Color(0xFFFFC55C), Color(0xFFF79A3E)),
+    (Color(0xFF82A9FF), Color(0xFF665FFF)),
+    (Color(0xFF8FD66B), Color(0xFF3DB757)),
+    (Color(0xFF4FE0C8), Color(0xFF1EB3A3)),
+    (Color(0xFF62CBFA), Color(0xFF2A8FEB)),
+    (Color(0xFFE09AF3), Color(0xFFC455DE)),
   ];
+
+  /// Цвет человека: кружок с буквой и шапка его карточки.
+  static (Color, Color) toneOf(String name) =>
+      _tones[name.trim().codeUnits.fold(0, (a, b) => a + b) % _tones.length];
+
+  /// Тот же цвет, но темнее: на нём читается белый текст.
+  static Color deep(Color color) {
+    var hsl = HSLColor.fromColor(color);
+    // Полная насыщенность на всю шапку режет глаз.
+    hsl = hsl.withSaturation(hsl.saturation.clamp(0, .58));
+    while (1.05 / (hsl.toColor().computeLuminance() + .05) < 4.5) {
+      hsl = hsl.withLightness((hsl.lightness - .02).clamp(0, 1));
+    }
+    return hsl.toColor();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,15 +69,14 @@ class Avatar extends StatelessWidget {
     final letter = trimmed.isEmpty
         ? '?'
         : trimmed.characters.first.toUpperCase();
-    final tone =
-        _tones[trimmed.codeUnits.fold(0, (a, b) => a + b) % _tones.length];
+    final tone = toneOf(name);
     final initials = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
           colors: [tone.$1, tone.$2],
         ),
       ),

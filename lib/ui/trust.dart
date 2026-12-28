@@ -184,6 +184,7 @@ class _MembersListState extends State<MembersList> {
                       : const Icon(Icons.chevron_right_rounded),
                   onTap: () => _open(user),
                 ),
+            const SizedBox(height: 8),
           ],
         ),
       );

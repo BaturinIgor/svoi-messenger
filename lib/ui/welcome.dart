@@ -367,7 +367,7 @@ class _LoginPageState extends State<LoginPage> {
         textInputAction: TextInputAction.next,
         decoration: const InputDecoration(
           labelText: 'Адрес сервера',
-          helperText: 'Есть в «Профиле» у любого из родных',
+          helperText: 'Есть в «Настройках» у любого из родных',
         ),
       ),
       const SizedBox(height: 16),
@@ -731,7 +731,7 @@ class _RestoreKeyPageState extends State<RestoreKeyPage> {
       const SizedBox(height: 12),
       const Text(
         'Тот, что вы сохранили при регистрации. Он также есть на вашем '
-        'прежнем телефоне: «Профиль», затем «Ключ восстановления».',
+        'прежнем телефоне: «Настройки», затем «Ключ восстановления».',
         style: TextStyle(fontSize: 16, height: 1.45),
       ),
       const SizedBox(height: 24),

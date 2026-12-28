@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../prefs.dart';
 import '../session.dart';
+import 'glass.dart';
 import 'widgets.dart';
 
 /// Одноразовые приглашения. Видны только тому, кто следит за сервером.
@@ -162,11 +163,13 @@ class _InvitesPageState extends State<InvitesPage> {
           if (snapshot.hasError) {
             return const ErrorText('Список не загрузился.');
           }
-          return Column(
+          if (snapshot.data?.isEmpty ?? true) return const SizedBox.shrink();
+          return Panel(
+            margin: EdgeInsets.zero,
             children: [
-              for (final invite in snapshot.data ?? const <IssuedInvite>[])
+              for (final invite in snapshot.data!)
                 ListTile(
-                  contentPadding: EdgeInsets.zero,
+                  contentPadding: const EdgeInsets.only(left: 16, right: 4),
                   title: Text(
                     Prefs.instance.inviteNames[invite.code] ?? 'Приглашение',
                     maxLines: 1,

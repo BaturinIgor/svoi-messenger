@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
@@ -243,7 +244,7 @@ class _InfoPageState extends State<InfoPage> {
               const SizedBox(height: 12),
               Text(
                 'Передайте его лично или по телефону: больше он нигде не '
-                'записан. После входа пусть $name сменит пароль: «Профиль», '
+                'записан. После входа пусть $name сменит пароль: «Настройки», '
                 '«Мои телефоны».',
               ),
             ],
@@ -308,9 +309,10 @@ class _InfoPageState extends State<InfoPage> {
     final muted = Quiet.isMuted(room);
     final canEdit =
         peer == null && room.canChangeStateEvent(EventTypes.RoomName);
-    return Scaffold(
-      body: Glow(
-        child: StreamBuilder(
+    return AnnotatedRegion(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        body: StreamBuilder(
           stream: room.client.onSync.stream,
           builder: (context, _) {
             final name = roomTitle(room);
@@ -318,187 +320,90 @@ class _InfoPageState extends State<InfoPage> {
             return CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
-                  child: SafeArea(
-                    bottom: false,
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            const Padding(
-                              padding: EdgeInsets.all(4),
-                              child: BackButton(),
-                            ),
-                            const Spacer(),
-                            if (peer != null)
-                              IconButton(
-                                tooltip: 'Назвать по-своему',
-                                onPressed: () => _nickname(peer),
-                                icon: const Icon(Icons.edit_rounded),
-                              ),
-                            if (canEdit)
-                              IconButton(
-                                tooltip: 'Изменить название',
-                                onPressed: _rename,
-                                icon: const Icon(Icons.edit_rounded),
-                              ),
-                            const SizedBox(width: 8),
-                          ],
-                        ),
-                        Semantics(
-                          button: canEdit,
-                          label: canEdit ? 'Сменить фото группы' : null,
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: canEdit ? _photo : null,
-                            child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                              ),
-                              child: Avatar(
-                                name: name,
-                                photo: room.avatar,
-                                size: 124,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Text(
-                            name,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: nameHeadline(name).copyWith(fontSize: 24),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        if (peer != null &&
-                            Prefs.instance.nicknames[peer] != null)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
-                            child: Text(
-                              'Для остальных: '
-                              '${room.unsafeGetUserFromMemoryOrFallback(UserId(peer)).calcDisplayname()}',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: scheme.onSurfaceVariant),
-                            ),
-                          ),
-                        if (peer != null)
-                          PresenceText(peer, color: scheme.onSurfaceVariant)
-                        else
-                          Text(
-                            _count(room.summary.mJoinedMemberCount ?? 1),
-                            style: TextStyle(color: scheme.onSurfaceVariant),
-                          ),
-                        const SizedBox(height: 18),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          // Плитки одной высоты, даже если подпись одной
-                          // из них ушла на вторую строку.
-                          child: IntrinsicHeight(
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _Action(
-                                  Icons.call_rounded,
-                                  'Звонок',
-                                  () => _call(video: false),
-                                ),
-                                _Action(
-                                  Icons.videocam_rounded,
-                                  'Видео',
-                                  () => _call(video: true),
-                                ),
-                                _Action(
-                                  muted
-                                      ? Icons.notifications_off_rounded
-                                      : Icons.notifications_rounded,
-                                  // Подпись называет то, что сейчас: выключенный
-                                  // звук виден светлой плашкой.
-                                  muted ? 'Без звука' : 'Звук есть',
-                                  () => unawaited(
-                                    toggleQuiet(context, room).whenComplete(() {
-                                      if (mounted) setState(() {});
-                                    }),
-                                  ),
-                                  on: muted,
-                                  hint: muted
-                                      ? 'Включить уведомления этого чата'
-                                      : 'Выключить уведомления этого чата',
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 22),
-                      ],
-                    ),
-                  ),
+                  child: _header(name, peer, canEdit: canEdit, muted: muted),
                 ),
                 if (_busy)
                   const SliverToBoxAdapter(
                     child: LinearProgressIndicator(minHeight: 3),
                   ),
+                const SliverToBoxAdapter(child: SizedBox(height: 18)),
                 if (peer != null) ...[
-                  SliverToBoxAdapter(child: _SafetyRow(peer, name)),
-                  if (Session.instance.isAdmin)
-                    SliverToBoxAdapter(
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                        ),
-                        leading: const Icon(Icons.lock_reset_rounded),
-                        title: const Text('Сбросить пароль'),
-                        subtitle: const Text('Если человек его забыл'),
-                        onTap: () => _resetPassword(peer, name),
-                      ),
-                    ),
-                ] else ...[
-                  SliverToBoxAdapter(child: MembersList(room)),
                   SliverToBoxAdapter(
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                      ),
-                      leading: Icon(Icons.logout_rounded, color: scheme.error),
-                      title: Text(
-                        'Выйти из группы',
-                        style: TextStyle(color: scheme.error),
-                      ),
-                      onTap: _leave,
+                    child: Panel(
+                      children: [
+                        if (Prefs.instance.nicknames[peer] != null)
+                          _Fact(
+                            'имя для остальных',
+                            room
+                                .unsafeGetUserFromMemoryOrFallback(UserId(peer))
+                                .calcDisplayname(),
+                          ),
+                        _Fact('логин', '@${UserId(peer).localpart}'),
+                      ],
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Panel(
+                      children: [
+                        _SafetyRow(peer, name),
+                        if (Session.instance.isAdmin)
+                          ListTile(
+                            leading: const Icon(Icons.lock_reset_rounded),
+                            title: const Text('Сбросить пароль'),
+                            subtitle: const Text('Если человек его забыл'),
+                            onTap: () => _resetPassword(peer, name),
+                          ),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  SliverToBoxAdapter(
+                    child: Panel(children: [MembersList(room)]),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Panel(
+                      children: [
+                        ListTile(
+                          leading: Icon(
+                            Icons.logout_rounded,
+                            color: scheme.error,
+                          ),
+                          title: Text(
+                            'Выйти из группы',
+                            style: TextStyle(color: scheme.error),
+                          ),
+                          onTap: _leave,
+                        ),
+                      ],
                     ),
                   ),
                 ],
                 if (pictures.isNotEmpty) ...[
-                  const SliverToBoxAdapter(
+                  SliverToBoxAdapter(
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(20, 20, 20, 10),
+                      padding: const EdgeInsets.fromLTRB(32, 4, 32, 7),
                       child: Text(
                         'Фото и видео',
                         style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: scheme.onSurfaceVariant,
                         ),
                       ),
                     ),
                   ),
                   SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     sliver: SliverGrid.builder(
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
                             maxCrossAxisExtent: 150,
-                            mainAxisSpacing: 4,
-                            crossAxisSpacing: 4,
+                            mainAxisSpacing: 3,
+                            crossAxisSpacing: 3,
                           ),
                       itemCount: pictures.length,
                       itemBuilder: (context, i) => ClipRRect(
                         key: ValueKey(pictures[i].eventId),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(12),
                         child: _Cell(pictures[i], photos: pictures),
                       ),
                     ),
@@ -508,6 +413,140 @@ class _InfoPageState extends State<InfoPage> {
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+
+  /// Шапка цвета самого человека: карточки родных не спутать.
+  Widget _header(
+    String name,
+    String? peer, {
+    required bool canEdit,
+    required bool muted,
+  }) {
+    final (light, strong) = Avatar.toneOf(name);
+    const pale = Color(0xF2FFFFFF);
+    const glass = Color(0x29FFFFFF);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Avatar.deep(light), Avatar.deep(strong)],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  GlassButton(
+                    Icons.arrow_back_ios_new_rounded,
+                    tooltip: 'Назад',
+                    iconSize: 21,
+                    color: glass,
+                    ink: Colors.white,
+                    onTap: () => Navigator.maybePop(context),
+                  ),
+                  const Spacer(),
+                  if (peer != null || canEdit)
+                    Semantics(
+                      label: peer != null
+                          ? 'Назвать по-своему'
+                          : 'Изменить название',
+                      button: true,
+                      excludeSemantics: true,
+                      onTap: () => peer != null ? _nickname(peer) : _rename(),
+                      child: GlassWord(
+                        'Изм.',
+                        color: glass,
+                        ink: Colors.white,
+                        onTap: () => peer != null ? _nickname(peer) : _rename(),
+                      ),
+                    ),
+                ],
+              ),
+              Semantics(
+                button: canEdit,
+                label: canEdit ? 'Сменить фото группы' : null,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: canEdit ? _photo : null,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0x59FFFFFF),
+                    ),
+                    child: Avatar(name: name, photo: room.avatar, size: 116),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                name,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: nameHeadline(name)
+                    .copyWith(fontSize: 27, color: Colors.white),
+              ),
+              const SizedBox(height: 3),
+              if (peer != null)
+                PresenceText(peer, color: pale)
+              else
+                Text(
+                  _count(room.summary.mJoinedMemberCount ?? 1),
+                  style: const TextStyle(fontSize: 15, color: pale),
+                ),
+              const SizedBox(height: 18),
+              // Плитки одной высоты, даже если подпись одной из них ушла на
+              // вторую строку.
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Action(
+                      Icons.chat_bubble_rounded,
+                      'Чат',
+                      () => Navigator.maybePop(context),
+                    ),
+                    _Action(
+                      Icons.call_rounded,
+                      'Звонок',
+                      () => _call(video: false),
+                    ),
+                    _Action(
+                      Icons.videocam_rounded,
+                      'Видео',
+                      () => _call(video: true),
+                    ),
+                    _Action(
+                      muted
+                          ? Icons.notifications_off_rounded
+                          : Icons.notifications_rounded,
+                      // Подпись называет то, что сейчас: выключенный звук
+                      // виден светлой плашкой.
+                      muted ? 'Без звука' : 'Звук есть',
+                      () => unawaited(
+                        toggleQuiet(context, room).whenComplete(() {
+                          if (mounted) setState(() {});
+                        }),
+                      ),
+                      on: muted,
+                      hint: muted
+                          ? 'Включить уведомления этого чата'
+                          : 'Выключить уведомления этого чата',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -544,62 +583,75 @@ class _Action extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Expanded(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Semantics(
-        button: true,
-        hint: hint,
-        child: Pane(
-          radius: BorderRadius.circular(22),
-          strength: on ? .95 : .72,
+  Widget build(BuildContext context) {
+    final color = on ? ink : Colors.white;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Semantics(
+          button: true,
+          hint: hint,
           child: Material(
-            type: MaterialType.transparency,
+            color: on ? Colors.white : const Color(0x26FFFFFF),
+            borderRadius: BorderRadius.circular(20),
+            clipBehavior: Clip.antiAlias,
             child: InkWell(
-              borderRadius: BorderRadius.circular(22),
               onTap: onTap,
-              child: SizedBox(
-                width: double.infinity,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Column(
-                    children: [
-                      Icon(
-                        icon,
-                        size: 26,
-                        color: on
-                            ? Theme.of(context).colorScheme.error
-                            : Theme.of(context).colorScheme.primary,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(3, 11, 3, 10),
+                child: Column(
+                  children: [
+                    Icon(icon, size: 25, color: color),
+                    const SizedBox(height: 5),
+                    // Один размер у всех плиток: своя подгонка у каждой делала
+                    // ряд кривым.
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: MediaQuery.textScalerOf(context)
+                          .clamp(maxScaleFactor: 1.2),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.15,
+                        fontWeight: FontWeight.w500,
+                        color: color,
                       ),
-                      const SizedBox(height: 4),
-                      // Один размер у всех трёх плиток: своя подгонка у
-                      // каждой делала ряд кривым. Длинная подпись
-                      // переносится на вторую строку.
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          textScaler: MediaQuery.textScalerOf(context)
-                              .clamp(maxScaleFactor: 1.25),
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 1.15,
-                            fontWeight: FontWeight.w600,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Мелкая подпись и значение под ней: логин, настоящее имя.
+class _Fact extends StatelessWidget {
+  final String label;
+  final String value;
+  const _Fact(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 10, 16, 11),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 2),
+        SelectableText(value, style: const TextStyle(fontSize: 17)),
+      ],
     ),
   );
 }
@@ -617,9 +669,8 @@ class _SafetyRow extends StatelessWidget {
       final verified = guard.isVerified(person);
       final changed = guard.isChanged(person);
       return Padding(
-        padding: const EdgeInsets.only(top: 8),
+        padding: EdgeInsets.zero,
         child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
           leading: Icon(
             changed
                 ? Icons.gpp_maybe_rounded

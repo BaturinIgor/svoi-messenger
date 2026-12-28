@@ -24,6 +24,7 @@ import '../media.dart';
 import '../photos.dart';
 import '../phone.dart';
 import '../prefs.dart';
+import '../quiet.dart';
 import '../reactions.dart';
 import '../session.dart';
 import '../stickers.dart';
@@ -1821,13 +1822,22 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
   const _TopBar(this.room);
 
   @override
-  Size get preferredSize => const Size.fromHeight(72);
+  Size get preferredSize => const Size.fromHeight(66);
 
   @override
   Widget build(BuildContext context) {
     final name = roomTitle(room);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final haze = dark ? const Color(0xFF0A0F22) : const Color(0xFFE9ECFA);
+    final haze = dark ? const Color(0xFF0B0D14) : const Color(0xFFC3D8FD);
+    final wide = MediaQuery.sizeOf(context).width >= 360;
+    // Стрелка, трубка и камера стоят плотнее обычных кнопок, иначе имени
+    // не остаётся места.
+    final tight = IconButton.styleFrom(
+      minimumSize: const Size(44, 48),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      foregroundColor: Theme.of(context).colorScheme.onSurface,
+    );
     return AnnotatedRegion(
       value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       // Лента уходит под шапку. Дымка закрывает её над шапкой и по бокам:
@@ -1839,72 +1849,137 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
             end: Alignment.bottomCenter,
             colors: [
               haze,
-              haze.withValues(alpha: 0.92),
+              haze.withValues(alpha: 0.86),
               haze.withValues(alpha: 0),
             ],
-            stops: const [0, 0.6, 1],
+            stops: const [0, 0.55, 1],
           ),
         ),
         child: SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-            child: Glass(
-              radius: 30,
-              child: Row(
-                children: [
-                  const BackButton(),
-                  Expanded(
-                    child: Semantics(
-                      button: true,
-                      container: true,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(24),
-                        onTap: () => openRoomInfo(context, room),
-                        child: Row(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+            child: Row(
+              children: [
+                Glass(
+                  radius: 25,
+                  child: StreamBuilder(
+                    stream: room.client.onSync.stream,
+                    builder: (context, _) {
+                      final others = Session.instance.chats
+                          .where(
+                            (r) =>
+                                r.id != room.id &&
+                                r.notificationCount > 0 &&
+                                !Quiet.isMuted(r),
+                          )
+                          .length;
+                      return IconButton(
+                        tooltip: 'Назад',
+                        style: tight,
+                        onPressed: () => Navigator.maybePop(context),
+                        icon: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Avatar(name: name, photo: room.avatar, size: 42),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: MediaQuery.withClampedTextScaling(
-                                maxScaleFactor: 1.3,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 17,
-                                        height: 1.2,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    _Status(room),
-                                  ],
+                            const Icon(
+                              Icons.arrow_back_ios_new_rounded,
+                              size: 21,
+                            ),
+                            if (others > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 4,
+                                  right: 4,
+                                ),
+                                child: Text(
+                                  '$others',
+                                  textScaler: TextScaler.noScaling,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
-                            ),
                           ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Center(
+                    child: Glass(
+                      radius: 25,
+                      child: Semantics(
+                        button: true,
+                        container: true,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(25),
+                          onTap: () => openRoomInfo(context, room),
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 50),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 4,
+                            ),
+                            child: MediaQuery.withClampedTextScaling(
+                              maxScaleFactor: 1.15,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 16.5,
+                                      height: 1.2,
+                                      letterSpacing: -.3,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  _Status(room),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Позвонить',
-                    onPressed: () => startCall(context, room, video: false),
-                    icon: const Icon(Icons.call_rounded),
+                ),
+                const SizedBox(width: 7),
+                Glass(
+                  radius: 25,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Позвонить',
+                        style: tight,
+                        onPressed: () => startCall(context, room, video: false),
+                        icon: const Icon(Icons.call_rounded, size: 24),
+                      ),
+                      IconButton(
+                        tooltip: 'Видеозвонок',
+                        style: tight,
+                        onPressed: () => startCall(context, room, video: true),
+                        icon: const Icon(Icons.videocam_rounded, size: 27),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    tooltip: 'Видеозвонок',
-                    onPressed: () => startCall(context, room, video: true),
-                    icon: const Icon(Icons.videocam_rounded, size: 27),
+                ),
+                if (wide) ...[
+                  const SizedBox(width: 7),
+                  ExcludeSemantics(
+                    child: GestureDetector(
+                      onTap: () => openRoomInfo(context, room),
+                      child: Avatar(name: name, photo: room.avatar, size: 46),
+                    ),
                   ),
-                  const SizedBox(width: 6),
                 ],
-              ),
+              ],
             ),
           ),
         ),
@@ -2113,6 +2188,7 @@ class _Status extends StatelessWidget {
       }
       if (typing.isEmpty && room.encrypted && peer != null) {
         return Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               Session.instance.guard.isVerified(peer)
@@ -2124,8 +2200,8 @@ class _Status extends StatelessWidget {
                   ? 'Зашифрован, код сверен'
                   : 'Зашифрован',
             ),
-            const SizedBox(width: 4),
-            Expanded(child: PresenceText(peer)),
+            const SizedBox(width: 3),
+            Flexible(child: PresenceText(peer)),
           ],
         );
       }
@@ -2162,10 +2238,21 @@ class _Day extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 14),
     child: Center(
-      child: _Pill(
-        child: Text(
-          dayTitle(day),
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      child: DecoratedBox(
+        decoration: const ShapeDecoration(
+          shape: StadiumBorder(),
+          color: Color(0xA8485780),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+          child: Text(
+            dayTitle(day),
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
         ),
       ),
     ),
@@ -2346,7 +2433,7 @@ class _Bubble extends StatelessWidget {
           '${edit == null ? '' : 'изменено '}'
           '${DateFormat.Hm().format(event.originServerTs)}',
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 12,
             fontFeatures: steadyDigits,
             color: muted,
           ),
@@ -2393,7 +2480,7 @@ class _Bubble extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: widest),
         child: Padding(
-          padding: EdgeInsets.only(top: joined ? 3 : 10),
+          padding: EdgeInsets.only(top: joined ? 2 : 8),
           child: Material(
             color: bare
                 ? Colors.transparent
@@ -2408,10 +2495,10 @@ class _Bubble extends StatelessWidget {
             shadowColor: const Color(0x660E1433),
             surfaceTintColor: Colors.transparent,
             borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(!mine && joined ? 8 : 22),
-              topRight: Radius.circular(mine && joined ? 8 : 22),
-              bottomLeft: Radius.circular(!mine ? (last ? 5 : 8) : 22),
-              bottomRight: Radius.circular(mine ? (last ? 5 : 8) : 22),
+              topLeft: Radius.circular(!mine && joined ? 7 : 19),
+              topRight: Radius.circular(mine && joined ? 7 : 19),
+              bottomLeft: Radius.circular(!mine ? (last ? 5 : 7) : 19),
+              bottomRight: Radius.circular(mine ? (last ? 5 : 7) : 19),
             ),
             clipBehavior: Clip.antiAlias,
             child: Ink(
@@ -2431,7 +2518,7 @@ class _Bubble extends StatelessWidget {
                       ? const EdgeInsets.symmetric(vertical: 4)
                       : picture
                       ? EdgeInsets.zero
-                      : const EdgeInsets.fromLTRB(14, 9, 12, 8),
+                      : const EdgeInsets.fromLTRB(12, 7, 11, 6),
                   child: Column(
                     crossAxisAlignment: bare && mine
                         ? CrossAxisAlignment.end
@@ -2604,7 +2691,7 @@ class _Bubble extends StatelessWidget {
                               links: plain,
                               style: TextStyle(
                                 fontSize: 17,
-                                height: 1.35,
+                                height: 1.3,
                                 color: plain ? text : muted,
                               ),
                               tail: meta,
@@ -3034,195 +3121,218 @@ class _Composer extends StatelessWidget {
       minimum: const EdgeInsets.only(bottom: 8),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Glass(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (reply != null || editing)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 4, 0),
-                  child: Row(
-                    children: [
-                      Icon(
-                        reply == null
-                            ? Icons.edit_rounded
-                            : Icons.reply_rounded,
-                        size: 22,
-                        color: scheme.primary,
-                      ),
-                      const SizedBox(width: 10),
-                      Container(
-                        width: 3,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: scheme.primary,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Glass(
+              radius: 25,
+              child: IconButton(
+                tooltip: 'Прикрепить',
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(50),
+                  foregroundColor: scheme.onSurface,
+                ),
+                onPressed: onPhoto,
+                icon: const Icon(Icons.attach_file_rounded, size: 25),
+              ),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Glass(
+                radius: 25,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (reply != null || editing)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 4, 0),
+                        child: Row(
                           children: [
-                            Text(
+                            Icon(
                               reply == null
-                                  ? 'Изменить сообщение'
-                                  : 'Ответ: ${reply.senderId == reply.room.client.userID ? 'себе' : reply.senderFromMemoryOrFallback.shown}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
+                                  ? Icons.edit_rounded
+                                  : Icons.reply_rounded,
+                              size: 22,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Container(
+                              width: 3,
+                              height: 36,
+                              decoration: BoxDecoration(
                                 color: scheme.primary,
+                                borderRadius: BorderRadius.circular(2),
                               ),
                             ),
-                            if (reply != null)
-                              Text(
-                                editOf(reply) ?? preview(reply),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  color: scheme.onSurfaceVariant,
-                                ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    reply == null
+                                        ? 'Изменить сообщение'
+                                        : 'Ответ: ${reply.senderId == reply.room.client.userID ? 'себе' : reply.senderFromMemoryOrFallback.shown}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: scheme.primary,
+                                    ),
+                                  ),
+                                  if (reply != null)
+                                    Text(
+                                      editOf(reply) ?? preview(reply),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                ],
                               ),
+                            ),
+                            IconButton(
+                              tooltip: 'Отмена',
+                              onPressed: onCancelReply,
+                              icon: const Icon(Icons.close_rounded),
+                            ),
                           ],
                         ),
                       ),
-                      IconButton(
-                        tooltip: 'Отмена',
-                        onPressed: onCancelReply,
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ],
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 5, 5, 5),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    IconButton(
-                      tooltip: 'Прикрепить',
-                      onPressed: onPhoto,
-                      icon: const Icon(Icons.add_circle_outline_rounded),
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: input,
-                        focusNode: focus,
-                        onChanged: onChanged,
-                        minLines: 1,
-                        maxLines: 6,
-                        textCapitalization: TextCapitalization.sentences,
-                        style: const TextStyle(fontSize: 17),
-                        decoration: const InputDecoration(
-                          hintText: 'Сообщение',
-                          isDense: true,
-                          filled: false,
-                          border: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 13,
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Снять и послать: частое дело без лишнего меню. На
-                    // узком экране место нужнее тексту.
-                    if (!editing && MediaQuery.sizeOf(context).width >= 360)
-                      ValueListenableBuilder(
-                        valueListenable: input,
-                        builder: (context, value, _) => value.text.isEmpty
-                            ? IconButton(
-                                tooltip: 'Снять фото',
-                                onPressed: onCamera,
-                                icon: const Icon(Icons.photo_camera_outlined),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    IconButton(
-                      tooltip: panel ? 'Клавиатура' : 'Эмодзи и стикеры',
-                      onPressed: onPanel,
-                      icon: Icon(
-                        panel
-                            ? Icons.keyboard_rounded
-                            : Icons.emoji_emotions_outlined,
-                      ),
-                    ),
-                    ValueListenableBuilder(
-                      valueListenable: input,
-                      builder: (context, value, _) {
-                        final empty = value.text.trim().isEmpty;
-                        final button = IconButton.filled(
-                          tooltip: empty ? null : 'Отправить',
-                          style: IconButton.styleFrom(
-                            backgroundColor: empty && editing
-                                ? Colors.grey
-                                : cobalt,
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: !empty
-                              ? onSend
-                              : editing
-                              ? null
-                              : onVoice,
-                          icon: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 140),
-                            transitionBuilder: (child, animation) =>
-                                ScaleTransition(scale: animation, child: child),
-                            child: Icon(
-                              empty && !editing
-                                  ? Icons.mic_rounded
-                                  : Icons.arrow_upward_rounded,
-                              key: ValueKey(empty && !editing),
-                              semanticLabel: empty
-                                  ? 'Записать голосовое'
-                                  : null,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: input,
+                            focusNode: focus,
+                            onChanged: onChanged,
+                            minLines: 1,
+                            maxLines: 6,
+                            textCapitalization: TextCapitalization.sentences,
+                            style: const TextStyle(fontSize: 17),
+                            decoration: const InputDecoration(
+                              hintText: 'Сообщение',
+                              hintMaxLines: 1,
+                              isDense: true,
+                              filled: false,
+                              border: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 14,
+                              ),
                             ),
                           ),
-                        );
-                        // Касание: запись с кнопками. Удержание: отпустил,
-                        // и ушло, увёл влево, и отменил.
-                        // Обычные полсекунды удержания съедают начало
-                        // фразы, поэтому запись стартует быстрее.
-                        // С текстом в поле это кнопка «Отправить»: медленное
-                        // нажатие не должно уходить в удержание.
-                        if (!empty || editing) return button;
-                        return RawGestureDetector(
-                          gestures: {
-                            LongPressGestureRecognizer:
-                                GestureRecognizerFactoryWithHandlers<
-                                  LongPressGestureRecognizer
-                                >(
-                                  () => LongPressGestureRecognizer(
-                                    duration: const Duration(milliseconds: 220),
-                                  ),
-                                  (hold) {
-                                    hold.onLongPressStart = (_) => onHold();
-                                    hold.onLongPressMoveUpdate = (d) {
-                                      if (d.offsetFromOrigin.dx < -90) {
-                                        onRelease(send: false);
-                                      }
-                                    };
-                                    hold.onLongPressEnd = (_) =>
-                                        onRelease(send: true);
-                                    hold.onLongPressCancel = () =>
-                                        onRelease(send: false);
-                                  },
-                                ),
-                          },
-                          child: button,
-                        );
-                      },
+                        ),
+                        // Снять и послать: частое дело без лишнего меню. На
+                        // узком экране место нужнее тексту.
+                        if (!editing && MediaQuery.sizeOf(context).width >= 360)
+                          ValueListenableBuilder(
+                            valueListenable: input,
+                            builder: (context, value, _) => value.text.isEmpty
+                                ? IconButton(
+                                    tooltip: 'Снять фото',
+                                    onPressed: onCamera,
+                                    icon: const Icon(
+                                      Icons.photo_camera_outlined,
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        IconButton(
+                          tooltip: panel ? 'Клавиатура' : 'Эмодзи и стикеры',
+                          onPressed: onPanel,
+                          icon: Icon(
+                            panel
+                                ? Icons.keyboard_rounded
+                                : Icons.emoji_emotions_outlined,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 7),
+            ValueListenableBuilder(
+              valueListenable: input,
+              builder: (context, value, _) {
+                final empty = value.text.trim().isEmpty;
+                final sends = !empty || editing;
+                final button = IconButton(
+                  tooltip: empty ? null : 'Отправить',
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size.square(50),
+                    foregroundColor: sends ? Colors.white : scheme.onSurface,
+                    disabledForegroundColor: Colors.white70,
+                  ),
+                  onPressed: !empty
+                      ? onSend
+                      : editing
+                      ? null
+                      : onVoice,
+                  icon: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 140),
+                    transitionBuilder: (child, animation) =>
+                        ScaleTransition(scale: animation, child: child),
+                    child: Icon(
+                      empty && !editing
+                          ? Icons.mic_rounded
+                          : Icons.arrow_upward_rounded,
+                      key: ValueKey(empty && !editing),
+                      semanticLabel: empty ? 'Записать голосовое' : null,
+                    ),
+                  ),
+                );
+                final round = Glass(
+                  radius: 25,
+                  color: !sends
+                      ? null
+                      : empty
+                      ? Colors.grey
+                      : cobalt,
+                  child: button,
+                );
+                // Касание: запись с кнопками. Удержание: отпустил,
+                // и ушло, увёл влево, и отменил.
+                // Обычные полсекунды удержания съедают начало
+                // фразы, поэтому запись стартует быстрее.
+                // С текстом в поле это кнопка «Отправить»: медленное
+                // нажатие не должно уходить в удержание.
+                if (!empty || editing) return round;
+                return RawGestureDetector(
+                  gestures: {
+                    LongPressGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          LongPressGestureRecognizer
+                        >(
+                          () => LongPressGestureRecognizer(
+                            duration: const Duration(milliseconds: 220),
+                          ),
+                          (hold) {
+                            hold.onLongPressStart = (_) => onHold();
+                            hold.onLongPressMoveUpdate = (d) {
+                              if (d.offsetFromOrigin.dx < -90) {
+                                onRelease(send: false);
+                              }
+                            };
+                            hold.onLongPressEnd = (_) => onRelease(send: true);
+                            hold.onLongPressCancel = () =>
+                                onRelease(send: false);
+                          },
+                        ),
+                  },
+                  child: round,
+                );
+              },
+            ),
+          ],
         ),
       ),
     );
@@ -3334,7 +3444,9 @@ class _EmojiPanelState extends State<_EmojiPanel> {
     // поле ввода не прыгает.
     final free = height - MediaQuery.viewInsetsOf(context).bottom;
     return Material(
-      color: dark ? const Color(0xF2161D3D) : const Color(0xF7F6F7FE),
+      color: dark ? const Color(0xF51C1C1F) : const Color(0xF7F4F5F9),
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      clipBehavior: Clip.antiAlias,
       child: SizedBox(
         height: free < 0 ? 0 : free,
         child: ClipRect(
@@ -3344,48 +3456,7 @@ class _EmojiPanelState extends State<_EmojiPanel> {
             maxHeight: height,
             child: Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: SegmentedButton<bool>(
-                          style: SegmentedButton.styleFrom(
-                            side: BorderSide.none,
-                            backgroundColor: scheme.onSurface.withValues(
-                              alpha: .06,
-                            ),
-                            selectedBackgroundColor: dark
-                                ? const Color(0xFF3F5CFF)
-                                : cobalt,
-                            selectedForegroundColor: Colors.white,
-                            foregroundColor: scheme.onSurface,
-                            textStyle: const TextStyle(
-                              fontFamily: 'Golos',
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          showSelectedIcon: false,
-                          segments: const [
-                            ButtonSegment(value: false, label: Text('Эмодзи')),
-                            ButtonSegment(value: true, label: Text('Стикеры')),
-                          ],
-                          selected: {_stickers},
-                          onSelectionChanged: (pick) => setState(() {
-                            _stickers = _stickersLast = pick.first;
-                            _recent = Prefs.instance.recentEmoji;
-                          }),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Стереть',
-                        onPressed: widget.onErase,
-                        icon: const Icon(Icons.backspace_outlined),
-                      ),
-                    ],
-                  ),
-                ),
+                const SizedBox(height: 4),
                 // Быстрый переход к разделу.
                 SizedBox(
                   height: 52,
@@ -3430,65 +3501,70 @@ class _EmojiPanelState extends State<_EmojiPanel> {
                 ),
                 Divider(height: 1, color: scheme.outlineVariant),
                 Expanded(
-                  child: SingleChildScrollView(
-                    key: ValueKey(_stickers),
-                    controller: _scroll,
-                    padding: EdgeInsets.fromLTRB(
-                      12,
-                      0,
-                      12,
-                      20 + MediaQuery.paddingOf(context).bottom,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _stickers
-                          ? [
-                              for (final pack in _packs) ...[
-                                _head(pack.id, pack.title),
-                                GridView.count(
-                                  shrinkWrap: true,
-                                  physics: const NeverScrollableScrollPhysics(),
-                                  crossAxisCount:
-                                      (MediaQuery.sizeOf(context).width / 96)
-                                          .floor()
-                                          .clamp(3, 8),
-                                  mainAxisSpacing: 4,
-                                  crossAxisSpacing: 4,
-                                  children: [
-                                    for (final (i, id) in pack.stickers.indexed)
-                                      Semantics(
-                                        button: true,
-                                        label: '${pack.title}, стикер ${i + 1}',
-                                        excludeSemantics: true,
-                                        onTap: () => widget.onPick(id),
-                                        child: InkWell(
-                                          borderRadius: BorderRadius.circular(
-                                            18,
-                                          ),
+                  child: _switched(
+                    SingleChildScrollView(
+                      key: ValueKey(_stickers),
+                      controller: _scroll,
+                      padding: EdgeInsets.fromLTRB(
+                        12,
+                        0,
+                        12,
+                        72 + MediaQuery.paddingOf(context).bottom,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: _stickers
+                            ? [
+                                for (final pack in _packs) ...[
+                                  _head(pack.id, pack.title),
+                                  GridView.count(
+                                    shrinkWrap: true,
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
+                                    crossAxisCount:
+                                        (MediaQuery.sizeOf(context).width / 96)
+                                            .floor()
+                                            .clamp(3, 8),
+                                    mainAxisSpacing: 4,
+                                    crossAxisSpacing: 4,
+                                    children: [
+                                      for (final (i, id)
+                                          in pack.stickers.indexed)
+                                        Semantics(
+                                          button: true,
+                                          label:
+                                              '${pack.title}, стикер ${i + 1}',
+                                          excludeSemantics: true,
                                           onTap: () => widget.onPick(id),
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(5),
-                                            child: Image.asset(
-                                              Stickers.path(id),
-                                              cacheWidth: 300,
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(
+                                              18,
+                                            ),
+                                            onTap: () => widget.onPick(id),
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(5),
+                                              child: Image.asset(
+                                                Stickers.path(id),
+                                                cacheWidth: 300,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                  ],
-                                ),
+                                    ],
+                                  ),
+                                ],
+                              ]
+                            : [
+                                if (_recent.isNotEmpty) ...[
+                                  _head('e-recent', 'Недавние'),
+                                  _grid(_recent),
+                                ],
+                                for (final (_, title, all) in emojiGroups) ...[
+                                  _head('e-$title', title),
+                                  _grid(all.split(' ')),
+                                ],
                               ],
-                            ]
-                          : [
-                              if (_recent.isNotEmpty) ...[
-                                _head('e-recent', 'Недавние'),
-                                _grid(_recent),
-                              ],
-                              for (final (_, title, all) in emojiGroups) ...[
-                                _head('e-$title', title),
-                                _grid(all.split(' ')),
-                              ],
-                            ],
+                      ),
                     ),
                   ),
                 ),
@@ -3497,6 +3573,88 @@ class _EmojiPanelState extends State<_EmojiPanel> {
           ),
         ),
       ),
+    );
+  }
+
+  /// Под сеткой парит переключатель «Эмодзи | Стикеры», справа «Стереть».
+  Widget _switched(Widget list) {
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        list,
+        Positioned(
+          left: 64,
+          right: 64,
+          bottom: 8 + MediaQuery.paddingOf(context).bottom,
+          child: Center(
+            child: Glass(
+              radius: 24,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final (stickers, label) in const [
+                      (false, 'Эмодзи'),
+                      (true, 'Стикеры'),
+                    ])
+                      Flexible(
+                        child: Semantics(
+                          button: true,
+                          selected: stickers == _stickers,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: () => setState(() {
+                              _stickers = _stickersLast = stickers;
+                              _recent = Prefs.instance.recentEmoji;
+                            }),
+                            child: Container(
+                              constraints: const BoxConstraints(minHeight: 40),
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                color: scheme.primary.withValues(
+                                  alpha: stickers == _stickers ? .16 : 0,
+                                ),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: stickers == _stickers
+                                        ? scheme.primary
+                                        : scheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: 10,
+          bottom: 8 + MediaQuery.paddingOf(context).bottom,
+          child: GlassButton(
+            Icons.backspace_outlined,
+            tooltip: 'Стереть',
+            iconSize: 22,
+            onTap: widget.onErase,
+          ),
+        ),
+      ],
     );
   }
 }

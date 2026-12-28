@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../lock.dart';
+import '../prefs.dart';
 import '../session.dart';
 import 'crop.dart';
 import 'devices.dart';
@@ -177,6 +178,37 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  /// «Изм.»: фото и имя.
+  void _edit(String name) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SheetBody(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.photo_camera_rounded),
+          title: const Text('Сменить фото'),
+          onTap: () {
+            Navigator.pop(sheet);
+            unawaited(_changePhoto());
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.edit_rounded),
+          title: const Text('Сменить имя'),
+          onTap: () {
+            Navigator.pop(sheet);
+            unawaited(_rename(name));
+          },
+        ),
+        const SizedBox(height: 8),
+      ],
+    ),
+  );
+
+  void _open(Widget page) => unawaited(
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)),
+  );
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -185,169 +217,157 @@ class _ProfilePageState extends State<ProfilePage> {
       // Раздел живёт вместе со списком чатов: права администратора и замок
       // могут прийти уже после того, как он построен.
       body: ListenableBuilder(
-        listenable: Listenable.merge([Session.instance, AppLock.instance]),
+        listenable: Listenable.merge([
+          Session.instance,
+          AppLock.instance,
+          Prefs.instance,
+        ]),
         builder: (context, _) => FutureBuilder(
           future: _me,
           builder: (context, snapshot) {
             final key = Session.instance.recoveryKey;
+            final prefs = Prefs.instance;
             final name = snapshot.data == null
                 ? _client.userID!.localpart
                 : Session.nameOf(snapshot.data!);
-            final rows = <Widget>[
-              if (Session.instance.isAdmin)
-                _Row(
-                  icon: Icons.person_add_alt_1_rounded,
-                  color: coral,
-                  title: 'Пригласить родных',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const InvitesPage(),
-                    ),
-                  ),
-                ),
-              _Row(
-                icon: Icons.photo_camera_rounded,
-                color: cobalt,
-                title: 'Сменить фото',
-                onTap: _changePhoto,
-              ),
-              _Row(
-                icon: Icons.edit_rounded,
-                color: const Color(0xFF7A55E0),
-                title: 'Сменить имя',
-                onTap: () => _rename(name),
-              ),
-              _Row(
-                icon: Icons.tune_rounded,
-                color: const Color(0xFF1F7083),
-                title: 'Настройки',
-                subtitle: 'Тема, фон, размер текста, приватность',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
-                ),
-              ),
-              if (key != null)
-                _Row(
-                  icon: Icons.key_rounded,
-                  color: const Color(0xFFB56A12),
-                  title: 'Ключ восстановления',
-                  subtitle: 'Нужен для входа на новом телефоне',
-                  onTap: () => _showKey(key),
-                ),
-              _Row(
-                icon: Icons.devices_rounded,
-                color: const Color(0xFF2F6F4F),
-                title: 'Мои телефоны',
-                subtitle: 'Отключить потерянный, сменить пароль',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const DevicesPage()),
-                ),
-              ),
-              if (AppLock.instance.available)
-                ListenableBuilder(
-                  listenable: AppLock.instance,
-                  builder: (context, _) => SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                    secondary: const _Badge(Icons.fingerprint_rounded, mint),
-                    title: const Text('Блокировка'),
-                    subtitle: const Text('Отпечаток, лицо или код телефона'),
-                    value: AppLock.instance.enabled,
-                    onChanged: AppLock.instance.setEnabled,
-                  ),
-                ),
-              _Row(
-                icon: Icons.logout_rounded,
-                color: const Color(0xFF5A6285),
-                title: 'Выйти',
-                onTap: _logout,
-              ),
-            ];
             return SafeArea(
               bottom: false,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 130),
+                padding: const EdgeInsets.only(bottom: 120),
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 14, 4, 6),
-                    child: Text(
-                      'Профиль',
-                      textScaler: TextScaler.noScaling,
-                      style: TextStyle(
-                        fontFamily: displayFont,
-                        fontSize: 32,
-                        height: 1.1,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -1,
-                        color: scheme.onSurface,
-                      ),
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: GlassWord('Изм.', onTap: () => _edit(name)),
                     ),
                   ),
-                  const SizedBox(height: 10),
                   Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: cobalt.withValues(alpha: .22),
-                            blurRadius: 30,
-                            offset: const Offset(0, 12),
-                          ),
-                        ],
-                      ),
-                      child: Semantics(
-                        button: true,
-                        label: 'Сменить фото',
-                        excludeSemantics: true,
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: _changePhoto,
-                          child: Avatar(
-                            name: name,
-                            photo: snapshot.data?.avatarUrl,
-                            size: 116,
-                          ),
+                    child: Semantics(
+                      button: true,
+                      label: 'Сменить фото',
+                      excludeSemantics: true,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: _changePhoto,
+                        child: Avatar(
+                          name: name,
+                          photo: snapshot.data?.avatarUrl,
+                          size: 104,
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Text(
-                    name,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: nameHeadline(name).copyWith(fontSize: 24),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Логин: ${_client.userID!.localpart}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: scheme.onSurfaceVariant,
+                  const SizedBox(height: 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      name,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: nameHeadline(name).copyWith(fontSize: 26),
                     ),
                   ),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
+                  const SizedBox(height: 3),
+                  // Адрес сервера нужен для входа на втором телефоне.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: Text(
-                      'Сервер: ${_client.homeserver?.host ?? ''}',
+                      '@${_client.userID!.localpart} · '
+                      '${_client.homeserver?.host ?? ''}',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 15,
+                        height: 1.35,
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ),
-                  const SizedBox(height: 18),
-                  Pane(
-                    radius: BorderRadius.circular(30),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: Column(children: rows),
+                  const SizedBox(height: 22),
+                  if (Session.instance.isAdmin)
+                    Panel(
+                      children: [
+                        GroupRow(
+                          icon: Icons.person_add_alt_1_rounded,
+                          color: coral,
+                          title: 'Пригласить родных',
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => _open(const InvitesPage()),
+                        ),
+                      ],
                     ),
+                  Panel(
+                    children: [
+                      GroupRow(
+                        icon: Icons.lock_rounded,
+                        color: const Color(0xFF2FA84F),
+                        title: 'Защита',
+                        value: !AppLock.instance.available
+                            ? null
+                            : AppLock.instance.enabled
+                            ? 'замок стоит'
+                            : 'без замка',
+                        onTap: () => _open(const SafetySettingsPage()),
+                      ),
+                      GroupRow(
+                        icon: Icons.notifications_rounded,
+                        color: const Color(0xFFE5484D),
+                        title: 'Уведомления и звуки',
+                        onTap: () => _open(const NoticeSettingsPage()),
+                      ),
+                      if (key != null)
+                        GroupRow(
+                          icon: Icons.key_rounded,
+                          color: const Color(0xFFE08600),
+                          title: 'Ключ восстановления',
+                          onTap: () => _showKey(key),
+                        ),
+                      GroupRow(
+                        icon: Icons.devices_rounded,
+                        color: const Color(0xFF0E8FA8),
+                        title: 'Мои телефоны',
+                        onTap: () => _open(const DevicesPage()),
+                      ),
+                    ],
+                  ),
+                  Panel(
+                    children: [
+                      GroupRow(
+                        icon: Icons.brush_rounded,
+                        title: 'Оформление',
+                        value: switch (prefs.theme) {
+                          ThemeMode.system => 'как в телефоне',
+                          ThemeMode.light => 'светлое',
+                          ThemeMode.dark => 'тёмное',
+                        },
+                        onTap: () => _open(const LookSettingsPage()),
+                      ),
+                      GroupRow(
+                        icon: Icons.favorite_rounded,
+                        color: const Color(0xFF9A4FE0),
+                        title: 'Быстрая реакция',
+                        value: prefs.quickReaction,
+                        onTap: () => _open(const ReactionSettingsPage()),
+                      ),
+                    ],
+                  ),
+                  Panel(
+                    children: [
+                      GroupRow(
+                        icon: Icons.support_rounded,
+                        color: const Color(0xFF63636B),
+                        title: 'Помощь и отчёт',
+                        onTap: () => _open(const HelpSettingsPage()),
+                      ),
+                      GroupRow(
+                        icon: Icons.logout_rounded,
+                        color: const Color(0xFF63636B),
+                        title: 'Выйти',
+                        ink: scheme.error,
+                        onTap: _logout,
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -357,45 +377,4 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
     );
   }
-}
-
-class _Badge extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  const _Badge(this.icon, this.color);
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 42,
-    height: 42,
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Icon(icon, size: 22, color: Colors.white),
-  );
-}
-
-class _Row extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String? subtitle;
-  final VoidCallback onTap;
-  const _Row({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.onTap,
-    this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-    leading: _Badge(icon, color),
-    title: Text(title),
-    subtitle: subtitle == null ? null : Text(subtitle!),
-    onTap: onTap,
-  );
 }

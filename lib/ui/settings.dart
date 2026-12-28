@@ -13,22 +13,42 @@ import 'scene.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key});
+/// Страница одного раздела настроек.
+class _Page extends StatelessWidget {
+  final String title;
+  final List<Widget> Function(BuildContext context, Prefs prefs) children;
+  const _Page(this.title, this.children);
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const BarTitle('Настройки')),
+    appBar: AppBar(title: BarTitle(title)),
     body: ListenableBuilder(
       listenable: Listenable.merge([Prefs.instance, AppLock.instance]),
-      builder: (context, _) {
-        final prefs = Prefs.instance;
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-          children: [
-            const _Sample(),
-            const _Title('Размер текста'),
-            Row(
+      builder: (context, _) => ListView(
+        padding: const EdgeInsets.only(top: 8, bottom: 40),
+        children: children(context, Prefs.instance),
+      ),
+    ),
+  );
+}
+
+class LookSettingsPage extends StatelessWidget {
+  const LookSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => _Page(
+    'Оформление',
+    (context, prefs) => [
+      const Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 18),
+        child: _Sample(),
+      ),
+      Panel(
+        title: 'Размер текста',
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Row(
               children: [
                 const Text('А', style: TextStyle(fontSize: 14)),
                 Expanded(
@@ -44,9 +64,17 @@ class SettingsPage extends StatelessWidget {
                 const Text('А', style: TextStyle(fontSize: 26)),
               ],
             ),
-            const _Title('Цвет моих сообщений'),
-            Wrap(
-              spacing: 10,
+          ),
+        ],
+      ),
+      Panel(
+        title: 'Цвет моих сообщений',
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
               runSpacing: 10,
               children: [
                 for (var i = 0; i < Prefs.bubbles.length; i++)
@@ -57,9 +85,13 @@ class SettingsPage extends StatelessWidget {
                     child: InkWell(
                       customBorder: const CircleBorder(),
                       onTap: () => prefs.change(() => prefs.bubble = i),
-                      child: CircleAvatar(
-                        radius: 24,
-                        backgroundColor: Prefs.bubbles[i],
+                      child: Ink(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: shine(Prefs.bubbles[i]),
+                        ),
                         child: i == prefs.bubble
                             ? const Icon(
                                 Icons.check_rounded,
@@ -71,102 +103,219 @@ class SettingsPage extends StatelessWidget {
                   ),
               ],
             ),
-            const _Title('Тема'),
-            _Choice(
-              value: prefs.theme,
-              options: const {
-                ThemeMode.system: 'Как в телефоне',
-                ThemeMode.light: 'Светлая',
-                ThemeMode.dark: 'Тёмная',
-              },
-              onChanged: (v) => prefs.change(() => prefs.theme = v),
+          ),
+        ],
+      ),
+      _Pick(
+        title: 'Тема',
+        value: prefs.theme,
+        options: const {
+          ThemeMode.system: 'Как в телефоне',
+          ThemeMode.light: 'Светлая',
+          ThemeMode.dark: 'Тёмная',
+        },
+        onChanged: (v) => prefs.change(() => prefs.theme = v),
+      ),
+      Panel(
+        children: [
+          _Switch(
+            title: 'Узор на фоне чата',
+            value: prefs.picture,
+            onChanged: (v) => prefs.change(() => prefs.picture = v),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+class ReactionSettingsPage extends StatelessWidget {
+  const ReactionSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => _Page(
+    'Быстрая реакция',
+    (context, prefs) => [
+      Panel(
+        note: 'Ставится двойным касанием сообщения.',
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                for (final e in Prefs.reactions)
+                  Semantics(
+                    button: true,
+                    selected: e == prefs.quickReaction,
+                    label: e,
+                    excludeSemantics: true,
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => prefs.change(() => prefs.quickReaction = e),
+                      child: Ink(
+                        width: 50,
+                        height: 50,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Theme.of(context).colorScheme.primary
+                              .withValues(
+                                alpha: e == prefs.quickReaction ? .2 : 0,
+                              ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            e,
+                            textScaler: TextScaler.noScaling,
+                            style: const TextStyle(fontSize: 28),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+class SafetySettingsPage extends StatelessWidget {
+  const SafetySettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => _Page(
+    'Защита',
+    (context, prefs) => [
+      if (AppLock.instance.available)
+        Panel(
+          note:
+              'Чтобы открыть «Свои», понадобится отпечаток, лицо или код '
+              'телефона.',
+          children: [
             _Switch(
-              title: 'Картинка на фоне чата',
-              value: prefs.picture,
-              onChanged: (v) => prefs.change(() => prefs.picture = v),
-            ),
-            const _Title('Быстрая реакция'),
-            const _Note('Ставится двойным касанием сообщения.'),
-            _Choice(
-              value: prefs.quickReaction,
-              options: {for (final e in Prefs.reactions) e: e},
-              onChanged: (v) => prefs.change(() => prefs.quickReaction = v),
-            ),
-            const _Title('Приватность'),
-            _Switch(
-              title: 'Показывать, что я прочитал',
-              value: prefs.showRead,
-              onChanged: (v) => prefs.change(() => prefs.showRead = v),
-            ),
-            _Switch(
-              title: 'Показывать, что я печатаю',
-              value: prefs.showTyping,
-              onChanged: (v) => prefs.change(() => prefs.showTyping = v),
-            ),
-            if (AppLock.instance.enabled) ...[
-              const _Title('Закрывать приложение'),
-              _Choice(
-                value: prefs.lockMinutes,
-                options: const {
-                  0: 'Сразу',
-                  1: 'Через минуту',
-                  5: 'Через 5 минут',
-                  30: 'Через 30 минут',
-                },
-                onChanged: (v) => prefs.change(() => prefs.lockMinutes = v),
-              ),
-            ],
-            if (Phone.ios || Phone.android) ...[
-              const _Title('Уведомления'),
-              _Switch(
-                title: 'Показывать имя отправителя',
-                value: prefs.pushNames,
-                onChanged: (v) {
-                  prefs.change(() => prefs.pushNames = v);
-                  unawaited(Phone.instance.refresh());
-                },
-              ),
-              _Note(
-                Phone.ios
-                    ? 'Текста сообщений в уведомлениях нет. Имя проходит через '
-                          'серверы Apple.'
-                    : 'Текста сообщений в уведомлениях нет.',
-              ),
-            ],
-            // На iPhone звонит сама система, выключить её отсюда нельзя.
-            if (!Phone.ios) ...[
-              const _Title('Звонки'),
-              _Switch(
-                title: 'Мелодия звонка',
-                value: prefs.ringtone,
-                onChanged: (v) => prefs.change(() => prefs.ringtone = v),
-              ),
-            ],
-            const _Title('Если что-то не работает'),
-            const _Note(
-              'В отчёте технические ошибки с последнего запуска и итоги '
-              'недавних звонков: сколько длились, какая была сеть и шёл ли '
-              'звук. Сообщений, имён, фото и ключей в нём нет.',
-            ),
-            OutlinedButton.icon(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: troubleReport()));
-                if (context.mounted) showMessage(context, 'Отчёт скопирован');
-              },
-              icon: const Icon(Icons.copy_rounded),
-              label: const Text('Скопировать отчёт'),
-            ),
-            const SizedBox(height: 8),
-            FilledButton.tonalIcon(
-              onPressed: () => unawaited(sendReport(context, troubleReport())),
-              icon: const Icon(Icons.send_rounded),
-              label: const Text('Отправить отчёт родному'),
+              title: 'Замок на входе',
+              value: AppLock.instance.enabled,
+              onChanged: (v) => unawaited(AppLock.instance.setEnabled(v)),
             ),
           ],
-        );
-      },
-    ),
+        ),
+      if (AppLock.instance.enabled)
+        _Pick(
+          title: 'Когда закрывать',
+          value: prefs.lockMinutes,
+          options: const {
+            0: 'Сразу',
+            1: 'Через минуту',
+            5: 'Через 5 минут',
+            30: 'Через 30 минут',
+          },
+          onChanged: (v) => prefs.change(() => prefs.lockMinutes = v),
+        ),
+      Panel(
+        title: 'Что видят родные',
+        children: [
+          _Switch(
+            title: 'Показывать, что я прочитал',
+            value: prefs.showRead,
+            onChanged: (v) => prefs.change(() => prefs.showRead = v),
+          ),
+          _Switch(
+            title: 'Показывать, что я печатаю',
+            value: prefs.showTyping,
+            onChanged: (v) => prefs.change(() => prefs.showTyping = v),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+class NoticeSettingsPage extends StatelessWidget {
+  const NoticeSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => _Page(
+    'Уведомления и звуки',
+    (context, prefs) => [
+      if (Phone.ios || Phone.android)
+        Panel(
+          note: Phone.ios
+              ? 'Текста сообщений в уведомлениях нет. Имя проходит через '
+                    'серверы Apple.'
+              : 'Текста сообщений в уведомлениях нет.',
+          children: [
+            _Switch(
+              title: 'Показывать имя отправителя',
+              value: prefs.pushNames,
+              onChanged: (v) {
+                prefs.change(() => prefs.pushNames = v);
+                unawaited(Phone.instance.refresh());
+              },
+            ),
+          ],
+        ),
+      // На iPhone звонит сама система, выключить её отсюда нельзя.
+      if (!Phone.ios)
+        Panel(
+          children: [
+            _Switch(
+              title: 'Мелодия звонка',
+              value: prefs.ringtone,
+              onChanged: (v) => prefs.change(() => prefs.ringtone = v),
+            ),
+          ],
+        ),
+      const Panel(
+        title: 'Отдельный чат',
+        children: [
+          Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Чтобы заглушить один чат, откройте его карточку и нажмите на '
+              'колокольчик.',
+              style: TextStyle(fontSize: 16, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+class HelpSettingsPage extends StatelessWidget {
+  const HelpSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => _Page(
+    'Помощь и отчёт',
+    (context, _) => [
+      Panel(
+        title: 'Если что-то не работает',
+        note:
+            'В отчёте технические ошибки с последнего запуска и итоги '
+            'недавних звонков: сколько длились, какая была сеть и шёл ли '
+            'звук. Сообщений, имён, фото и ключей в нём нет.',
+        children: [
+          GroupRow(
+            icon: Icons.send_rounded,
+            title: 'Отправить отчёт родному',
+            onTap: () => unawaited(sendReport(context, troubleReport())),
+          ),
+          GroupRow(
+            icon: Icons.copy_rounded,
+            color: const Color(0xFF63636B),
+            title: 'Скопировать отчёт',
+            onTap: () async {
+              await Clipboard.setData(ClipboardData(text: troubleReport()));
+              if (context.mounted) showMessage(context, 'Отчёт скопирован');
+            },
+          ),
+        ],
+      ),
+    ],
   );
 }
 
@@ -217,37 +366,6 @@ class _Sample extends StatelessWidget {
   }
 }
 
-class _Title extends StatelessWidget {
-  final String text;
-  const _Title(this.text);
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 28, bottom: 10),
-    child: Text(
-      text,
-      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-    ),
-  );
-}
-
-class _Note extends StatelessWidget {
-  final String text;
-  const _Note(this.text);
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: 15,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
-    ),
-  );
-}
-
 class _Switch extends StatelessWidget {
   final String title;
   final bool value;
@@ -260,34 +378,46 @@ class _Switch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SwitchListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(title),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+    title: Text(
+      title,
+      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w400),
+    ),
     value: value,
     onChanged: onChanged,
   );
 }
 
-class _Choice<T> extends StatelessWidget {
+/// Выбор одного из нескольких: строки с галочкой.
+class _Pick<T> extends StatelessWidget {
+  final String title;
   final T value;
   final Map<T, String> options;
   final ValueChanged<T> onChanged;
-  const _Choice({
+  const _Pick({
+    required this.title,
     required this.value,
     required this.options,
     required this.onChanged,
   });
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 4,
+  Widget build(BuildContext context) => Panel(
+    title: title,
     children: [
       for (final MapEntry(key: option, value: label) in options.entries)
-        ChoiceChip(
-          label: Text(label),
+        Semantics(
           selected: option == value,
-          showCheckmark: false,
-          onSelected: (_) => onChanged(option),
+          child: GroupRow(
+            title: label,
+            trailing: option == value
+                ? Icon(
+                    Icons.check_rounded,
+                    color: Theme.of(context).colorScheme.primary,
+                  )
+                : const SizedBox.shrink(),
+            onTap: () => onChanged(option),
+          ),
         ),
     ],
   );

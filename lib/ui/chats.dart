@@ -14,13 +14,13 @@ import '../session.dart';
 import 'attachments.dart' show VoiceLine;
 import 'chat.dart';
 import 'glass.dart';
-import 'info.dart' show toggleQuiet, quietLine, startCall;
+import 'info.dart' show PresenceText, toggleQuiet, quietLine, startCall;
 import 'people.dart';
 import 'profile.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// Главный экран: три раздела и парящая панель внизу.
+/// Главный экран: четыре раздела и парящая панель внизу.
 class ChatsPage extends StatefulWidget {
   const ChatsPage({super.key});
 
@@ -32,183 +32,216 @@ class _ChatsPageState extends State<ChatsPage> {
   int _tab = 0;
   String _query = '';
   final _search = TextEditingController();
+  final _focus = FocusNode();
+  bool _searching = false;
+
+  /// Режим «Изм.»: касание строки открывает её меню, а не чат.
+  bool _editing = false;
+
+  /// Выбранная папка: 0 «Все», 1 «Личные», 2 «Группы», дальше свои.
+  int _folder = 0;
 
   @override
   void dispose() {
     _search.dispose();
+    _focus.dispose();
     super.dispose();
+  }
+
+  /// Для кого имя уже спрошено.
+  final _asked = <String>{};
+
+  /// После запуска в памяти есть не все участники: пока имя не прочитано,
+  /// вместо «Мама» стоял бы её логин.
+  Future<void> _loadNames(List<Room> rooms) async {
+    for (final room in rooms) {
+      final peer = room.peer;
+      if (peer == null ||
+          room.getState(EventTypes.RoomMember, peer) != null ||
+          !_asked.add(room.id)) {
+        continue;
+      }
+      try {
+        await room.requestUser(UserId(peer), ignoreErrors: true);
+        if (mounted) setState(() {});
+      } catch (e) {
+        Logs().w('Имя не прочитано', e);
+      }
+    }
   }
 
   void _go(int tab) {
     FocusManager.instance.primaryFocus?.unfocus();
-    if (tab == _tab) return;
+    if (tab == _tab && !_searching) return;
     unawaited(HapticFeedback.selectionClick());
-    setState(() => _tab = tab);
+    setState(() {
+      _tab = tab;
+      _editing = false;
+    });
+    _closeSearch();
+  }
+
+  void _openSearch() {
+    setState(() {
+      _tab = 0;
+      _editing = false;
+      _searching = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
+  }
+
+  void _closeSearch() {
+    if (!_searching) return;
+    _focus.unfocus();
+    setState(() {
+      _searching = false;
+      _query = '';
+      _search.clear();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final client = Session.instance.client;
+    final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     return AnnotatedRegion(
       value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-      // «Назад» из «Звонков» и «Профиля» ведёт в «Чаты», а не прочь из
-      // приложения.
+      // «Назад» из других разделов ведёт в «Чаты», а не прочь из приложения.
       child: PopScope(
-        canPop: _tab == 0,
+        canPop: _tab == 0 && !_searching,
         onPopInvokedWithResult: (popped, _) {
-          if (!popped) _go(0);
+          if (popped) return;
+          _searching ? _closeSearch() : _go(0);
         },
         child: Scaffold(
           resizeToAvoidBottomInset: false,
-          body: Glow(
-            child: StreamBuilder(
-              stream: client.onSync.stream,
-              builder: (context, _) {
-                final rooms = Session.instance.chats;
-                final unread = rooms
-                    .where((r) => r.notificationCount > 0 && !Quiet.isMuted(r))
-                    .length;
-                return Stack(
-                  children: [
-                    IndexedStack(
-                      index: _tab,
-                      children: [
-                        _chats(context, rooms),
-                        _CallsTab(
-                          rooms,
-                          shown: _tab == 1,
-                          onProfile: () => _go(2),
-                        ),
-                        const ProfilePage(),
-                      ],
-                    ),
-                    if (_tab == 0 && !keyboard)
-                      Positioned(
-                        right: 16,
-                        bottom: 96,
-                        child: SafeArea(child: _write(context)),
+          backgroundColor: _tab == 3 ? null : scheme.surface,
+          body: StreamBuilder(
+            stream: client.onSync.stream,
+            builder: (context, _) {
+              final rooms = Session.instance.chats;
+              unawaited(_loadNames(rooms));
+              final unread = rooms
+                  .where((r) => r.notificationCount > 0 && !Quiet.isMuted(r))
+                  .length;
+              return Stack(
+                children: [
+                  IndexedStack(
+                    index: _tab,
+                    children: [
+                      ListenableBuilder(
+                        listenable: Prefs.instance,
+                        builder: (context, _) => _chats(context, rooms),
                       ),
-                    if (!keyboard)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 12,
-                        child: SafeArea(
-                          child: Center(
-                            child: GlassTabs(
-                              index: _tab,
-                              onChanged: _go,
-                              badges: [unread, 0, 0],
-                              tabs: const [
-                                (Icons.chat_bubble_rounded, 'Чаты'),
-                                (Icons.call_rounded, 'Звонки'),
-                                (Icons.person_rounded, 'Профиль'),
-                              ],
-                            ),
+                      _CallsTab(rooms, shown: _tab == 1),
+                      _KinTab(rooms),
+                      const ProfilePage(),
+                    ],
+                  ),
+                  if (!keyboard && !_searching)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 10,
+                      child: SafeArea(
+                        child: Center(
+                          child: GlassTabs(
+                            index: _tab,
+                            onChanged: _go,
+                            onSearch: _openSearch,
+                            badges: [unread, 0, 0, 0],
+                            tabs: const [
+                              (Icons.chat_bubble_rounded, 'Чаты'),
+                              (Icons.call_rounded, 'Звонки'),
+                              (Icons.people_alt_rounded, 'Родные'),
+                              (Icons.settings_rounded, 'Настройки'),
+                            ],
                           ),
                         ),
                       ),
-                  ],
-                );
-              },
-            ),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ),
     );
   }
 
-  Widget _write(BuildContext context) => Semantics(
-    button: true,
-    label: 'Написать',
-    excludeSemantics: true,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(30),
-        gradient: shine(cobalt),
-        boxShadow: [
-          BoxShadow(
-            color: cobalt.withValues(alpha: .35),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(30),
-          onTap: () =>
-              Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const PeoplePage())),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.edit_rounded, color: Colors.white),
-                SizedBox(width: 10),
-                Text(
-                  'Написать',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
+  Widget _searchField(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Glass(
+            radius: 24,
+            child: TextField(
+              controller: _search,
+              focusNode: _focus,
+              onChanged: (text) => setState(() => _query = text),
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                hintText: 'Поиск',
+                filled: false,
+                prefixIcon: Icon(Icons.search_rounded),
+                contentPadding: EdgeInsets.symmetric(vertical: 13),
+                border: InputBorder.none,
+                focusedBorder: InputBorder.none,
+              ),
             ),
           ),
         ),
-      ),
+        TextButton(onPressed: _closeSearch, child: const Text('Отмена')),
+      ],
     ),
   );
 
   Widget _chats(BuildContext context, List<Room> all) {
     final scheme = Theme.of(context).colorScheme;
     final query = _query.trim().toLowerCase();
-    final rooms = query.isEmpty
-        ? all
-        : all.where((r) => roomTitle(r).toLowerCase().contains(query)).toList();
+    final folders = _Folders.of(all);
+    final folder = _folder < folders.length ? _folder : 0;
+    final rooms = [
+      for (final r in all)
+        if (_searching
+            ? roomTitle(r).toLowerCase().contains(query)
+            : folders[folder].has(r))
+          r,
+    ];
     return SafeArea(
       bottom: false,
       child: Column(
         children: [
-          _Title('Чаты', onProfile: () => _go(2)),
-          if (all.length > 5 || query.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Pane(
-                radius: BorderRadius.circular(24),
-                shadow: false,
-                strength: .6,
-                child: TextField(
-                  controller: _search,
-                  onChanged: (text) => setState(() => _query = text),
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: 'Поиск',
-                    filled: false,
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Очистить',
-                            onPressed: () => setState(() {
-                              _search.clear();
-                              _query = '';
-                            }),
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                    border: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                  ),
+          if (_searching)
+            _searchField(context)
+          else ...[
+            _Head(
+              'Свои',
+              left: all.isEmpty
+                  ? null
+                  : GlassWord(
+                      _editing ? 'Готово' : 'Изм.',
+                      onTap: () => setState(() => _editing = !_editing),
+                    ),
+              right: GlassButton(
+                Icons.edit_square,
+                tooltip: 'Написать',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const PeoplePage()),
                 ),
               ),
             ),
+            if (folders.length > 1)
+              _Folders(
+                folders: folders,
+                index: folder,
+                rooms: all,
+                onChanged: (i) => setState(() => _folder = i),
+              ),
+          ],
           const ConnectionLine(),
           const NoticeLine(),
           const VoiceLine(),
@@ -219,28 +252,27 @@ class _ChatsPageState extends State<ChatsPage> {
                 ? Padding(
                     padding: const EdgeInsets.all(32),
                     child: Text(
-                      'Никого не нашлось. Проверьте, как написано имя.',
+                      _searching
+                          ? 'Никого не нашлось. Проверьте, как написано имя.'
+                          : 'В этой папке пока пусто. Нажмите «Изм.», '
+                                'выберите чат и добавьте его сюда.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 16,
+                        height: 1.4,
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
                   )
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 190),
-                    child: Pane(
-                      radius: BorderRadius.circular(30),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: Column(
-                          children: [
-                            for (final room in rooms)
-                              _ChatRow(room, key: ValueKey(room.id)),
-                          ],
-                        ),
-                      ),
+                : ListView.builder(
+                    padding: const EdgeInsets.only(top: 2, bottom: 110),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    itemCount: rooms.length,
+                    itemBuilder: (context, i) => _ChatRow(
+                      rooms[i],
+                      key: ValueKey(rooms[i].id),
+                      editing: _editing,
                     ),
                   ),
           ),
@@ -250,83 +282,262 @@ class _ChatsPageState extends State<ChatsPage> {
   }
 }
 
-/// Крупный заголовок раздела и своё лицо справа.
-class _Title extends StatefulWidget {
-  final String text;
-  final VoidCallback onProfile;
-  const _Title(this.text, {required this.onProfile});
+/// Папка списка чатов.
+class _Folder {
+  final String name;
+  final bool Function(Room room) has;
 
-  @override
-  State<_Title> createState() => _TitleState();
+  /// Своя папка: её можно переименовать и убрать.
+  final int? own;
+  const _Folder(this.name, this.has, {this.own});
 }
 
-class _TitleState extends State<_Title> {
-  Profile? _me;
+/// Ряд папок под заголовком.
+class _Folders extends StatelessWidget {
+  final List<_Folder> folders;
+  final int index;
+  final List<Room> rooms;
+  final ValueChanged<int> onChanged;
+  const _Folders({
+    required this.folders,
+    required this.index,
+    required this.rooms,
+    required this.onChanged,
+  });
 
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
+  /// «Личные» и «Группы» появляются, когда есть и те и другие.
+  static List<_Folder> of(List<Room> rooms) {
+    final mixed = rooms.any((r) => r.personal) && rooms.any((r) => !r.personal);
+    return [
+      _Folder('Все', (_) => true),
+      if (mixed) ...[
+        _Folder('Личные', (r) => r.personal),
+        _Folder('Группы', (r) => !r.personal),
+      ],
+      for (final (i, f) in Prefs.instance.folders.indexed)
+        _Folder(f.name, (r) => f.rooms.contains(r.id), own: i),
+    ];
   }
 
-  Future<void> _load() async {
-    try {
-      final me = await Session.instance.client.fetchOwnProfile();
-      if (mounted) setState(() => _me = me);
-    } catch (_) {
-      // Без связи останется первая буква логина.
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(22, 14, 16, 14),
-    child: Row(
+  Future<void> _edit(
+    BuildContext context,
+    int own,
+  ) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SheetBody(
       children: [
-        Expanded(
-          child: Text(
-            widget.text,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(
-              fontFamily: displayFont,
-              fontSize: 32,
-              height: 1.1,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -1,
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-          ),
+        ListTile(
+          leading: const Icon(Icons.edit_rounded),
+          title: const Text('Переименовать папку'),
+          onTap: () async {
+            Navigator.pop(sheet);
+            final old = Prefs.instance.folders[own];
+            final name = await askFolderName(context, old.name);
+            if (name == null) return;
+            Prefs.instance.change(
+              () =>
+                  Prefs.instance.folders[own] = (name: name, rooms: old.rooms),
+            );
+          },
         ),
-        ExcludeSemantics(
-          child: GestureDetector(
-            onTap: widget.onProfile,
-            child: Container(
-              padding: const EdgeInsets.all(2),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-              ),
-              child: Avatar(
-                name: _me == null
-                    ? Session.instance.client.userID?.localpart ?? ''
-                    : _me!.displayName ?? _me!.userId.localpart,
-                photo: _me?.avatarUrl,
-                size: 44,
-              ),
-            ),
+        ListTile(
+          leading: Icon(
+            Icons.delete_outline_rounded,
+            color: Theme.of(context).colorScheme.error,
           ),
+          title: const Text('Убрать папку'),
+          subtitle: const Text('Чаты останутся в списке'),
+          onTap: () {
+            Navigator.pop(sheet);
+            onChanged(0);
+            Prefs.instance.change(() => Prefs.instance.folders.removeAt(own));
+          },
         ),
       ],
     ),
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+        child: Glass(
+          radius: 24,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.all(4),
+            child: Row(
+              children: [
+                for (final (i, f) in folders.indexed)
+                  Semantics(
+                    button: true,
+                    selected: i == index,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => onChanged(i),
+                      onLongPress: f.own == null
+                          ? null
+                          : () => unawaited(_edit(context, f.own!)),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 15),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          color: scheme.primary.withValues(
+                            alpha: i == index ? .14 : 0,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              f.name,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: i == index
+                                    ? scheme.primary
+                                    : scheme.onSurface,
+                              ),
+                            ),
+                            if (_unread(f) case final n when n > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: _Count(n, small: true),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  int _unread(_Folder f) => rooms
+      .where((r) => r.notificationCount > 0 && !Quiet.isMuted(r) && f.has(r))
+      .length;
 }
 
-/// Раздел «Звонки»: лица родных для звонка в одно касание и последние звонки.
+Future<String?> askFolderName(BuildContext context, [String now = '']) async {
+  final field = TextEditingController(text: now);
+  final name = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: Text(now.isEmpty ? 'Новая папка' : 'Название папки'),
+      content: TextField(
+        controller: field,
+        autofocus: true,
+        maxLength: 16,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: const InputDecoration(hintText: 'Например, Алматы'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Отмена'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, field.text.trim()),
+          child: const Text('Сохранить'),
+        ),
+      ],
+    ),
+  );
+  return name == null || name.isEmpty ? null : name;
+}
+
+/// Синий кружок с числом непрочитанного.
+class _Count extends StatelessWidget {
+  final int count;
+  final bool muted;
+  final bool small;
+  const _Count(this.count, {this.muted = false, this.small = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      constraints: BoxConstraints(
+        minWidth: small ? 19 : 23,
+        minHeight: small ? 19 : 23,
+      ),
+      padding: EdgeInsets.symmetric(horizontal: small ? 5 : 7),
+      decoration: ShapeDecoration(
+        shape: const StadiumBorder(),
+        color: !muted
+            ? cobalt
+            : dark
+            ? const Color(0xFF5B5B60)
+            : const Color(0xFF85858C),
+      ),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          '$count',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: small ? 12 : 14,
+            height: 1.35,
+            fontWeight: FontWeight.w500,
+            fontFeatures: steadyDigits,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Шапка раздела: слово по центру и стеклянные кнопки по краям.
+class _Head extends StatelessWidget {
+  final String text;
+  final Widget? left;
+  final Widget? right;
+  const _Head(this.text, {this.left, this.right});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 60,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: NavigationToolbar(
+        leading: left == null ? null : Center(widthFactor: 1, child: left),
+        middle: Text(
+          text,
+          maxLines: 1,
+          textScaler: MediaQuery.textScalerOf(context)
+              .clamp(maxScaleFactor: 1.3),
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -.3,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+        trailing: right == null ? null : Center(widthFactor: 1, child: right),
+      ),
+    ),
+  );
+}
+
+/// Раздел «Звонки»: последние звонки, «перезвонить» в одно касание.
 class _CallsTab extends StatefulWidget {
   final List<Room> rooms;
   final bool shown;
-  final VoidCallback onProfile;
-  const _CallsTab(this.rooms, {required this.shown, required this.onProfile});
+  const _CallsTab(this.rooms, {required this.shown});
 
   @override
   State<_CallsTab> createState() => _CallsTabState();
@@ -403,55 +614,32 @@ class _CallsTabState extends State<_CallsTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Title('Звонки', onProfile: widget.onProfile),
+          const _Head('Звонки'),
           const ConnectionLine(),
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.only(bottom: 130),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Faces(widget.rooms.where((r) => r.personal).toList()),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Pane(
-                      radius: BorderRadius.circular(30),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: calls == null
-                            ? const Padding(
-                                padding: EdgeInsets.all(28),
-                                child: Center(
-                                  child: CircularProgressIndicator(),
-                                ),
-                              )
-                            : calls.isEmpty
-                            ? Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Text(
-                                  'Звонков пока не было. Нажмите на лицо '
-                                  'родного, чтобы позвонить.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    height: 1.35,
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              )
-                            : Column(
-                                children: [
-                                  for (final (:call, :without) in calls)
-                                    _CallRow(call, without: without),
-                                ],
-                              ),
+            child: calls == null
+                ? const Center(child: CircularProgressIndicator())
+                : calls.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text(
+                      'Звонков пока не было. Откройте «Родные» и нажмите на '
+                      'трубку рядом с именем.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 16,
+                        height: 1.4,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.only(bottom: 110),
+                    children: [
+                      for (final (:call, :without) in calls)
+                        _CallRow(call, without: without),
+                    ],
                   ),
-                ],
-              ),
-            ),
           ),
         ],
       ),
@@ -487,7 +675,7 @@ class _CallRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
         child: Row(
           children: [
-            Avatar(name: name, photo: room.avatar, size: big ? 44 : 52),
+            Avatar(name: name, photo: room.avatar, size: big ? 40 : 46),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -569,17 +757,17 @@ class _CallRow extends StatelessWidget {
   }
 }
 
-/// Крупные лица всех родных: одно касание до звонка. Чат с человеком
-/// заводится сам, когда понадобится.
-class _Faces extends StatefulWidget {
+/// Раздел «Родные»: касание строки открывает чат, трубка сразу звонит. Чат с
+/// человеком заводится сам, когда понадобится.
+class _KinTab extends StatefulWidget {
   final List<Room> rooms;
-  const _Faces(this.rooms);
+  const _KinTab(this.rooms);
 
   @override
-  State<_Faces> createState() => _FacesState();
+  State<_KinTab> createState() => _KinTabState();
 }
 
-class _FacesState extends State<_Faces> with WidgetsBindingObserver {
+class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
   List<Profile> _people = Session.instance.knownPeople;
   Timer? _again;
 
@@ -603,7 +791,7 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
   }
 
   @override
-  void didUpdateWidget(_Faces old) {
+  void didUpdateWidget(_KinTab old) {
     super.didUpdateWidget(old);
     // Новый чат часто значит, что в семью вошёл новый человек.
     if (old.rooms.length != widget.rooms.length) unawaited(_load());
@@ -622,7 +810,10 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final known = {for (final r in widget.rooms) r.peer ?? r.id: r};
+    final known = {
+      for (final r in widget.rooms)
+        if (r.personal) r.peer ?? r.id: r,
+    };
     // Порядок по имени, а не по последнему сообщению: лицо всегда там же, где
     // его запомнила рука.
     final faces = [
@@ -632,22 +823,94 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
         if (!known.containsKey(p.userId))
           _Kin(p.userId, Session.nameOf(p), p.avatarUrl, null),
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    if (faces.isEmpty) return const SizedBox.shrink();
-    return Container(
-      alignment: Alignment.centerLeft,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final kin in faces)
-              _Face(
-                name: kin.name,
-                photo: kin.photo,
-                fresh: (kin.room?.notificationCount ?? 0) > 0,
-                onTap: () => _choose(context, kin),
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        children: [
+          _Head(
+            'Родные',
+            right: GlassButton(
+              Icons.person_add_alt_1_rounded,
+              tooltip: 'Найти по логину',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const PeoplePage()),
               ),
+            ),
+          ),
+          const ConnectionLine(),
+          Expanded(
+            child: faces.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text(
+                      'Здесь будут родные, с которыми у вас есть чат. '
+                      'Нажмите на человечка с плюсом, чтобы найти их по '
+                      'логину.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 16,
+                        height: 1.4,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.only(bottom: 110),
+                    children: [for (final kin in faces) _row(context, kin)],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, _Kin kin) {
+    final scheme = Theme.of(context).colorScheme;
+    final big = MediaQuery.textScalerOf(context).scale(10) > 13;
+    return InkWell(
+      onTap: () => unawaited(_with(kin, (room) => openChat(context, room))),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 7, 4, 7),
+        child: Row(
+          children: [
+            Avatar(name: kin.name, photo: kin.photo, size: 48),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    kin.name,
+                    maxLines: big ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -.3,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  PresenceText(kin.id, color: scheme.onSurfaceVariant),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Позвонить: ${kin.name}',
+              color: scheme.primary,
+              onPressed: () => unawaited(
+                _with(kin, (room) => Calls.instance.start(room, video: false)),
+              ),
+              icon: const Icon(Icons.call_rounded),
+            ),
+            IconButton(
+              tooltip: 'Видео: ${kin.name}',
+              color: scheme.primary,
+              onPressed: () => unawaited(
+                _with(kin, (room) => Calls.instance.start(room, video: true)),
+              ),
+              icon: const Icon(Icons.videocam_rounded),
+            ),
           ],
         ),
       ),
@@ -670,178 +933,15 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
   }
 
   bool _opening = false;
-
-  void _choose(BuildContext context, _Kin kin) => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (sheet) {
-      final name = kin.name;
-      return SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Avatar(name: name, photo: kin.photo, size: 96),
-                const SizedBox(height: 12),
-                Text(
-                  name,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: nameHeadline(name),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    _Act(Icons.call_rounded, 'Позвонить', mint, () {
-                      Navigator.pop(sheet);
-                      unawaited(
-                        _with(
-                          kin,
-                          (room) => Calls.instance.start(room, video: false),
-                        ),
-                      );
-                    }),
-                    _Act(Icons.videocam_rounded, 'Видео', cobalt, () {
-                      Navigator.pop(sheet);
-                      unawaited(
-                        _with(
-                          kin,
-                          (room) => Calls.instance.start(room, video: true),
-                        ),
-                      );
-                    }),
-                    _Act(
-                      Icons.chat_bubble_rounded,
-                      'Открыть чат',
-                      const Color(0xFF7A55E0),
-                      () {
-                        Navigator.pop(sheet);
-                        unawaited(
-                          _with(kin, (room) => openChat(context, room)),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    },
-  );
 }
 
-/// Родной человек в верхнем ряду. Чата с ним может ещё не быть.
+/// Родной человек. Чата с ним может ещё не быть.
 class _Kin {
   final String id;
   final String name;
   final Uri? photo;
   final Room? room;
   const _Kin(this.id, this.name, this.photo, this.room);
-}
-
-class _Face extends StatelessWidget {
-  final String name;
-  final Uri? photo;
-  final bool fresh;
-  final VoidCallback onTap;
-  const _Face({
-    required this.name,
-    required this.photo,
-    required this.onTap,
-    this.fresh = false,
-  });
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    child: InkWell(
-      borderRadius: BorderRadius.circular(24),
-      onTap: onTap,
-      child: SizedBox(
-        width: 88,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: fresh ? coral : Colors.white,
-                  shape: BoxShape.circle,
-                ),
-                child: Avatar(name: name, photo: photo, size: 66),
-              ),
-              const SizedBox(height: 6),
-              // Каждое слово на своей строке и целиком: длинное чуть
-              // уменьшается, а не рвётся посередине.
-              for (final word in name.trim().split(RegExp(r'\s+')).take(2))
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      word,
-                      maxLines: 1,
-                      textScaler: MediaQuery.textScalerOf(context)
-                          .clamp(maxScaleFactor: 1.3),
-                      style: TextStyle(
-                        fontSize: 14,
-                        height: 1.2,
-                        fontWeight: FontWeight.w500,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _Act extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-  const _Act(this.icon, this.label, this.color, this.onTap);
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: Semantics(
-      button: true,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            children: [
-              CircleAvatar(
-                radius: 30,
-                backgroundColor: color,
-                child: Icon(icon, size: 28, color: Colors.white),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 14),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 /// Строка «Нет связи» под заголовком, пока сервер недоступен.
@@ -1031,7 +1131,7 @@ class _Empty extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Нажмите «Написать», чтобы начать.',
+            'Нажмите на карандаш вверху, чтобы написать первым.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 16,
@@ -1047,191 +1147,219 @@ class _Empty extends StatelessWidget {
 
 class _ChatRow extends StatelessWidget {
   final Room room;
-  const _ChatRow(this.room, {super.key});
+  final bool editing;
+  const _ChatRow(this.room, {super.key, required this.editing});
+
+  /// Прочитал ли кто-нибудь моё последнее сообщение.
+  bool _seen(Event last) => room.receiptState.global.otherUsers.values.any(
+    (r) => r.ts >= last.originServerTs.millisecondsSinceEpoch,
+  );
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    final green = dark ? const Color(0xFF4CD471) : const Color(0xFF1D9A3C);
     final last = room.lastEvent;
     final name = roomTitle(room);
     final unread = room.notificationCount;
     final muted = Quiet.isMuted(room);
     final draft = Prefs.instance.drafts[room.id];
     final call = last?.type == CallEvents.end;
-    final missed = call && !mineOf(last!) && last.content['reason'] == 'missed';
+    final missed = call && callMissed(last!);
     final mine = last != null && mineOf(last);
-    final text = last == null ? '' : preview(last);
-    final prefix = text.isEmpty || call
-        ? ''
+    final said = last == null ? '' : preview(last);
+    final text = said.isEmpty ? 'Сообщений пока нет' : said;
+    // В группе имя написавшего стоит своей строкой, как в личном чате стоит
+    // сам собеседник.
+    final author = said.isEmpty || call || draft != null || room.personal
+        ? null
         : mine
-        ? 'Вы: '
-        : room.personal || last == null
-        ? ''
-        : '${last.senderFromMemoryOrFallback.shown}: ';
+        ? 'Вы'
+        : last!.senderFromMemoryOrFallback.shown;
+    final gaveUp = last != null && Session.instance.outbox.gaveUp(last);
+    final big = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final time = [
+      if (mine && !call && last.status.isSent)
+        Icon(
+          _seen(last) ? Icons.done_all_rounded : Icons.done_rounded,
+          size: 17,
+          color: green,
+          semanticLabel: _seen(last) ? 'Прочитано' : 'Отправлено',
+        ),
+      if (last != null && !last.status.isSent && !gaveUp)
+        Icon(
+          Icons.schedule_rounded,
+          size: 16,
+          color: scheme.onSurfaceVariant,
+          semanticLabel: 'Отправляется',
+        ),
+      const SizedBox(width: 4),
+      if (last != null)
+        Text(
+          shortTime(last.originServerTs),
+          style: TextStyle(
+            fontSize: 14,
+            fontFeatures: steadyDigits,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+    ];
     return InkWell(
-      onTap: () => openChat(context, room),
+      onTap: () => editing ? _menu(context) : openChat(context, room),
       onLongPress: () => _menu(context),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+        padding: const EdgeInsets.only(left: 14),
         child: Row(
           children: [
-            Avatar(name: name, photo: room.avatar, size: 58),
-            const SizedBox(width: 14),
+            Avatar(name: name, photo: room.avatar, size: big ? 52 : 60),
+            const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          name,
-                          // С крупным шрифтом на узком экране в одну строку
-                          // остаётся «Айгүл Н…»: похожие имена не различить.
-                          maxLines:
-                              MediaQuery.textScalerOf(context).scale(10) > 13
-                              ? 2
-                              : 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      if (muted)
-                        Icon(
-                          Icons.notifications_off_rounded,
-                          size: 16,
-                          color: scheme.onSurfaceVariant,
-                          semanticLabel: 'Без звука',
-                        ),
-                      if (room.isFavourite)
-                        Icon(
-                          Icons.push_pin_rounded,
-                          size: 16,
-                          color: scheme.onSurfaceVariant,
-                          semanticLabel: 'Закреплён',
-                        ),
-                      const SizedBox(width: 8),
-                      if (last != null)
-                        Text(
-                          shortTime(last.originServerTs),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontFeatures: steadyDigits,
-                            fontWeight: unread > 0
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                            color: unread > 0
-                                ? scheme.primary
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 78),
+                padding: const EdgeInsets.fromLTRB(0, 10, 14, 8),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: scheme.outlineVariant, width: .7),
                   ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ListenableBuilder(
-                          listenable: Calls.instance,
-                          builder: (context, _) => Text.rich(
-                            TextSpan(
-                              children: [
-                                if (Calls.instance.ongoingIn(room) != null)
-                                  TextSpan(
-                                    text: 'Идёт звонок  ',
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        name,
+                                        // С крупным шрифтом на узком экране в одну
+                                        // строку остаётся «Айгүл Н…»: похожие имена
+                                        // не различить.
+                                        maxLines: big ? 2 : 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 17,
+                                          height: 1.25,
+                                          fontWeight: FontWeight.w600,
+                                          letterSpacing: -.3,
+                                        ),
+                                      ),
+                                    ),
+                                    if (muted)
+                                      Padding(
+                                        padding: const EdgeInsets.only(left: 4),
+                                        child: Icon(
+                                          Icons.notifications_off_rounded,
+                                          size: 15,
+                                          color: scheme.onSurfaceVariant,
+                                          semanticLabel: 'Без звука',
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if (!big) ...time,
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ListenableBuilder(
+                                  listenable: Calls.instance,
+                                  builder: (context, _) => Text.rich(
+                                    TextSpan(
+                                      children: [
+                                        if (Calls.instance.ongoingIn(room) !=
+                                            null)
+                                          TextSpan(
+                                            text: 'Идёт звонок  ',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              color: green,
+                                            ),
+                                          ),
+                                        if (draft != null)
+                                          TextSpan(
+                                            text: 'Черновик: ',
+                                            style: TextStyle(
+                                              color: scheme.error,
+                                            ),
+                                          ),
+                                        if (author != null)
+                                          TextSpan(
+                                            text: '$author\n',
+                                            style: TextStyle(
+                                              color: scheme.onSurface,
+                                            ),
+                                          ),
+                                        TextSpan(text: draft ?? text),
+                                      ],
+                                    ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color:
-                                          scheme.brightness == Brightness.dark
-                                          ? const Color(0xFF5ED6A6)
-                                          : const Color(0xFF14785A),
+                                      fontSize: 15.5,
+                                      height: 1.28,
+                                      color: missed && draft == null
+                                          ? scheme.error
+                                          : scheme.onSurfaceVariant,
                                     ),
                                   ),
-                                if (draft != null)
-                                  TextSpan(
-                                    text: 'Черновик: ',
-                                    style: TextStyle(color: scheme.error),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              if (gaveUp)
+                                Icon(
+                                  Icons.error_rounded,
+                                  size: 22,
+                                  color: scheme.error,
+                                  semanticLabel: 'Не отправлено',
+                                )
+                              else if (unread > 0)
+                                _Count(unread, muted: muted)
+                              else if (muted &&
+                                  last != null &&
+                                  !mine &&
+                                  room.hasNewMessages)
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: scheme.onSurfaceVariant,
                                   ),
-                                TextSpan(text: draft ?? '$prefix$text'),
-                              ],
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: missed && draft == null
-                                  ? scheme.error
-                                  : scheme.onSurfaceVariant,
-                            ),
+                                  child: Semantics(label: 'Есть новое'),
+                                )
+                              else if (room.isFavourite)
+                                Icon(
+                                  Icons.push_pin_rounded,
+                                  size: 17,
+                                  color: scheme.onSurfaceVariant,
+                                  semanticLabel: 'Закреплён',
+                                ),
+                            ],
                           ),
+                          if (big)
+                            Row(mainAxisSize: MainAxisSize.min, children: time),
+                        ],
+                      ),
+                    ),
+                    if (editing)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Icon(
+                          Icons.more_horiz_rounded,
+                          color: scheme.primary,
                         ),
                       ),
-                      if (last != null &&
-                          !last.status.isSent &&
-                          !Session.instance.outbox.gaveUp(last))
-                        Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: Icon(
-                            Icons.schedule_rounded,
-                            size: 18,
-                            color: scheme.onSurfaceVariant,
-                            semanticLabel: 'Отправляется',
-                          ),
-                        ),
-                      if (muted &&
-                          unread == 0 &&
-                          last != null &&
-                          !mine &&
-                          room.hasNewMessages)
-                        Container(
-                          margin: const EdgeInsets.only(left: 8),
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                          child: Semantics(label: 'Есть новое'),
-                        ),
-                      if (last != null && Session.instance.outbox.gaveUp(last))
-                        Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: Icon(
-                            Icons.error_rounded,
-                            size: 20,
-                            color: scheme.error,
-                            semanticLabel: 'Не отправлено',
-                          ),
-                        ),
-                      if (unread > 0)
-                        Container(
-                          margin: const EdgeInsets.only(left: 8),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          constraints: const BoxConstraints(minWidth: 22),
-                          decoration: ShapeDecoration(
-                            shape: const StadiumBorder(),
-                            color: muted ? scheme.onSurfaceVariant : null,
-                            gradient: muted ? null : shine(cobalt),
-                          ),
-                          child: Text(
-                            '$unread',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: muted ? scheme.surface : Colors.white,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -1239,6 +1367,48 @@ class _ChatRow extends StatelessWidget {
       ),
     );
   }
+
+  /// В какие свои папки входит чат.
+  void _chooseFolders(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => ListenableBuilder(
+      listenable: Prefs.instance,
+      builder: (context, _) {
+        final prefs = Prefs.instance;
+        return SheetBody(
+          children: [
+            for (final folder in prefs.folders)
+              CheckboxListTile(
+                title: Text(folder.name),
+                value: folder.rooms.contains(room.id),
+                onChanged: (on) => prefs.change(
+                  () => on == true
+                      ? folder.rooms.add(room.id)
+                      : folder.rooms.remove(room.id),
+                ),
+              ),
+            ListTile(
+              leading: const Icon(Icons.create_new_folder_outlined),
+              title: const Text('Новая папка'),
+              onTap: () async {
+                final name = await askFolderName(context);
+                if (name == null) return;
+                prefs.change(
+                  () => prefs.folders = [
+                    ...prefs.folders,
+                    (name: name, rooms: {room.id}),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        );
+      },
+    ),
+  );
 
   bool mineOf(Event event) => event.senderId == room.client.userID;
 
@@ -1277,6 +1447,14 @@ class _ChatRow extends StatelessWidget {
             onTap: () {
               Navigator.pop(sheet);
               unawaited(toggleQuiet(context, room));
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: const Text('Добавить в папку'),
+            onTap: () {
+              Navigator.pop(sheet);
+              _chooseFolders(context);
             },
           ),
         ],
