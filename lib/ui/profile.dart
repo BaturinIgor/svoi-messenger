@@ -287,11 +287,6 @@ class _ProfilePageState extends State<ProfilePage> {
                       GroupRow(
                         icon: Ic.brush,
                         title: 'Текст и оформление',
-                        value: switch (prefs.theme) {
-                          ThemeMode.system => 'как в телефоне',
-                          ThemeMode.light => 'светлое',
-                          ThemeMode.dark => 'тёмное',
-                        },
                         onTap: () => _open(const LookSettingsPage()),
                       ),
                       GroupRow(
