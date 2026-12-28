@@ -175,12 +175,22 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _readBefore;
     _hadUnread;
     _input.text = Prefs.instance.drafts[room.id] ?? '';
-    _recorder.addListener(_onGuard);
+    _recorder.addListener(_onRecorder);
     _focus.addListener(_onFocus);
     VoicePlayer.instance.next = _nextVoice;
     _scroll.addListener(_onScroll);
     unawaited(_load());
     unawaited(_restoreHeld());
+  }
+
+  (bool, bool) _recorderWas = (false, false);
+
+  /// Счётчик записи идёт десять раз в секунду, и его рисует сама полоска.
+  /// Страница меняется, только когда запись началась, встала или кончилась.
+  void _onRecorder() {
+    final now = (_recorder.active, _recorder.paused);
+    if (!mounted || now == _recorderWas) return;
+    setState(() => _recorderWas = now);
   }
 
   void _onGuard() {
@@ -717,7 +727,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _onFocus() {
-    if (_focus.hasFocus && _panel) setState(() => _panel = false);
+    if (!_focus.hasFocus || !_panel) return;
+    // Панель ждёт, пока клавиатура займёт её место.
+    Timer(const Duration(milliseconds: 400), () {
+      if (mounted && _focus.hasFocus && _panel) {
+        setState(() => _panel = false);
+      }
+    });
+  }
+
+  Future<void> _reactOther(Event event) async {
+    final emoji = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => const _EveryEmoji(),
+    );
+    if (emoji != null && mounted) await _react(event, emoji);
   }
 
   Future<void> _react(Event event, String emoji) async {
@@ -1304,6 +1330,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+              IconButton(
+                tooltip: 'Другая реакция',
+                onPressed: () {
+                  Navigator.pop(sheet);
+                  unawaited(_reactOther(event));
+                },
+                icon: const Icon(Ic.plus, size: 24),
+              ),
             ],
           ),
         ),
@@ -1514,18 +1548,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             extendBodyBehindAppBar: true,
             appBar: _TopBar(room),
             // Нижняя панель сама поднимается над клавиатурой.
-            bottomNavigationBar: Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom,
-              ),
+            bottomNavigationBar: _AboveKeyboard(
               child: !_recorder.active && _guard.of(room)?.ok == false
                   ? TrustBanner(room, waiting: _held[room.id]?.length ?? 0)
                   : Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        MediaQuery.removePadding(
-                          context: context,
-                          removeBottom: _panel,
+                        _BottomPadding(
+                          remove: _panel,
                           child: Stack(
                             alignment: Alignment.bottomCenter,
                             children: [
@@ -1565,11 +1595,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 ),
                               ),
                               if (_recorder.active)
-                                RecordingBar(
-                                  recorder: _recorder,
-                                  holding: _holding,
-                                  onCancel: () => unawaited(_dropRecording()),
-                                  onSend: () => unawaited(_sendVoice()),
+                                ListenableBuilder(
+                                  listenable: _recorder,
+                                  builder: (context, _) => RecordingBar(
+                                    recorder: _recorder,
+                                    holding: _holding,
+                                    onCancel: () => unawaited(_dropRecording()),
+                                    onSend: () => unawaited(_sendVoice()),
+                                  ),
                                 ),
                             ],
                           ),
@@ -1937,6 +1970,32 @@ class _NewLine extends StatelessWidget {
   );
 }
 
+/// Поднимает нижнюю панель над клавиатурой. Высоту клавиатуры читает только
+/// он: иначе каждый кадр её выезда заново раскладывал бы всю ленту.
+class _AboveKeyboard extends StatelessWidget {
+  final Widget child;
+  const _AboveKeyboard({required this.child});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: child,
+  );
+}
+
+class _BottomPadding extends StatelessWidget {
+  final bool remove;
+  final Widget child;
+  const _BottomPadding({required this.remove, required this.child});
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.removePadding(
+    context: context,
+    removeBottom: remove,
+    child: child,
+  );
+}
+
 class _TopBar extends StatelessWidget implements PreferredSizeWidget {
   final Room room;
   const _TopBar(this.room);
@@ -1948,7 +2007,7 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final name = roomTitle(room);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final haze = dark ? const Color(0xFF0B0D14) : const Color(0xFFC3D8FD);
+    final haze = dark ? const Color(0xFF0B0D14) : const Color(0xFFF1F1FA);
     final wide = MediaQuery.sizeOf(context).width >= 360;
     // Стрелка, трубка и камера стоят плотнее обычных кнопок, иначе имени
     // не остаётся места.
@@ -1968,8 +2027,8 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              haze,
-              haze.withValues(alpha: 0.86),
+              haze.withValues(alpha: dark ? 1 : .9),
+              haze.withValues(alpha: dark ? .86 : .6),
               haze.withValues(alpha: 0),
             ],
             stops: const [0, 0.55, 1],
@@ -2156,7 +2215,7 @@ class _NoMessages extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 15,
                   height: 1.4,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
             ),
@@ -2664,10 +2723,19 @@ class _Bubble extends StatelessWidget {
                       : picture
                       ? EdgeInsets.zero
                       : const EdgeInsets.fromLTRB(14, 9, 13, 8),
-                  child: Column(
-                    crossAxisAlignment: bare && mine
-                        ? CrossAxisAlignment.end
-                        : CrossAxisAlignment.start,
+                  child: _Snug(
+                    // Цитата, имя и реакции бывают шире текста: время тогда
+                    // всё равно стоит у края пузыря.
+                    on:
+                        !bare &&
+                        !picture &&
+                        !file &&
+                        (reactions.isNotEmpty ||
+                            event.inReplyToEventId() != null ||
+                            unsure ||
+                            event.content[forwardedKey] is String ||
+                            showName && !mine && !joined),
+                    end: bare && mine,
                     children: [
                       if (showName && !mine && !joined)
                         Padding(
@@ -3169,7 +3237,28 @@ class _PopState extends State<_Pop> {
   );
 }
 
-class _Quote extends StatelessWidget {
+/// Столбик внутри пузыря. С [on] все строки шириной с самую длинную.
+class _Snug extends StatelessWidget {
+  final bool on;
+  final bool end;
+  final List<Widget> children;
+  const _Snug({required this.on, required this.end, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    final column = Column(
+      crossAxisAlignment: on
+          ? CrossAxisAlignment.stretch
+          : end
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: children,
+    );
+    return on ? IntrinsicWidth(child: column) : column;
+  }
+}
+
+class _Quote extends StatefulWidget {
   final Event event;
   final Timeline timeline;
   final Color ink;
@@ -3188,8 +3277,25 @@ class _Quote extends StatelessWidget {
   });
 
   @override
+  State<_Quote> createState() => _QuoteState();
+}
+
+class _QuoteState extends State<_Quote> {
+  /// Один запрос на сообщение: заново на каждой перерисовке цитата мигала бы.
+  late Future<Event?> _original = widget.event.getReplyEvent(widget.timeline);
+
+  @override
+  void didUpdateWidget(_Quote old) {
+    super.didUpdateWidget(old);
+    if (old.event.eventId != widget.event.eventId ||
+        old.timeline != widget.timeline) {
+      _original = widget.event.getReplyEvent(widget.timeline);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => FutureBuilder(
-    future: event.getReplyEvent(timeline),
+    future: _original,
     builder: (context, snapshot) {
       final original = snapshot.data;
       if (original == null) return const SizedBox.shrink();
@@ -3197,14 +3303,14 @@ class _Quote extends StatelessWidget {
         button: true,
         hint: 'Показать это сообщение',
         child: GestureDetector(
-          onTap: () => onTap(original.eventId),
+          onTap: () => widget.onTap(original.eventId),
           child: Container(
-            margin: inset
+            margin: widget.inset
                 ? const EdgeInsets.all(8)
                 : const EdgeInsets.only(bottom: 6),
             padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
             decoration: BoxDecoration(
-              color: ink.withValues(alpha: .16),
+              color: widget.ink.withValues(alpha: .16),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Column(
@@ -3215,14 +3321,14 @@ class _Quote extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: ink,
+                    color: widget.ink,
                   ),
                 ),
                 Text(
-                  editOf(original) ?? preview(original),
+                  widget.editOf(original) ?? preview(original),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, color: text),
+                  style: TextStyle(fontSize: 14, color: widget.text),
                 ),
               ],
             ),
@@ -3500,6 +3606,20 @@ class _Composer extends StatelessWidget {
 
 /// Панель эмодзи и стикеров. Эмодзи вставляются в сообщение, и панель
 /// остаётся открытой; стикер уходит сразу.
+/// Пока клавиатура уезжает или выезжает, панель занимает только свободное от
+/// неё место: поле ввода не прыгает.
+class _BesideKeyboard extends StatelessWidget {
+  final double height;
+  final Widget child;
+  const _BesideKeyboard({required this.height, required this.child});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: max(0, height - MediaQuery.viewInsetsOf(context).bottom),
+    child: child,
+  );
+}
+
 class _EmojiPanel extends StatefulWidget {
   final ValueChanged<String> onPick;
   final ValueChanged<String> onEmoji;
@@ -3512,6 +3632,69 @@ class _EmojiPanel extends StatefulWidget {
 
   @override
   State<_EmojiPanel> createState() => _EmojiPanelState();
+}
+
+/// Все эмодзи списком: для реакции, которой нет в быстром ряду.
+class _EveryEmoji extends StatelessWidget {
+  const _EveryEmoji();
+
+  @override
+  Widget build(BuildContext context) {
+    final recent = Prefs.instance.recentEmoji;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * .55,
+      child: CustomScrollView(
+        slivers: [
+          for (final (title, all) in [
+            if (recent.isNotEmpty) ('Недавние', recent),
+            for (final (_, title, all) in emojiGroups) (title, all.split(' ')),
+          ]) ...[
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 4),
+              sliver: SliverToBoxAdapter(
+                child: Text(
+                  title,
+                  style: TextStyle(fontSize: 14, color: muted),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              sliver: SliverGrid.builder(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 52,
+                ),
+                itemCount: all.length,
+                itemBuilder: (context, i) => Semantics(
+                  button: true,
+                  label: 'Реакция ${all[i]}',
+                  excludeSemantics: true,
+                  onTap: () => Navigator.pop(context, all[i]),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.pop(context, all[i]),
+                    child: Center(
+                      child: Text(
+                        all[i],
+                        textScaler: TextScaler.noScaling,
+                        style: const TextStyle(fontSize: 30),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          SliverPadding(
+            padding: EdgeInsets.only(
+              bottom: 16 + MediaQuery.paddingOf(context).bottom,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _EmojiPanelState extends State<_EmojiPanel> {
@@ -3604,15 +3787,12 @@ class _EmojiPanelState extends State<_EmojiPanel> {
     final screen = MediaQuery.sizeOf(context).height;
     // На низком экране доля больше: иначе виден один ряд.
     final height = (screen * (screen < 640 ? .5 : .4)).clamp(230.0, 340.0);
-    // Пока клавиатура уезжает, панель занимает только освободившееся место:
-    // поле ввода не прыгает.
-    final free = height - MediaQuery.viewInsetsOf(context).bottom;
     return Material(
       color: dark ? const Color(0xF51C1C1F) : const Color(0xF7F4F5F9),
       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        height: free < 0 ? 0 : free,
+      child: _BesideKeyboard(
+        height: height,
         child: ClipRect(
           child: OverflowBox(
             alignment: Alignment.topCenter,

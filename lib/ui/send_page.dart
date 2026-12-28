@@ -48,7 +48,18 @@ class _SendPageState extends State<_SendPage> {
   int _at = 0;
 
   /// Картинка размером с экран: десять полных снимков память не выдержит.
-  static Future<Uint8List?> _look(Picked file) async {
+  /// Готовим по два: каждый снимок сначала раскрывается в памяти целиком.
+  static final _turns = [Future<void>.value(), Future<void>.value()];
+  static int _turn = 0;
+
+  static Future<Uint8List?> _look(Picked file) {
+    final lane = _turn++ % _turns.length;
+    final look = _turns[lane].then((_) => _make(file));
+    _turns[lane] = look;
+    return look;
+  }
+
+  static Future<Uint8List?> _make(Picked file) async {
     try {
       if (isVideo(file)) return await Media.frame(file.path);
       return await Photos.shrink(await file.read(), 1200);

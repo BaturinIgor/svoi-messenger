@@ -2000,7 +2000,10 @@ class Calls extends ChangeNotifier {
       }
       if (current != call) return;
       _judgeSound(call, stats);
-      _slow = stats.path.startsWith('tcp') || stats.path.contains('relay');
+      // Обходной путь по UDP сам по себе не узкий: через VPN и мобильную сеть
+      // он держит обычную картинку. Медленный только TCP.
+      final relay = stats.path.contains('relay');
+      _slow = stats.path.startsWith('tcp');
       // Запас звука больше четверти секунды слышен как опоздание голоса.
       final delay = stats.audioDelayMs ?? 0;
       final rtt = stats.rttMs ?? 0;
@@ -2025,7 +2028,7 @@ class Calls extends ChangeNotifier {
       if (light) {
         _fullOk = false;
         _calm = 0;
-      } else if (!_cellular && _calm >= 2) {
+      } else if (!_cellular && !relay && _calm >= 2) {
         _fullOk = true;
       }
       if (shown) notifyListeners();

@@ -737,9 +737,30 @@ class _RestoreKeyPageState extends State<RestoreKeyPage> {
       TextField(
         controller: _key,
         autocorrect: false,
+        enableSuggestions: false,
+        keyboardType: TextInputType.visiblePassword,
         minLines: 2,
-        maxLines: 3,
-        decoration: const InputDecoration(labelText: 'Ключ восстановления'),
+        maxLines: 4,
+        style: const TextStyle(
+          fontSize: 17,
+          height: 1.5,
+          letterSpacing: .6,
+          fontFeatures: steadyDigits,
+        ),
+        decoration: InputDecoration(
+          labelText: 'Ключ восстановления',
+          suffixIcon: Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: TextButton(
+              onPressed: () async {
+                final copied = await Clipboard.getData(Clipboard.kTextPlain);
+                final key = copied?.text?.trim() ?? '';
+                if (key.isNotEmpty) _key.text = key;
+              },
+              child: const Text('Вставить'),
+            ),
+          ),
+        ),
       ),
       ErrorText(_error),
       BusyButton(
