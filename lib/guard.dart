@@ -8,6 +8,7 @@ import 'package:matrix/encryption/utils/base64_unpadded.dart';
 import 'package:matrix/matrix.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
+import 'personal.dart';
 import 'trust.dart';
 
 /// Кто на самом деле прислал сообщение.
@@ -182,7 +183,9 @@ class Guard extends ChangeNotifier {
     final members = await _members(room);
     // Пометку «личный чат» ставит сервер. Верим ей, только если кроме нас в
     // чате один собеседник: иначе он выдал бы лишнего за знакомого.
-    final marked = room.directChatMatrixID;
+    // И только если экран покажет этот чат личным: число участников и
+    // местный список приходят отдельно и могут расходиться со списком.
+    final marked = room.peer;
     final partner =
         marked != null && members.every((p) => p == marked || p == me)
         ? marked

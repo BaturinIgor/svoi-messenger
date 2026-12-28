@@ -9,7 +9,14 @@ extension Personal on Room {
     if (marked == null) return null;
     final people =
         (summary.mJoinedMemberCount ?? 0) + (summary.mInvitedMemberCount ?? 0);
-    return people <= 2 ? marked : null;
+    if (people > 2) return null;
+    // Число тоже присылает сервер. Сверяем его с теми, кому на самом деле
+    // уходят ключи сообщений: с местным списком участников.
+    final me = client.userID;
+    for (final user in getParticipants([Membership.join, Membership.invite])) {
+      if (user.id != marked && user.id != me) return null;
+    }
+    return marked;
   }
 
   bool get personal => peer != null;

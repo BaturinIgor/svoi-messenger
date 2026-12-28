@@ -117,6 +117,10 @@ class TrustBook {
     String? me,
   }) {
     final known = _rooms[roomId] ??= members.keys.toSet();
+    // Кто вышел из чата, тот забыт: вернувшись, он снова будет новым. Иначе
+    // сервер мог бы один раз показать человека в чате вдвоём, а потом молча
+    // вернуть его в семейную группу уже «знакомым».
+    known.retainWhere((p) => p == me || members.containsKey(p));
     final changed = <String>{};
     final newcomers = <String>{};
     for (final MapEntry(key: person, value: key) in members.entries) {
