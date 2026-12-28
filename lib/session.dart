@@ -918,6 +918,10 @@ class Session extends ChangeNotifier {
   static const _hallType = 'ru.svoi.hall';
   final _halls = <String>{};
 
+  /// Комнаты, где этот телефон сейчас сам. Отдельно от [_halls]: вышедший
+  /// может вернуться, а прятать комнату из списков надо всегда.
+  final _inside = <String>{};
+
   bool _isHall(Room room) =>
       _halls.contains(room.id) ||
       room.getState(EventTypes.RoomCreate)?.content['type'] == _hallType;
@@ -934,21 +938,26 @@ class Session extends ChangeNotifier {
       ],
     );
     _halls.add(id);
+    _inside.add(id);
     return id;
   }
 
   /// Номер комнаты приходит в зашифрованном вызове, угадать его нельзя.
   Future<void> enterHall(String id) async {
-    if (!_halls.add(id)) return;
+    _halls.add(id);
+    if (!_inside.add(id)) return;
     try {
       await client.joinRoomById(RoomId(id));
     } catch (_) {
-      _halls.remove(id);
+      _inside.remove(id);
       rethrow;
     }
   }
 
+  /// Членство в комнате одно на все телефоны человека. Телефон, который в
+  /// звонок не входил, из комнаты не выходит: иначе он выгнал бы второй.
   Future<void> leaveHall(String id) async {
+    if (!_inside.remove(id)) return;
     try {
       await client.leaveRoom(RoomId(id));
       await client.forgetRoom(RoomId(id));
@@ -970,6 +979,7 @@ class Session extends ChangeNotifier {
       // этого же человека.
       if (Net.now().difference(made.originServerTs).inHours >= 12) {
         _halls.add(room.id);
+        _inside.add(room.id);
         unawaited(leaveHall(room.id));
       }
     }

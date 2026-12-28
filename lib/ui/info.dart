@@ -861,6 +861,52 @@ Future<bool> _awake(Room room, String peer) async {
   }
 }
 
+/// Второй звонок поверх первого не начнётся: молчащая кнопка выглядела бы
+/// поломкой.
+bool busyWithCall(BuildContext context) {
+  final call = Calls.instance.current;
+  if (call == null) return false;
+  showMessage(context, 'Сначала завершите разговор: ${call.title}');
+  return true;
+}
+
+/// Групповой звонок будит сразу нескольких: если у кого-то ночь, спрашиваем
+/// один раз и называем всех.
+Future<bool> okToWake(BuildContext context, List<Room> rooms) async {
+  if (Prefs.instance.askCall == 2) return true;
+  final asleep = <Room>[];
+  DateTime? clock;
+  for (final room in rooms) {
+    final peer = room.peer;
+    final there = peer == null ? null : Arrivals.instance.clockOf(peer);
+    if (there == null || !Arrivals.isNight(there)) continue;
+    if (_woken[peer] case final at?
+        when DateTime.now().difference(at).inHours < 8) {
+      continue;
+    }
+    if (await _awake(room, peer!)) continue;
+    asleep.add(room);
+    clock ??= there;
+  }
+  if (asleep.isEmpty) return true;
+  if (!context.mounted) return false;
+  final sure = await _sureToCall(
+    context,
+    title: 'Там сейчас ${shortClock(clock!)}',
+    text:
+        'Возможно, спят: ${asleep.map(roomTitle).join(', ')}. Телефон '
+        'зазвонит в полный звук.',
+    button: 'Всё равно позвать',
+    video: false,
+  );
+  if (sure) {
+    for (final room in asleep) {
+      _woken[room.peer!] = DateTime.now();
+    }
+  }
+  return sure;
+}
+
 /// Звонок из шапки чата, карточки и списков. В группе телефоны зазвонят у
 /// всех, поэтому один промах пальцем не должен поднимать всю семью. Вопрос
 /// перед обычным звонком человек настраивает сам.
@@ -869,6 +915,10 @@ Future<void> startCall(
   Room room, {
   required bool video,
 }) async {
+  if (Calls.instance.current?.room.id == room.id) {
+    return Calls.instance.restore();
+  }
+  if (busyWithCall(context)) return;
   // Разговор уже идёт: это вход в него, никто не зазвонит.
   if (Calls.instance.ongoingIn(room) == null) {
     final ask = Prefs.instance.askCall;

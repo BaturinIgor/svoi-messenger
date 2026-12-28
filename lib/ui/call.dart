@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:matrix/matrix.dart' show Room;
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../calls.dart';
@@ -96,7 +97,7 @@ class _Strip extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    _Status(call),
+                    _Status(call, short: true),
                     const SizedBox(width: 10),
                     const Text('Вернуться', maxLines: 1),
                   ],
@@ -227,7 +228,16 @@ class _CallScreenState extends State<_CallScreen> {
                           ? MediaQuery.paddingOf(context).bottom +
                                 (small ? 118 : 142)
                           : 0,
-                      child: _Grid(others),
+                      child: _Grid(
+                        others,
+                        waiting: group
+                            ? [
+                                for (final room in call.guests)
+                                  if (call.pending.contains(room.id)) room,
+                              ]
+                            : const [],
+                        me: group && cameraOn ? _videoOf(me!) : null,
+                      ),
                     ),
                   SafeArea(
                     minimum: const EdgeInsets.only(bottom: 12),
@@ -254,7 +264,14 @@ class _CallScreenState extends State<_CallScreen> {
                           ),
                           const SizedBox(height: 8),
                         ],
-                        _fading(away, _Title(call, small: small)),
+                        _fading(
+                          away,
+                          _Title(
+                            call,
+                            small: small,
+                            atTop: anyVideo || group && others.isNotEmpty,
+                          ),
+                        ),
                         if (calls.banner != null)
                           _Hint(calls.banner!)
                         // Выключил микрофон, чтобы слушать, а звук пропал: о
@@ -311,7 +328,11 @@ class _CallScreenState extends State<_CallScreen> {
                             beside: small && cameraOn,
                           ),
                         const Spacer(flex: 2),
-                        if (cameraOn && _videoOf(me!) != null)
+                        // В группе своё видео стоит в общей сетке: поверх
+                        // неё оно закрыло бы чужое лицо.
+                        if (cameraOn &&
+                            _videoOf(me!) != null &&
+                            !(group && others.isNotEmpty))
                           _Myself(
                             _videoOf(me)!,
                             onFlip: calls.flipCamera,
@@ -692,7 +713,10 @@ lk.VideoTrack? _videoOf(lk.Participant participant) {
 class _Status extends StatefulWidget {
   final ActiveCall call;
   final TextStyle? style;
-  const _Status(this.call, {this.style});
+
+  /// В полоске над чатом рядом ещё имя и «Вернуться».
+  final bool short;
+  const _Status(this.call, {this.style, this.short = false});
 
   @override
   State<_Status> createState() => _StatusState();
@@ -728,10 +752,14 @@ class _StatusState extends State<_Status> {
             ? (call.video ? 'Групповой видеозвонок' : 'Групповой звонок')
             : 'Звонит ${call.callerName}',
       CallPhase.connecting => 'Соединяемся',
+      CallPhase.ringing when widget.short => 'Ждём',
       CallPhase.ringing =>
         call.answered ? 'Отвечает. Соединяемся' : 'Ждём ответа',
+      CallPhase.reconnecting when widget.short => 'Нет связи',
       CallPhase.reconnecting =>
-        !Calls.instance.partnerGone
+        call.moving
+            ? 'Ждём собеседника'
+            : !Calls.instance.partnerGone
             ? 'Восстанавливаем связь'
             : !call.group
             ? 'Собеседник отключился. Ждём'
@@ -785,23 +813,30 @@ class _Title extends StatelessWidget {
 
   /// На низком экране имя в одну строку: место нужно подсказке и кнопкам.
   final bool small;
-  const _Title(this.call, {this.small = false});
+
+  /// Имя стоит у верхнего края, а не под портретом.
+  final bool atTop;
+  const _Title(this.call, {this.small = false, this.atTop = false});
 
   @override
   Widget build(BuildContext context) {
     const shadow = [Shadow(blurRadius: 12, color: Colors.black54)];
+    // Над сеткой лиц места ровно на одну строку имени.
+    final tight = small || call.group && call.phase != CallPhase.incoming;
     return Padding(
-      // Слева стрелка «свернуть»: длинное имя не должно на неё ложиться.
-      padding: const EdgeInsets.symmetric(horizontal: 60),
+      // Наверху по бокам стоят кнопки: длинное имя не должно на них ложиться.
+      padding: EdgeInsets.symmetric(horizontal: atTop ? 60 : 24),
       child: Column(
         children: [
           Text(
             Calls.instance.heading(call),
             textAlign: TextAlign.center,
-            maxLines: small ? 1 : 2,
+            maxLines: atTop && tight ? 1 : 2,
             overflow: TextOverflow.ellipsis,
-            style: nameHeadline(Calls.instance.heading(call))
-                .copyWith(fontSize: small ? 20 : 26, shadows: shadow),
+            style: nameHeadline(Calls.instance.heading(call)).copyWith(
+              fontSize: small ? 20 : (tight ? 22 : 26),
+              shadows: shadow,
+            ),
           ),
           const SizedBox(height: 6),
           _Status(
@@ -821,41 +856,133 @@ class _Title extends StatelessWidget {
 
 class _Grid extends StatelessWidget {
   final List<lk.Participant> people;
-  const _Grid(this.people);
+
+  /// Личные чаты тех, у кого ещё звонит телефон.
+  final List<Room> waiting;
+  final lk.VideoTrack? me;
+  const _Grid(this.people, {this.waiting = const [], this.me});
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final wide = box.maxWidth > box.maxHeight;
-      final columns = switch (people.length) {
-        1 => 1,
-        2 => wide ? 2 : 1,
-        <= 6 => wide ? 3 : 2,
-        _ => wide ? 4 : 3,
-      };
-      final rows = (people.length / columns).ceil();
-      return Column(
-        children: [
-          for (var r = 0; r < rows; r++)
-            Expanded(
-              child: Row(
-                children: [
-                  for (final p in people.skip(r * columns).take(columns))
-                    Expanded(
-                      child: _Tile(
-                        p,
-                        // В группе и один собеседник подписан: видно, кто это.
-                        single:
-                            people.length == 1 &&
-                            !(Calls.instance.current?.group ?? false),
-                      ),
-                    ),
-                ],
+  Widget build(BuildContext context) {
+    final alone = people.length + waiting.length == 1 && me == null;
+    // В группе и один собеседник подписан: видно, кто это.
+    final single = alone && !(Calls.instance.current?.group ?? false);
+    final tiles = [
+      for (final p in people) _Tile(p, single: single),
+      for (final room in waiting) _Waiting(room),
+      if (me case final track?) _Mine(track),
+    ];
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth > box.maxHeight;
+        final columns = switch (tiles.length) {
+          1 => 1,
+          2 => wide ? 2 : 1,
+          <= 6 => wide ? 3 : 2,
+          _ => wide ? 4 : 3,
+        };
+        final rows = (tiles.length / columns).ceil();
+        return Column(
+          children: [
+            for (var r = 0; r < rows; r++)
+              Expanded(
+                child: Row(
+                  children: [
+                    for (final tile in tiles.skip(r * columns).take(columns))
+                      Expanded(child: tile),
+                  ],
+                ),
               ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Плитка того, кого зовём: видно, что телефон у него ещё звонит.
+class _Waiting extends StatelessWidget {
+  final Room room;
+  const _Waiting(this.room);
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: const Color(0x12FFFFFF),
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: LayoutBuilder(
+      builder: (context, box) => Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Opacity(
+            opacity: .55,
+            child: Avatar(
+              id: room.peer ?? room.id,
+              name: roomTitle(room),
+              photo: room.avatar,
+              size: (box.maxHeight * .4).clamp(32.0, 92.0),
             ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              'Зовём: ${roomTitle(room)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+            ),
+          ),
         ],
-      );
-    },
+      ),
+    ),
+  );
+}
+
+/// Своё видео в общей сетке группового звонка.
+class _Mine extends StatelessWidget {
+  final lk.VideoTrack track;
+  const _Mine(this.track);
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.all(4),
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(24)),
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        lk.VideoTrackRenderer(track, fit: lk.VideoViewFit.cover),
+        const Positioned(
+          left: 14,
+          bottom: 11,
+          child: Text(
+            'Вы',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+              shadows: [Shadow(blurRadius: 8, color: Colors.black)],
+            ),
+          ),
+        ),
+        Positioned(
+          right: 2,
+          bottom: 0,
+          child: _Corner(
+            label: 'Сменить камеру',
+            onTap: Calls.instance.flipCamera,
+            icon: const Icon(
+              Ic.flip,
+              size: 22,
+              color: Colors.white,
+              shadows: [Shadow(blurRadius: 8)],
+            ),
+          ),
+        ),
+      ],
+    ),
   );
 }
 

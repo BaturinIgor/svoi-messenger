@@ -16,7 +16,14 @@ import '../touch.dart';
 import 'attachments.dart' show VoiceLine;
 import 'chat.dart';
 import 'glass.dart';
-import 'info.dart' show PresenceText, toggleQuiet, quietLine, startCall;
+import 'info.dart'
+    show
+        PresenceText,
+        toggleQuiet,
+        quietLine,
+        startCall,
+        busyWithCall,
+        okToWake;
 import 'party.dart';
 import 'people.dart';
 import 'profile.dart';
@@ -585,6 +592,10 @@ class _Head extends StatelessWidget {
 }
 
 /// Раздел «Звонки»: последние звонки, «перезвонить» в одно касание.
+/// Строка журнала. У группового звонка без группы «конец» лежит в личном чате
+/// каждого, кого звали: в журнале это одна строка со всеми [rooms].
+typedef _Logged = ({Event call, bool without, List<Room> rooms});
+
 class _CallsTab extends StatefulWidget {
   final List<Room> rooms;
   final bool shown;
@@ -595,7 +606,7 @@ class _CallsTab extends StatefulWidget {
 }
 
 class _CallsTabState extends State<_CallsTab> {
-  List<({Event call, bool without})>? _calls;
+  List<_Logged>? _calls;
   bool _loading = false;
   DateTime _loaded = DateTime(2000);
   Timer? _after;
@@ -656,12 +667,32 @@ class _CallsTabState extends State<_CallsTab> {
         }
       }
       found.sort((a, b) => b.originServerTs.compareTo(a.originServerTs));
-      final calls = <({Event call, bool without})>[];
-      for (final call in found.take(40)) {
+      final calls = <_Logged>[];
+      final parties = <Object?, int>{};
+      for (final call in found) {
+        if (calls.length >= 40) break;
         // Поддельный звонок в чате скрыт, в журнале ему тоже не место.
         if (await guard.origin(call) == Origin.fake) continue;
         final id = call.content['call_id'];
+        if (call.content['group'] == true && callIsMine(call) == true) {
+          if (parties[id] case final at?) {
+            final before = calls[at];
+            if (before.rooms.contains(call.room)) continue;
+            // Говорит о звонке тот гость, с кем поговорили.
+            final talked =
+                call.content['reason'] == 'ended' &&
+                before.call.content['reason'] != 'ended';
+            calls[at] = (
+              call: talked ? call : before.call,
+              without: false,
+              rooms: [...before.rooms, call.room],
+            );
+            continue;
+          }
+          parties[id] = calls.length;
+        }
         calls.add((
+          rooms: [call.room],
           call: call,
           without:
               !call.room.personal &&
@@ -725,8 +756,8 @@ class _CallsTabState extends State<_CallsTab> {
                 : ListView(
                     padding: const EdgeInsets.only(bottom: 110),
                     children: [
-                      for (final (:call, :without) in calls)
-                        _CallRow(call, without: without),
+                      for (final (:call, :without, :rooms) in calls)
+                        _CallRow(call, without: without, rooms: rooms),
                     ],
                   ),
           ),
@@ -736,18 +767,52 @@ class _CallsTabState extends State<_CallsTab> {
   }
 }
 
+/// Два лица внахлёст: звонок нескольким людям.
+class _Pair extends StatelessWidget {
+  final List<Room> rooms;
+  final double size;
+  const _Pair(this.rooms, {required this.size});
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: Stack(
+      children: [
+        for (final (i, room) in rooms.take(2).indexed)
+          Align(
+            alignment: i == 0 ? Alignment.topLeft : Alignment.bottomRight,
+            child: Avatar(
+              id: room.peer ?? room.id,
+              name: roomTitle(room),
+              photo: room.avatar,
+              size: size * .66,
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
 class _CallRow extends StatelessWidget {
   final Event call;
 
   /// Группа поговорила, а я в звонок не входил.
   final bool without;
-  const _CallRow(this.call, {required this.without});
+  final List<Room> rooms;
+  const _CallRow(this.call, {required this.without, required this.rooms});
+
+  Future<void> _again(BuildContext context, {required bool video}) async {
+    if (rooms.length == 1) return startCall(context, rooms.first, video: video);
+    if (busyWithCall(context) || !await okToWake(context, rooms)) return;
+    await Calls.instance.startWith(rooms, video: video);
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final room = call.room;
-    final name = roomTitle(room);
+    final party = rooms.length > 1;
+    final name = rooms.map(roomTitle).join(', ');
     final video = call.content['video'] == true;
     final mine = callIsMine(call);
     final missed = without || callMissed(call);
@@ -759,17 +824,30 @@ class _CallRow extends StatelessWidget {
     );
     final seconds = call.content.tryGet<int>('seconds') ?? 0;
     return InkWell(
-      onTap: () => openChat(context, room),
+      // У звонка нескольким людям одного чата нет: касание зовёт их снова.
+      onTap: () => party
+          ? unawaited(
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      PartyPage(chosen: {for (final r in rooms) ?r.peer}),
+                ),
+              ),
+            )
+          : openChat(context, room),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 9, 12, 9),
         child: Row(
           children: [
-            Avatar(
-              id: room.peer ?? room.id,
-              name: name,
-              photo: room.avatar,
-              size: big ? 40 : 46,
-            ),
+            if (party)
+              _Pair(rooms, size: big ? 40 : 46)
+            else
+              Avatar(
+                id: room.peer ?? room.id,
+                name: name,
+                photo: room.avatar,
+                size: big ? 40 : 46,
+              ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -840,8 +918,12 @@ class _CallRow extends StatelessWidget {
             const SizedBox(width: 8),
             SoftButton(
               video ? Ic.video : Ic.call,
-              tooltip: video ? 'Перезвонить по видео' : 'Перезвонить',
-              onTap: () => unawaited(startCall(context, room, video: video)),
+              tooltip: party
+                  ? 'Позвать тех же'
+                  : video
+                  ? 'Перезвонить по видео'
+                  : 'Перезвонить',
+              onTap: () => unawaited(_again(context, video: video)),
             ),
           ],
         ),

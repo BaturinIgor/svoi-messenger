@@ -8,7 +8,7 @@ import '../personal.dart';
 import '../session.dart';
 import 'glass.dart';
 import 'icons.dart';
-import 'info.dart' show PresenceText;
+import 'info.dart' show PresenceText, busyWithCall, okToWake;
 import 'widgets.dart';
 
 /// Кого позвать в звонок. В списке только те, с кем уже есть личный чат, даже
@@ -17,7 +17,10 @@ import 'widgets.dart';
 class PartyPage extends StatefulWidget {
   /// Зовём в уже идущий разговор, а не начинаем новый.
   final bool adding;
-  const PartyPage({super.key, this.adding = false});
+
+  /// Кто отмечен сразу: прошлый звонок повторяют теми же людьми.
+  final Set<String> chosen;
+  const PartyPage({super.key, this.adding = false, this.chosen = const {}});
 
   @override
   State<PartyPage> createState() => _PartyPageState();
@@ -30,7 +33,7 @@ class _PartyPageState extends State<PartyPage> {
   static const _most = 11;
 
   final _typed = TextEditingController();
-  final _chosen = <String>{};
+  late final _chosen = {...widget.chosen};
   final _found = <_Guest>[];
   bool _searching = false;
   bool _busy = false;
@@ -110,6 +113,14 @@ class _PartyPageState extends State<PartyPage> {
             guest.room ?? await Session.instance.openDirectChat(guest.id),
       ];
       if (!mounted) return;
+      if (!await okToWake(context, rooms)) {
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+      if (!mounted) return;
+      if (!widget.adding && busyWithCall(context)) {
+        return setState(() => _busy = false);
+      }
       Navigator.pop(context);
       if (widget.adding) {
         Calls.instance.restore();
@@ -164,7 +175,7 @@ class _PartyPageState extends State<PartyPage> {
               )
             : Row(
                 children: [
-                  Expanded(child: _button(Ic.call, 'Позвонить', video: false)),
+                  Expanded(child: _button(Ic.call, 'Звонок', video: false)),
                   const SizedBox(width: 10),
                   Expanded(child: _button(Ic.video, 'Видео', video: true)),
                 ],
@@ -238,24 +249,24 @@ class _PartyPageState extends State<PartyPage> {
             ? null
             : () => unawaited(_go(video: video)),
         icon: Icon(icon, size: 21),
-        label: Text(
-          label,
-          maxLines: 1,
-          textScaler: MediaQuery.textScalerOf(context)
-              .clamp(maxScaleFactor: 1.05),
+        style: FilledButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
         ),
+        label: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
       );
 
   Widget _row(ColorScheme scheme, _Guest guest) {
     final on = _chosen.contains(guest.id);
+    final big = MediaQuery.textScalerOf(context).scale(10) > 13;
     return MergeSemantics(
       child: ListTile(
-        contentPadding: const EdgeInsets.fromLTRB(14, 3, 10, 3),
+        contentPadding: const EdgeInsets.fromLTRB(14, 3, 6, 3),
+        horizontalTitleGap: big ? 10 : 14,
         leading: Avatar(
           id: guest.id,
           name: guest.name,
           photo: guest.photo,
-          size: 46,
+          size: big ? 38 : 46,
         ),
         title: Text(
           guest.name,
@@ -266,6 +277,7 @@ class _PartyPageState extends State<PartyPage> {
             : PresenceText(guest.id, color: scheme.onSurfaceVariant),
         trailing: Checkbox(
           value: on,
+          visualDensity: VisualDensity.compact,
           shape: const CircleBorder(),
           onChanged: (_) => setState(() => _choose(guest.id, !on)),
         ),
