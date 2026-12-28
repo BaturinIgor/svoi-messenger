@@ -39,7 +39,9 @@ final class Files: NSObject, QLPreviewControllerDataSource {
       let file = URL(fileURLWithPath: path)
       switch request.method {
       case "open": result(self.open(file))
-      case "shrink": self.shrink(file, result)
+      case "shrink": self.shrink(file, AVAssetExportPreset1280x720, result)
+      // Короткий ролик не пережимаем, только убираем из него место съёмки.
+      case "clean": self.shrink(file, AVAssetExportPresetPassthrough, result)
       case "local":
         // Переписка вернётся с сервера, в копию iCloud ей не нужно.
         var folder = file
@@ -89,10 +91,9 @@ final class Files: NSObject, QLPreviewControllerDataSource {
 
   /// Видео 720p: в чате не отличить, а уходит в несколько раз быстрее.
   /// Место съёмки при этом стирается.
-  private func shrink(_ file: URL, _ result: @escaping FlutterResult) {
+  private func shrink(_ file: URL, _ preset: String, _ result: @escaping FlutterResult) {
     guard
-      let export = AVAssetExportSession(
-        asset: AVURLAsset(url: file), presetName: AVAssetExportPreset1280x720)
+      let export = AVAssetExportSession(asset: AVURLAsset(url: file), presetName: preset)
     else { return result(nil) }
     let target = FileManager.default.temporaryDirectory
       .appendingPathComponent("small-\(UUID().uuidString).mp4")

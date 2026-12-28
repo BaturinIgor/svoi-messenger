@@ -109,7 +109,15 @@ abstract class Media {
     if (kIsWeb) return null;
     try {
       final before = await File(path).length();
-      if (before < 10 * 1024 * 1024) return null;
+      if (before < 10 * 1024 * 1024) {
+        // Маленький ролик уходит как есть, но без места съёмки: iPhone
+        // записывает его в файл, а фото от него мы уже очищаем.
+        if (defaultTargetPlatform != TargetPlatform.iOS) return null;
+        final clean = await _files.invokeMethod<String>('clean', {
+          'path': path,
+        });
+        return clean == null ? null : File(clean);
+      }
       final small = await _files.invokeMethod<String>('shrink', {'path': path});
       if (small == null) return null;
       final file = File(small);

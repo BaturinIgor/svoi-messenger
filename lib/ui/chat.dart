@@ -652,6 +652,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _pickMedia(ImageSource source, {bool film = false}) async {
+    // Камера телефона забрала бы камеру и звук у идущего разговора.
+    if (source == ImageSource.camera && Calls.instance.current != null) {
+      return showMessage(context, 'Сначала завершите звонок');
+    }
     final picker = ImagePicker();
     try {
       final picked = switch (source) {

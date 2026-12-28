@@ -78,7 +78,7 @@ class _LockPageState extends State<_LockPage> {
                 const Icon(Icons.lock_rounded, size: 44, color: Colors.white),
                 const SizedBox(height: 16),
                 const Text(
-                  'Приложение закрыто',
+                  'Это вы?',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 26,
@@ -86,14 +86,18 @@ class _LockPageState extends State<_LockPage> {
                     color: Colors.white,
                   ),
                 ),
-                if (AppLock.instance.problem case final problem?) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    problem,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 16, color: Colors.white),
+                const SizedBox(height: 12),
+                Text(
+                  AppLock.instance.problem ??
+                      'Переписка закрыта. Приложите палец, посмотрите в '
+                          'телефон или введите его код.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    height: 1.4,
+                    color: Colors.white,
                   ),
-                ],
+                ),
                 const Spacer(),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 412),

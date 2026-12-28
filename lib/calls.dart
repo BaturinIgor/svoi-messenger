@@ -286,6 +286,44 @@ class Calls extends ChangeNotifier {
   void listen() {
     _client.onTimelineEvent.stream.listen(_onEvent);
     _client.onDecryptedTimelineEvent.stream.listen(_onEvent);
+    // Приложение могли закрыть посреди чужого группового разговора: о нём
+    // помнит только переписка.
+    unawaited(_client.onSync.stream.first.then((_) => _recall()));
+  }
+
+  /// Находит в группах звонки, которые начались до запуска и ещё идут: без
+  /// этого кнопки «Войти» нет, а «Позвонить» начинает второй разговор.
+  Future<void> _recall() async {
+    for (final room in _client.rooms.toList()) {
+      if (room.isDirectChat || room.membership != Membership.join) continue;
+      final last = room.lastEvent?.originServerTs;
+      if (last == null ||
+          Net.now().difference(last) > const Duration(hours: 3)) {
+        continue;
+      }
+      try {
+        final timeline = await room.getTimeline(limit: 40);
+        final events = timeline.events.toList();
+        timeline.cancelSubscriptions();
+        final ended = {
+          for (final e in events)
+            if (e.type == CallEvents.end) e.content.tryGet<String>('call_id'),
+        };
+        // Лента идёт от новых к старым: нужен самый свежий вызов.
+        for (final e in events) {
+          if (e.type != CallEvents.start) continue;
+          final id = e.content.tryGet<String>('call_id');
+          if (id == null || ended.contains(id)) break;
+          if (Net.now().difference(e.originServerTs) <= ringTime) break;
+          if (current == null && _ongoing[room.id] == null) {
+            await _onStart(e, id);
+          }
+          break;
+        }
+      } catch (e) {
+        Logs().w('Идущий звонок в группе не найден', e);
+      }
+    }
   }
 
   /// Звонок, который сейчас идёт в этой группе.
@@ -878,6 +916,9 @@ class Calls extends ChangeNotifier {
         if (!call.room.getParticipants().any((u) => u.id == who)) return;
         _names[e.participantIdentity] = who;
         notifyListeners();
+        // Собеседник на связи, даже если вошёл с выключенным микрофоном и
+        // без камеры: дорожек от него тогда нет, и гудки шли бы до отбоя.
+        _onTalking(call);
       })
       ..on<lk.TrackSubscribedEvent>((_) {
         _onTalking(call);

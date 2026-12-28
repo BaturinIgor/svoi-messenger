@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as vod;
 import 'package:http/http.dart' as http;
 import 'package:matrix/encryption.dart';
@@ -217,6 +218,7 @@ class Session extends ChangeNotifier {
       onSoftLogout: (client) => client.refreshAccessToken(),
     );
     _made = true;
+    WidgetsBinding.instance.addObserver(_Seen(client));
     // Запрос новостей висит на старом соединении до минуты. После смены сети
     // это минута без сообщений и вызовов, поэтому спрашиваем сервер заново.
     networkChanges().listen((_) {
@@ -1008,5 +1010,24 @@ class Session extends ChangeNotifier {
       }),
     );
     return (url: url, token: answer['jwt'] as String);
+  }
+}
+
+/// «В сети» человек только с открытым приложением. Android держит связь и при
+/// закрытом экране: без этого он был бы «в сети» круглые сутки, и ему звонили
+/// бы ночью.
+class _Seen with WidgetsBindingObserver {
+  _Seen(this._client) {
+    _set(WidgetsBinding.instance.lifecycleState);
+  }
+  final Client _client;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _set(state);
+
+  void _set(AppLifecycleState? state) {
+    _client.syncPresence = state == null || state == AppLifecycleState.resumed
+        ? null
+        : PresenceType.offline;
   }
 }
