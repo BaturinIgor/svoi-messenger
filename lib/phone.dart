@@ -417,6 +417,10 @@ class Phone {
     if (android) await _tell('minimized');
   }
 
+  Future<void> restored(ActiveCall call) async {
+    if (android) await outgoing(call);
+  }
+
   Future<void> ended(String id) => _tell('ended', {
     'id': id,
     // Закончился чужой вызов, а разговор на экране идёт дальше.

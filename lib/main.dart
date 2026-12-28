@@ -261,6 +261,31 @@ class _LoadingPage extends StatelessWidget {
     if (context.mounted) await leaveAccount(context);
   }
 
+  Future<void> _startFresh(BuildContext context) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Войти заново?'),
+        content: const Text(
+          'Понадобятся логин и пароль. Прежние сообщения откроются, только '
+          'если у вас записан ключ восстановления.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Войти заново'),
+          ),
+        ],
+      ),
+    );
+    if (sure == true) await Session.instance.startFresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     final error = Session.instance.setupError;
@@ -319,14 +344,14 @@ class _LoadingPage extends StatelessWidget {
         if (Session.instance.canStartFresh) ...[
           const SizedBox(height: 16),
           const Text(
-            'Если не помогает, начните на этом телефоне заново. Старые '
+            'Если не помогает, войдите на этом телефоне заново. Старые '
             'сообщения вернутся с сервера после входа, если у вас есть ключ '
             'восстановления.',
             textAlign: TextAlign.center,
           ),
           TextButton(
-            onPressed: () => unawaited(Session.instance.startFresh()),
-            child: const Text('Начать заново'),
+            onPressed: () => unawaited(_startFresh(context)),
+            child: const Text('Войти заново'),
           ),
         ],
         if (Session.instance.canStartOver) ...[

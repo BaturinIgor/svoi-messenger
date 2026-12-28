@@ -124,7 +124,9 @@ class _PeoplePageState extends State<PeoplePage> {
             ? null
             : [
                 ..._found,
-                for (final p in listed)
+                // В группу собирают своих: чужая «Мама» с того же сервера
+                // попала бы туда по ошибке. Остальных находят по логину.
+                for (final p in _group ? known : listed)
                   if (!_found.any((f) => f.userId == p.userId)) p,
               ];
         final search = Padding(

@@ -316,18 +316,20 @@ class _ChatsPageState extends State<ChatsPage> {
                       ),
                     ),
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.only(top: 2, bottom: 110),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    itemCount: rooms.length + others.length,
-                    itemBuilder: (context, i) => i < rooms.length
-                        ? _ChatRow(
-                            rooms[i],
-                            key: ValueKey(rooms[i].id),
-                            editing: _editing,
-                          )
-                        : _newcomer(others[i - rooms.length]),
+                : _Melting(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.only(top: 8, bottom: 110),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemCount: rooms.length + others.length,
+                      itemBuilder: (context, i) => i < rooms.length
+                          ? _ChatRow(
+                              rooms[i],
+                              key: ValueKey(rooms[i].id),
+                              editing: _editing,
+                            )
+                          : _newcomer(others[i - rooms.length]),
+                    ),
                   ),
           ),
         ],
@@ -554,6 +556,24 @@ class _Count extends StatelessWidget {
 }
 
 /// Шапка раздела: слово по центру и стеклянные кнопки по краям.
+/// Список уходит под шапку мягко, а не срезается прямой линией.
+class _Melting extends StatelessWidget {
+  final Widget child;
+  const _Melting({required this.child});
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (box) => LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: const [Color(0x00000000), Color(0xFF000000)],
+      stops: [0, (12 / box.height).clamp(0, 1)],
+    ).createShader(box),
+    child: child,
+  );
+}
+
 class _Head extends StatelessWidget {
   final String text;
   final Widget? left;
@@ -565,6 +585,8 @@ class _Head extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(20, 10, 14, 8),
     child: Row(
       children: [
+        // Заголовок стоит на одной высоте и там, где рядом нет кнопок.
+        const SizedBox(height: 48),
         Expanded(
           child: Text(
             text,

@@ -331,7 +331,9 @@ class _LoginPageState extends State<LoginPage> {
         Invite.parse(_server.text)?.server ??
         _server.text.trim().replaceFirst(RegExp(r'^https?://'), '');
     if (server.isEmpty || _login.text.trim().isEmpty) {
-      return setState(() => _error = 'Заполните адрес сервера и логин.');
+      return setState(
+        () => _error = 'Вставьте приглашение или адрес и введите логин.',
+      );
     }
     setState(() {
       _busy = true;
@@ -366,9 +368,23 @@ class _LoginPageState extends State<LoginPage> {
         autocorrect: false,
         keyboardType: TextInputType.url,
         textInputAction: TextInputAction.next,
-        decoration: const InputDecoration(
-          labelText: 'Адрес сервера',
-          helperText: 'Есть в «Настройках» у любого из родных',
+        decoration: InputDecoration(
+          labelText: 'Приглашение или адрес',
+          helperText: 'Адрес есть у родных в «Настройках» под именем',
+          helperMaxLines: 3,
+          suffixIcon: Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: TextButton(
+              onPressed: () async {
+                final copied = await Clipboard.getData(Clipboard.kTextPlain);
+                final text = copied?.text?.trim() ?? '';
+                if (text.isNotEmpty) {
+                  _server.text = Invite.parse(text)?.server ?? text;
+                }
+              },
+              child: const Text('Вставить'),
+            ),
+          ),
         ),
       ),
       const SizedBox(height: 16),
@@ -633,17 +649,16 @@ class _ShowKeyPageState extends State<ShowKeyPage> {
           ]
         : [
             const Text('Сохраните этот ключ', style: headline),
-            const SizedBox(height: 12),
-            const Text(
-              'Он понадобится, если вы смените телефон. Без ключа старые '
-              'сообщения не вернуть: их не может открыть никто, даже тот, кто '
-              'держит сервер. Запишите ключ на бумаге или сохраните в '
-              'менеджере паролей.',
-              style: TextStyle(fontSize: 16, height: 1.45),
-            ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
             RecoveryKeyCard(_key),
             const SizedBox(height: 16),
+            const Text(
+              'Без него на новом телефоне не прочитать старые сообщения: их '
+              'не откроет никто, даже хозяин сервера. Запишите ключ на бумаге '
+              'или сохраните в менеджере паролей.',
+              style: TextStyle(fontSize: 16, height: 1.45),
+            ),
+            const SizedBox(height: 20),
             FilledButton(
               onPressed: () => setState(() => _checking = true),
               child: const Text('Ключ сохранён'),
@@ -740,7 +755,7 @@ class _RestoreKeyPageState extends State<RestoreKeyPage> {
         enableSuggestions: false,
         keyboardType: TextInputType.visiblePassword,
         minLines: 2,
-        maxLines: 4,
+        maxLines: 8,
         style: const TextStyle(
           fontSize: 17,
           height: 1.5,

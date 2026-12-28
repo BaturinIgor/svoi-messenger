@@ -295,10 +295,12 @@ class Prefs extends ChangeNotifier {
   /// Личные записи человека: к виду и поведению приложения не относятся.
   static const _personal = {
     'stickers', 'emoji', 'drafts', 'quiet', 'quietSoft', //
-    'inviteNames', 'nicknames', 'folders',
+    'inviteNames', 'nicknames', 'folders', //
+    'text',
   };
 
-  /// Все настройки как в новом приложении. Имена, папки и черновики остаются.
+  /// Все настройки как в новом приложении. Имена, папки, черновики и размер
+  /// текста остаются: без крупных букв человек не нашёл бы, где их вернуть.
   void reset() => change(
     () => read({
       for (final MapEntry(:key, :value) in toJson().entries)

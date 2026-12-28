@@ -262,13 +262,6 @@ class CallSettingsPage extends StatelessWidget {
             value: prefs.speakerFirst,
             onChanged: (v) => prefs.change(() => prefs.speakerFirst = v),
           ),
-          // На iPhone звонит сама система, выключить её отсюда нельзя.
-          if (!Phone.ios)
-            _Switch(
-              title: 'Мелодия звонка',
-              value: prefs.ringtone,
-              onChanged: (v) => prefs.change(() => prefs.ringtone = v),
-            ),
         ],
       ),
     ],
@@ -443,6 +436,17 @@ class NoticeSettingsPage extends StatelessWidget {
             ),
           ],
         ),
+      // На iPhone звонит сама система, выключить её отсюда нельзя.
+      if (!Phone.ios)
+        Panel(
+          children: [
+            _Switch(
+              title: 'Мелодия звонка',
+              value: prefs.ringtone,
+              onChanged: (v) => prefs.change(() => prefs.ringtone = v),
+            ),
+          ],
+        ),
       if (Phone.ios || Phone.android) const _TestPanel(),
       const Panel(
         title: 'Отдельный чат',
@@ -559,10 +563,11 @@ Future<void> resetSettings(BuildContext context) async {
   final sure = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
+      scrollable: true,
       title: const Text('Вернуть настройки как были?'),
       content: const Text(
         'Вид, чаты, звонки, реакции и приватность станут как после установки. '
-        'Переписка, папки и ваши имена для родных останутся.',
+        'Размер текста, переписка, папки и ваши имена для родных останутся.',
       ),
       actions: [
         TextButton(
@@ -609,6 +614,16 @@ class HelpSettingsPage extends StatelessWidget {
               await Clipboard.setData(ClipboardData(text: troubleReport()));
               if (context.mounted) showMessage(context, 'Отчёт скопирован');
             },
+          ),
+        ],
+      ),
+      Panel(
+        children: [
+          GroupRow(
+            icon: Ic.reset,
+            color: const Color(0xFF63636B),
+            title: 'Вернуть настройки как были',
+            onTap: () => unawaited(resetSettings(context)),
           ),
         ],
       ),

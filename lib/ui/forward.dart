@@ -34,7 +34,9 @@ Future<void> forwardMessage(
   );
   if (room == null || !context.mounted) return;
   try {
-    if (!(await Session.instance.guard.check(room, opened: true)).ok) {
+    final guard = Session.instance.guard;
+    // Знакомый чат проверки не ждёт: на вялой связи она тянулась бы минуту.
+    if (!guard.ready(room) && !(await guard.check(room, opened: true)).ok) {
       if (context.mounted) {
         showMessage(context, 'Сначала ответьте на вопрос внизу того чата');
       }
@@ -102,6 +104,7 @@ Future<void> sendReport(BuildContext context, String report) async {
   final sure = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
+      scrollable: true,
       title: Text('Отправить отчёт: ${roomTitle(room)}?'),
       content: const Text(
         'В вашем чате появится длинное служебное сообщение. Переписки, имён '
@@ -122,7 +125,9 @@ Future<void> sendReport(BuildContext context, String report) async {
   if (sure != true || !context.mounted) return;
   showMessage(context, 'Отправляем отчёт…');
   try {
-    if (!(await Session.instance.guard.check(room, opened: true)).ok) {
+    final guard = Session.instance.guard;
+    // Знакомый чат проверки не ждёт: на вялой связи она тянулась бы минуту.
+    if (!guard.ready(room) && !(await guard.check(room, opened: true)).ok) {
       if (context.mounted) {
         showMessage(context, 'Сначала ответьте на вопрос внизу того чата');
       }

@@ -95,7 +95,7 @@ ThemeData buildTheme(Brightness brightness) {
         onSurface: dark ? Colors.white : const Color(0xFF12131C),
         onSurfaceVariant: dark
             ? const Color(0xFF9A9AA1)
-            : const Color(0xFF6C6C72),
+            : const Color(0xFF5F5F68),
         outlineVariant: dark
             ? const Color(0xFF242735)
             : const Color(0xFFDCDCE0),

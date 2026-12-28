@@ -314,7 +314,7 @@ class GlassTabs extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 440),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Row(
           children: [
             Expanded(
@@ -348,7 +348,7 @@ class GlassTabs extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Glass(
               radius: 32,
               child: SizedBox.square(

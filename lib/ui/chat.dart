@@ -218,7 +218,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _keepDraft() {
-    if (_editing == null) Prefs.instance.saveDraft(room.id, _input.text);
+    // Пока правят старое сообщение, черновиком остаётся набранное до правки.
+    Prefs.instance.saveDraft(
+      room.id,
+      _editing == null ? _input.text : _beforeEdit,
+    );
   }
 
   /// Можно ли сейчас отправлять. Причину отказа показывает баннер.
@@ -1818,7 +1822,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (i == newestMine &&
             Prefs.instance.statusWords &&
             event.type != CallEvents.end &&
-            event.status.isSent)
+            event.status.isSent &&
+            // Вторая плашка под стикером читалась как ещё одно сообщение.
+            !_Bubble.isBare(event, _editOf(event) ?? _bodyOf(event)))
           Padding(
             padding: const EdgeInsets.only(top: 3, right: 12),
             child: Align(
@@ -1827,11 +1833,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               child: GestureDetector(
                 onTap: room.personal ? null : () => _openMenu(event),
                 child: _Pill(
-                  child: Text(
-                    _fate(event),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: Theme.of(context).colorScheme.onSurface,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: Text(
+                      _fate(event),
+                      key: ValueKey(_fate(event)),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
                     ),
                   ),
                 ),
@@ -2084,41 +2094,55 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                 ),
                 const SizedBox(width: 7),
                 Expanded(
-                  child: Center(
-                    child: Glass(
-                      radius: 25,
-                      child: Semantics(
-                        button: true,
-                        container: true,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(25),
-                          onTap: () => openRoomInfo(context, room),
-                          child: Container(
-                            constraints: const BoxConstraints(minHeight: 50),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 4,
-                            ),
-                            child: MediaQuery.withClampedTextScaling(
-                              maxScaleFactor: 1.15,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 16.5,
-                                      height: 1.2,
-                                      letterSpacing: -.3,
-                                      fontWeight: FontWeight.w600,
+                  child: Glass(
+                    radius: 25,
+                    child: Semantics(
+                      button: true,
+                      container: true,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(25),
+                        onTap: () => openRoomInfo(context, room),
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 50),
+                          padding: EdgeInsets.fromLTRB(wide ? 6 : 14, 4, 12, 4),
+                          child: MediaQuery.withClampedTextScaling(
+                            maxScaleFactor: 1.15,
+                            child: Row(
+                              children: [
+                                if (wide) ...[
+                                  ExcludeSemantics(
+                                    child: Avatar(
+                                      id: room.peer ?? room.id,
+                                      name: name,
+                                      photo: room.avatar,
+                                      size: 38,
                                     ),
                                   ),
-                                  _Status(room),
+                                  const SizedBox(width: 9),
                                 ],
-                              ),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 16.5,
+                                          height: 1.2,
+                                          letterSpacing: -.3,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      _Status(room),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -2146,20 +2170,6 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                     ],
                   ),
                 ),
-                if (wide) ...[
-                  const SizedBox(width: 7),
-                  ExcludeSemantics(
-                    child: GestureDetector(
-                      onTap: () => openRoomInfo(context, room),
-                      child: Avatar(
-                        id: room.peer ?? room.id,
-                        name: name,
-                        photo: room.avatar,
-                        size: 46,
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
@@ -2570,6 +2580,15 @@ class _Bubble extends StatelessWidget {
     required this.photos,
   });
 
+  /// Крупный эмодзи или стикер: лежит на фоне, и время под ним уже в плашке.
+  static bool isBare(Event event, String body) =>
+      event.type == EventTypes.Message &&
+      !event.redacted &&
+      (Stickers.instance.assetOf(event) != null ||
+          event.messageType == MessageTypes.Text &&
+              body.characters.length <= 3 &&
+              _onlyEmoji.hasMatch(body));
+
   // Анализатор не знает свойств Юникода, само выражение верное.
   static final _onlyEmoji = RegExp(
     // ignore: valid_regexps
@@ -2648,17 +2667,18 @@ class _Bubble extends StatelessWidget {
                 ? Ic.errorLine
                 : waiting || event.status == EventStatus.sending
                 ? Ic.clock
-                : read || reached
+                : read
                 ? Ic.checks
+                // Тонкие галочки: дошло, но ещё не прочитано.
+                : reached
+                ? Ic.markRead
                 : Ic.check,
             size: 16,
             color: failed
                 ? warning
                 : read && !onBubble && !onPhoto
                 ? scheme.primary
-                : read || !reached
-                ? muted
-                : muted.withValues(alpha: .6),
+                : muted,
             semanticLabel: failed
                 ? 'Не отправлено'
                 : waiting
@@ -2696,11 +2716,27 @@ class _Bubble extends StatelessWidget {
                 ? colors.mine
                 : colors.theirs,
             surfaceTintColor: Colors.transparent,
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(!mine && joined ? min(7, round) : round),
-              topRight: Radius.circular(mine && joined ? min(7, round) : round),
-              bottomLeft: Radius.circular(!mine ? min(7, round) : round),
-              bottomRight: Radius.circular(mine ? min(7, round) : round),
+            shape: RoundedRectangleBorder(
+              // На светлых и тёмных фонах близкого тона чужой пузырь без
+              // кромки терял края.
+              side: mine || bare || picture
+                  ? BorderSide.none
+                  : BorderSide(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0x1FFFFFFF)
+                          : const Color(0x14000000),
+                      width: .7,
+                    ),
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(
+                  !mine && joined ? min(7, round) : round,
+                ),
+                topRight: Radius.circular(
+                  mine && joined ? min(7, round) : round,
+                ),
+                bottomLeft: Radius.circular(!mine ? min(7, round) : round),
+                bottomRight: Radius.circular(mine ? min(7, round) : round),
+              ),
             ),
             clipBehavior: Clip.antiAlias,
             child: _Fill(
@@ -3282,20 +3318,40 @@ class _Quote extends StatefulWidget {
 
 class _QuoteState extends State<_Quote> {
   /// Один запрос на сообщение: заново на каждой перерисовке цитата мигала бы.
-  late Future<Event?> _original = widget.event.getReplyEvent(widget.timeline);
+  late Future<Event?> _original = _find();
+
+  /// Сообщение, которое уже в ленте, берём сразу: лента не прыгает.
+  Event? _here;
+
+  Future<Event?> _find() async {
+    final id = widget.event.inReplyToEventId();
+    _here = widget.timeline.events.where((e) => e.eventId == id).firstOrNull;
+    if (_here != null) return _here;
+    // Сеть могла пропасть на мгновение: без повтора цитата не появилась бы
+    // до следующего входа в чат.
+    for (var wait = 2; ; wait *= 2) {
+      try {
+        return await widget.event.getReplyEvent(widget.timeline);
+      } catch (_) {
+        if (wait > 16 || !mounted) return null;
+        await Future<void>.delayed(Duration(seconds: wait));
+      }
+    }
+  }
 
   @override
   void didUpdateWidget(_Quote old) {
     super.didUpdateWidget(old);
     if (old.event.eventId != widget.event.eventId ||
         old.timeline != widget.timeline) {
-      _original = widget.event.getReplyEvent(widget.timeline);
+      _original = _find();
     }
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _original,
+    initialData: _here,
     builder: (context, snapshot) {
       final original = snapshot.data;
       if (original == null) return const SizedBox.shrink();
@@ -3411,12 +3467,15 @@ class _Composer extends StatelessWidget {
                         padding: const EdgeInsets.fromLTRB(16, 10, 4, 0),
                         child: Row(
                           children: [
-                            Icon(
-                              reply == null ? Ic.edit : Ic.reply,
-                              size: 22,
-                              color: scheme.primary,
-                            ),
-                            const SizedBox(width: 10),
+                            // На узком экране место нужнее словам.
+                            if (MediaQuery.sizeOf(context).width >= 360) ...[
+                              Icon(
+                                reply == null ? Ic.edit : Ic.reply,
+                                size: 22,
+                                color: scheme.primary,
+                              ),
+                              const SizedBox(width: 10),
+                            ],
                             Container(
                               width: 3,
                               height: 36,
@@ -3433,8 +3492,13 @@ class _Composer extends StatelessWidget {
                                 children: [
                                   Text(
                                     reply == null
-                                        ? 'Изменить сообщение'
-                                        : 'Ответ: ${reply.senderId == reply.room.client.userID ? 'себе' : reply.senderFromMemoryOrFallback.shown}',
+                                        ? 'Правка'
+                                        : reply.senderId ==
+                                              reply.room.client.userID
+                                        ? 'Вы'
+                                        : reply
+                                              .senderFromMemoryOrFallback
+                                              .shown,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(

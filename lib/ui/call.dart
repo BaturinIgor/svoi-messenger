@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -51,7 +52,112 @@ class CallLayer extends StatelessWidget {
               ),
             ),
           ),
-          if (hidden) Positioned.fill(child: _CallScreen(call, onInvite)),
+          if (small && !call.group)
+            if (call.media?.remoteParticipants.values
+                    .map(_videoOf)
+                    .nonNulls
+                    .firstOrNull
+                case final face?)
+              Positioned.fill(child: _Floating(face)),
+          // Экран не выскакивает рывком, а поднимается и гаснет.
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: !hidden,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                reverseDuration: const Duration(milliseconds: 160),
+                switchInCurve: Curves.easeOut,
+                switchOutCurve: Curves.easeIn,
+                child: hidden
+                    ? _CallScreen(call, onInvite, key: ValueKey(call.id))
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// Лицо собеседника поверх чата, пока видеозвонок свёрнут. Окошко можно
+/// перетащить, касание возвращает на экран звонка.
+class _Floating extends StatefulWidget {
+  final lk.VideoTrack face;
+  const _Floating(this.face);
+
+  @override
+  State<_Floating> createState() => _FloatingState();
+}
+
+class _FloatingState extends State<_Floating> {
+  static const _size = Size(108, 152);
+  static const _edge = 12.0;
+
+  /// Левый верхний угол. Пока не двигали, окошко стоит справа под шапкой.
+  Offset? _at;
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final safe = MediaQuery.paddingOf(context);
+      final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+      final right = box.maxWidth - _size.width - _edge;
+      final top = safe.top + 44 + 76;
+      final bottom = math.max(
+        top,
+        box.maxHeight - math.max(safe.bottom, keyboard) - _size.height - 84,
+      );
+      final at = _at ?? Offset(right, top);
+      final shown = Offset(
+        at.dx.clamp(_edge, math.max(_edge, right)),
+        at.dy.clamp(top, bottom),
+      );
+      return Stack(
+        children: [
+          AnimatedPositioned(
+            duration: Duration(milliseconds: _dragging ? 0 : 200),
+            curve: Curves.easeOut,
+            left: shown.dx,
+            top: shown.dy,
+            width: _size.width,
+            height: _size.height,
+            child: Semantics(
+              button: true,
+              label: 'Видео собеседника. Вернуться к звонку',
+              child: GestureDetector(
+                onTap: Calls.instance.restore,
+                onPanStart: (_) => setState(() {
+                  _at = shown;
+                  _dragging = true;
+                }),
+                onPanUpdate: (move) => setState(() => _at = _at! + move.delta),
+                onPanEnd: (_) => setState(() {
+                  _dragging = false;
+                  final middle = shown.dx + _size.width / 2;
+                  _at = Offset(
+                    middle < box.maxWidth / 2 ? _edge : right,
+                    shown.dy,
+                  );
+                }),
+                child: Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: callNight,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: const [
+                      BoxShadow(blurRadius: 18, color: Color(0x40000000)),
+                    ],
+                  ),
+                  child: lk.VideoTrackRenderer(
+                    widget.face,
+                    fit: lk.VideoViewFit.cover,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       );
     },
@@ -116,7 +222,7 @@ class _Strip extends StatelessWidget {
 class _CallScreen extends StatefulWidget {
   final ActiveCall call;
   final VoidCallback? onInvite;
-  const _CallScreen(this.call, this.onInvite);
+  const _CallScreen(this.call, this.onInvite, {super.key});
 
   @override
   State<_CallScreen> createState() => _CallScreenState();
@@ -172,6 +278,10 @@ class _CallScreenState extends State<_CallScreen> {
     final anyVideo = others.any((p) => _videoOf(p) != null);
     final group = call.group;
     final incoming = call.phase == CallPhase.incoming;
+    // Пока никто не ответил, видно каждого, кого зовём, а не одно лицо.
+    final calling =
+        call.guests.length > 1 && !incoming && call.pending.length > 1;
+    final grid = group && (others.isNotEmpty || calling);
     // Экранному диктору прятать нечего: он кнопок просто не найдёт.
     // Отсчёт идёт с появления лица: после долгих гудков кнопки иначе гасли
     // бы в ту же секунду, что и начался разговор.
@@ -220,15 +330,15 @@ class _CallScreenState extends State<_CallScreen> {
               child: Stack(
                 children: [
                   const Positioned.fill(child: _Night()),
-                  if (others.isNotEmpty && (anyVideo || group))
+                  if (grid || anyVideo)
                     // В группе лица стоят между именем и кнопками.
                     Positioned.fill(
                       left: group ? 6 : 0,
                       right: group ? 6 : 0,
                       top: group ? MediaQuery.paddingOf(context).top + 92 : 0,
                       bottom: group
-                          ? MediaQuery.paddingOf(context).bottom +
-                                (small ? 118 : 142)
+                          ? math.max(12, MediaQuery.paddingOf(context).bottom) +
+                                (small ? 110 : 134)
                           : 0,
                       child: _Grid(
                         others,
@@ -245,13 +355,11 @@ class _CallScreenState extends State<_CallScreen> {
                     minimum: const EdgeInsets.only(bottom: 12),
                     child: Column(
                       children: [
-                        if (!small &&
-                            !anyVideo &&
-                            !(group && others.isNotEmpty))
+                        if (!small && !anyVideo && !grid)
                           const _Sealed()
                         else
                           const SizedBox(height: 24),
-                        if (!anyVideo && !(group && others.isNotEmpty)) ...[
+                        if (!anyVideo && !grid) ...[
                           const Spacer(),
                           _Pulse(
                             on: call.phase != CallPhase.talking,
@@ -268,17 +376,16 @@ class _CallScreenState extends State<_CallScreen> {
                         ],
                         _fading(
                           away,
-                          _Title(
-                            call,
-                            small: small,
-                            atTop: anyVideo || group && others.isNotEmpty,
-                          ),
+                          _Title(call, small: small, atTop: anyVideo || grid),
                         ),
                         if (calls.banner != null)
                           _Hint(calls.banner!)
                         // Выключил микрофон, чтобы слушать, а звук пропал: о
                         // пропаже сказать важнее.
                         else if (!micOn &&
+                            // В группе подсказка легла бы на лица, а кнопка
+                            // микрофона и так перечёркнута.
+                            !grid &&
                             calls.soundTrouble != SoundTrouble.cantHear)
                           const _Hint('Ваш микрофон выключен')
                         else if (silent)
@@ -332,9 +439,7 @@ class _CallScreenState extends State<_CallScreen> {
                         const Spacer(flex: 2),
                         // В группе своё видео стоит в общей сетке: поверх
                         // неё оно закрыло бы чужое лицо.
-                        if (cameraOn &&
-                            _videoOf(me!) != null &&
-                            !(group && others.isNotEmpty))
+                        if (cameraOn && _videoOf(me!) != null && !grid)
                           _Myself(
                             _videoOf(me)!,
                             onFlip: calls.flipCamera,

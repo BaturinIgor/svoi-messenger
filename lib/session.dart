@@ -714,14 +714,26 @@ class Session extends ChangeNotifier {
   /// подходит. Без этого выхода оставалось бы только удалить приложение.
   bool get canStartFresh => !kIsWeb && !_opened && _failedToOpen > 1;
 
+  /// Во скольких чатах последнее своё сообщение ещё не ушло: при выходе они
+  /// пропадут.
+  int get unsent => client.rooms
+      .where((r) => r.lastEvent?.senderId == client.userID)
+      .where((r) => !(r.lastEvent?.status.isSent ?? true))
+      .length;
+
   /// Прежний файл и ключ остаются на телефоне в стороне, приложение
   /// начинает с чистой базы и ведёт на вход.
   Future<void> startFresh() async {
-    final key = await secureStore.read(key: _databaseKey);
-    if (key != null) {
-      await secureStore.write(key: '$_databaseKey-old', value: key);
-      await secureStore.delete(key: _databaseKey);
+    try {
+      final key = await secureStore.read(key: _databaseKey);
+      if (key != null) {
+        await secureStore.write(key: '$_databaseKey-old', value: key);
+      }
+    } catch (e) {
+      // Ключ, который телефон уже не отдаёт, и не давал открыть переписку.
+      Logs().w('Прежний ключ не прочитался', e);
     }
+    await secureStore.delete(key: _databaseKey);
     _failedToOpen = 0;
     await retrySetup();
   }
@@ -1246,6 +1258,18 @@ class Session extends ChangeNotifier {
       } on TimeoutException {
         // Проверим ещё раз.
       }
+    }
+    // Пометку «личный чат» хранит сервер. Если в чате есть кто-то ещё,
+    // написанное и ключ звонка ушли бы и ему.
+    final inside = {
+      for (final user in room.getParticipants([
+        Membership.join,
+        Membership.invite,
+      ]))
+        user.id,
+    }..removeAll([client.userID, userId]);
+    if (inside.isNotEmpty) {
+      throw const UserError('В этом чате есть кто-то ещё. Откройте группу.');
     }
     return room;
   }

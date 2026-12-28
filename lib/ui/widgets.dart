@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -258,15 +259,18 @@ String callSummary(Event event) {
 /// подтвердит. Возвращает, вышли ли.
 Future<bool> leaveAccount(BuildContext context) async {
   try {
-    await Session.instance.logout();
+    await _whileLeaving(context, Session.instance.logout());
     return true;
   } on Unreachable {
     if (!context.mounted) return false;
+    final unsent = Session.instance.unsent;
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Нет связи с сервером'),
-        content: const Text(
+        content: Text(
+          '${unsent > 0 ? 'Есть неотправленные сообщения, чатов с ними: $unsent. Они пропадут.\n\n' : ''}'
           'Переписка пока на месте. Если выйти сейчас, она сотрётся с этого '
           'телефона, а войти снова получится, только когда сервер ответит.',
         ),
@@ -285,9 +289,37 @@ Future<bool> leaveAccount(BuildContext context) async {
         ],
       ),
     );
-    if (sure != true) return false;
-    await Session.instance.logout(offline: true);
+    if (sure != true || !context.mounted) return false;
+    await _whileLeaving(context, Session.instance.logout(offline: true));
     return true;
+  }
+}
+
+/// На слабой связи выход занимает время: видно, что он идёт. Окно закрывается
+/// при любом исходе, иначе приложение осталось бы запертым под ним.
+Future<void> _whileLeaving(BuildContext context, Future<void> leaving) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final waiting = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const PopScope(
+      canPop: false,
+      child: AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 20),
+            Expanded(child: Text('Выходим…')),
+          ],
+        ),
+      ),
+    ),
+  );
+  unawaited(navigator.push(waiting));
+  try {
+    await leaving;
+  } finally {
+    if (navigator.mounted && waiting.isActive) navigator.removeRoute(waiting);
   }
 }
 

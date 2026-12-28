@@ -6,6 +6,7 @@ import 'package:matrix/matrix.dart';
 import '../lock.dart';
 import '../prefs.dart';
 import '../session.dart';
+import '../trouble.dart';
 import 'crop.dart';
 import 'devices.dart';
 import 'invites.dart';
@@ -149,25 +150,6 @@ class _ProfilePageState extends State<ProfilePage> {
     );
     if (sure != true || !mounted) return;
     final navigator = Navigator.of(context);
-    // На слабой связи выход занимает время: видно, что он идёт.
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const PopScope(
-          canPop: false,
-          child: AlertDialog(
-            content: Row(
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(width: 20),
-                Expanded(child: Text('Выходим…')),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
     try {
       await leaveAccount(context);
     } catch (_) {
@@ -303,6 +285,41 @@ class _ProfilePageState extends State<ProfilePage> {
                   Panel(
                     children: [
                       GroupRow(
+                        icon: Ic.brush,
+                        title: 'Текст и оформление',
+                        value: switch (prefs.theme) {
+                          ThemeMode.system => 'как в телефоне',
+                          ThemeMode.light => 'светлое',
+                          ThemeMode.dark => 'тёмное',
+                        },
+                        onTap: () => _open(const LookSettingsPage()),
+                      ),
+                      GroupRow(
+                        icon: Ic.chat,
+                        color: const Color(0xFF2FA84F),
+                        title: 'Переписка',
+                        onTap: () => _open(const ChatSettingsPage()),
+                      ),
+                      GroupRow(
+                        icon: Ic.call,
+                        color: const Color(0xFF0E8FA8),
+                        title: 'Настройки звонков',
+                        onTap: () => _open(const CallSettingsPage()),
+                      ),
+                      GroupRow(
+                        icon: Ic.heart,
+                        color: const Color(0xFF9A4FE0),
+                        title: 'Реакции',
+                        value: prefs.quickReaction.isEmpty
+                            ? null
+                            : prefs.quickReaction,
+                        onTap: () => _open(const ReactionSettingsPage()),
+                      ),
+                    ],
+                  ),
+                  Panel(
+                    children: [
+                      GroupRow(
                         icon: Ic.lock,
                         color: const Color(0xFF2FA84F),
                         title: 'Приватность и защита',
@@ -337,51 +354,10 @@ class _ProfilePageState extends State<ProfilePage> {
                   Panel(
                     children: [
                       GroupRow(
-                        icon: Ic.brush,
-                        title: 'Оформление',
-                        value: switch (prefs.theme) {
-                          ThemeMode.system => 'как в телефоне',
-                          ThemeMode.light => 'светлое',
-                          ThemeMode.dark => 'тёмное',
-                        },
-                        onTap: () => _open(const LookSettingsPage()),
-                      ),
-                      GroupRow(
-                        icon: Ic.chat,
-                        color: const Color(0xFF2FA84F),
-                        title: 'Переписка',
-                        onTap: () => _open(const ChatSettingsPage()),
-                      ),
-                      GroupRow(
-                        icon: Ic.call,
-                        color: const Color(0xFF0E8FA8),
-                        title: 'Настройки звонков',
-                        onTap: () => _open(const CallSettingsPage()),
-                      ),
-                      GroupRow(
-                        icon: Ic.heart,
-                        color: const Color(0xFF9A4FE0),
-                        title: 'Реакции',
-                        value: prefs.quickReaction.isEmpty
-                            ? null
-                            : prefs.quickReaction,
-                        onTap: () => _open(const ReactionSettingsPage()),
-                      ),
-                    ],
-                  ),
-                  Panel(
-                    children: [
-                      GroupRow(
                         icon: Ic.help,
                         color: const Color(0xFF63636B),
                         title: 'Помощь и отчёт',
                         onTap: () => _open(const HelpSettingsPage()),
-                      ),
-                      GroupRow(
-                        icon: Ic.reset,
-                        color: const Color(0xFF63636B),
-                        title: 'Вернуть настройки как были',
-                        onTap: () => unawaited(resetSettings(context)),
                       ),
                       GroupRow(
                         icon: Ic.logout,
@@ -391,6 +367,14 @@ class _ProfilePageState extends State<ProfilePage> {
                         onTap: _logout,
                       ),
                     ],
+                  ),
+                  Text(
+                    'Свои $appVersion',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),

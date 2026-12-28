@@ -29,6 +29,7 @@ class _InvitesPageState extends State<InvitesPage> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(
           name == null
               ? 'Отозвать приглашение?'

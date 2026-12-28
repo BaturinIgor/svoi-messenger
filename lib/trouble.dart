@@ -7,7 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 /// Версия приложения для отчёта. Совпадение с pubspec.yaml проверяет тест.
-const appVersion = '1.8.2';
+const appVersion = '1.8.3';
 
 /// Итоги последних звонков. Лежат на диске: после звонка без звука приложение
 /// обычно закрывают, и отчёт из памяти оказался бы пустым. Имён в них нет.
