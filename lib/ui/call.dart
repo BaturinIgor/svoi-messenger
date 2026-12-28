@@ -253,9 +253,9 @@ class _CallScreenState extends State<_CallScreen> {
                           _Hint(
                             group
                                 ? (small
-                                      ? 'Не слышно других. Войдите заново'
-                                      : 'Звук не доходит. Завершите и войдите '
-                                            'в звонок ещё раз')
+                                      ? 'Не слышно других. Перезайдите'
+                                      : 'Звук не доходит. Завершите звонок '
+                                            'и присоединитесь ещё раз')
                                 : 'Не слышно собеседника',
                             warn: true,
                             beside: small,
@@ -266,9 +266,9 @@ class _CallScreenState extends State<_CallScreen> {
                           _Hint(
                             group
                                 ? (small
-                                      ? 'Вас не слышат. Войдите заново'
-                                      : 'Вас могут не слышать. Завершите и '
-                                            'войдите в звонок ещё раз')
+                                      ? 'Вас не слышат. Перезайдите'
+                                      : 'Вас могут не слышать. Завершите '
+                                            'звонок и присоединитесь ещё раз')
                                 : (small
                                       ? 'Вас не слышат'
                                       : 'Вас могут не слышать'),
@@ -632,7 +632,8 @@ class _StatusState extends State<_Status> {
             ? (call.video ? 'Видеозвонок' : 'Звонит вам')
             : 'Звонит ${call.callerName}',
       CallPhase.connecting => 'Соединяемся',
-      CallPhase.ringing => 'Ждём ответа',
+      CallPhase.ringing =>
+        call.answered ? 'Отвечает. Соединяемся' : 'Ждём ответа',
       CallPhase.reconnecting =>
         !Calls.instance.partnerGone
             ? 'Восстанавливаем связь'

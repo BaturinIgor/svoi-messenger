@@ -181,7 +181,14 @@ class Session extends ChangeNotifier {
           'или перезапустите телефон.';
       return notifyListeners();
     }
-    if (!client.isLogged()) return _go(Stage.welcome);
+    if (!client.isLogged()) {
+      try {
+        kicked = await secureStore.read(key: _kickedMark) == '1';
+      } catch (e) {
+        Logs().w('Отметка об отключении не прочиталась', e);
+      }
+      return _go(Stage.welcome);
+    }
     outbox.listen();
     await _afterLogin(fresh: false);
   }
@@ -248,7 +255,18 @@ class Session extends ChangeNotifier {
       if (state == LoginState.loggedOut && stage != Stage.loading) {
         // Человек сам не выходил: без объяснения это выглядит как пропажа
         // всей переписки.
-        if (!_leaving) kicked = true;
+        if (!_leaving) {
+          kicked = true;
+          kickedNoteHidden = false;
+          // Приложение могут закрыть раньше, чем человек войдёт снова.
+          unawaited(
+            secureStore.write(key: _kickedMark, value: '1').catchError((
+              Object e,
+            ) {
+              Logs().w('Отметка об отключении не записалась', e);
+            }),
+          );
+        }
         unawaited(_wipe());
       }
     });
@@ -286,7 +304,14 @@ class Session extends ChangeNotifier {
   }
 
   void _go(Stage next) {
-    if (next != Stage.welcome) kicked = false;
+    if (next != Stage.welcome && kicked) {
+      kicked = false;
+      unawaited(
+        secureStore.delete(key: _kickedMark).catchError((Object e) {
+          Logs().w('Отметка об отключении не стёрлась', e);
+        }),
+      );
+    }
     stage = next;
     notifyListeners();
   }
@@ -438,7 +463,14 @@ class Session extends ChangeNotifier {
         .replaceFirst('@', '')
         .split(':')
         .first;
-    if (UserId(client.userID!).localpart.toLowerCase() != typed) {
+    // Тот же логин с другим доменом или в другом регистре для телефона уже
+    // «другой человек»: хозяин телефона должен совпасть буква в букву.
+    final owner = await lastOwner();
+    final me = client.userID!;
+    final sameLogin =
+        owner != null && UserId(owner).localpart.toLowerCase() == typed;
+    if (UserId(me).localpart.toLowerCase() != typed ||
+        sameLogin && owner != me) {
       Logs().e('Сервер ответил за другой аккаунт');
       final was = kicked;
       kicked = true;
@@ -516,9 +548,21 @@ class Session extends ChangeNotifier {
     final owner = await secureStore.read(key: _owner);
     if (owner == me) return;
     if (owner != null) {
+      // На телефон входит другой человек. Несохранённый ключ прежнего
+      // хозяина не стираем, а откладываем: вернувшись, он его получит.
+      final key = await secureStore.read(key: _recoveryKey);
+      final written = await secureStore.read(key: _keyConfirmed);
+      if (key != null && written != '1') {
+        await secureStore.write(key: '$_recoveryKey $owner', value: key);
+      }
       await secureStore.delete(key: _recoveryKey);
       await secureStore.delete(key: _keyConfirmed);
       await guard.forget();
+    }
+    final parked = await secureStore.read(key: '$_recoveryKey $me');
+    if (parked != null) {
+      await secureStore.write(key: _recoveryKey, value: parked);
+      await secureStore.delete(key: '$_recoveryKey $me');
     }
     await secureStore.write(key: _owner, value: me);
   }
@@ -753,13 +797,20 @@ class Session extends ChangeNotifier {
       e is http.ClientException || e is IOException || e is TimeoutException;
 
   /// Сервер сам отключил этот телефон: об этом сказано на экране входа.
+  /// Отметка переживает перезапуск: вход остаётся коротким, с подставленным
+  /// адресом и логином, пока человек не войдёт снова.
   bool kicked = false;
+  static const _kickedMark = 'kicked';
+
+  /// Записку об отключении закрыли крестиком. Кнопка входа и подставленные
+  /// адрес с логином при этом остаются.
+  bool kickedNoteHidden = false;
   bool _leaving = false;
   Timer? _netKick;
 
   void forgetKicked() {
-    if (!kicked) return;
-    kicked = false;
+    if (!kicked || kickedNoteHidden) return;
+    kickedNoteHidden = true;
     notifyListeners();
   }
 
@@ -803,6 +854,7 @@ class Session extends ChangeNotifier {
       // сохранил: другого экземпляра нет, без него пропадёт вся история.
       if (!keepKey) () => secureStore.delete(key: _recoveryKey),
       if (!keepKey) () => secureStore.delete(key: _keyConfirmed),
+      if (!kept) () => secureStore.delete(key: _kickedMark),
       kept ? guard.rest : guard.forget,
       AppLock.instance.forget,
       if (!kIsWeb) _wipeFiles,

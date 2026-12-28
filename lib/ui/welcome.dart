@@ -39,7 +39,9 @@ class WelcomePage extends StatelessWidget {
                           children: [
                             ListenableBuilder(
                               listenable: Session.instance,
-                              builder: (context, _) => Session.instance.kicked
+                              builder: (context, _) =>
+                                  Session.instance.kicked &&
+                                      !Session.instance.kickedNoteHidden
                                   ? const _Kicked()
                                   : const SizedBox.shrink(),
                             ),

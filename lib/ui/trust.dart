@@ -533,14 +533,19 @@ class _WhoIsHere extends StatelessWidget {
         top: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * .6,
+            // При крупном шрифте панели нужно больше места, иначе кнопка
+            // ответа не поместится.
+            maxHeight:
+                MediaQuery.sizeOf(context).height *
+                (MediaQuery.textScalerOf(context).scale(10) > 13 ? .75 : .6),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Листается только список. Заголовок и кнопка ответа видны
-              // всегда, сколько бы людей ни было в группе.
+              // Заголовок и кнопка ответа видны всегда, сколько бы людей ни
+              // было в группе. Пояснение листается вместе со списком: при
+              // крупном шрифте оно иначе не оставило бы места именам.
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                 child: Column(
@@ -557,17 +562,6 @@ class _WhoIsHere extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      'Эти люди будут читать ваши сообщения здесь. Если '
-                      'кого-то не знаете, ничего не пишите и спросите '
-                      'родных.',
-                      style: TextStyle(
-                        fontSize: 15,
-                        height: 1.4,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
                   ],
                 ),
               ),
@@ -581,6 +575,19 @@ class _WhoIsHere extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            'Эти люди будут читать ваши сообщения здесь. '
+                            'Если кого-то не знаете, ничего не пишите и '
+                            'спросите родных.',
+                            style: TextStyle(
+                              fontSize: 15,
+                              height: 1.4,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
                         for (final person in sorted)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 3),

@@ -105,6 +105,10 @@ class TrustBook {
 
   bool knows(String roomId) => _rooms.containsKey(roomId);
 
+  /// Принят ли человек в этот чат: сам хозяин согласился на него.
+  bool hasPerson(String roomId, String person) =>
+      _rooms[roomId]?.contains(person) ?? false;
+
   /// [members]: участник чата и его нынешний ключ. Нет ключа у того, кто ещё
   /// не закончил регистрацию; если ключ раньше был, это тоже подмена.
   /// [opened]: чат открыл сам человек, а не событие с сервера.

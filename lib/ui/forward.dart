@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../personal.dart';
 import '../session.dart';
 import 'widgets.dart';
 
@@ -57,9 +58,33 @@ Future<void> sendReport(BuildContext context, String report) async {
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (sheet) => const _Targets(title: 'Кому отправить отчёт'),
+    // Отчёт длинный и служебный: в общий чат семьи ему не нужно.
+    builder: (sheet) =>
+        const _Targets(title: 'Кому отправить отчёт', personalOnly: true),
   );
   if (room == null || !context.mounted) return;
+  final sure = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text('Отправить отчёт: ${roomTitle(room)}?'),
+      content: const Text(
+        'В вашем чате появится длинное служебное сообщение. Переписки, имён '
+        'и ключей в нём нет.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialog, false),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialog, true),
+          child: const Text('Отправить'),
+        ),
+      ],
+    ),
+  );
+  if (sure != true || !context.mounted) return;
+  showMessage(context, 'Отправляем отчёт…');
   try {
     if (!(await Session.instance.guard.check(room, opened: true)).ok) {
       if (context.mounted) {
@@ -68,8 +93,8 @@ Future<void> sendReport(BuildContext context, String report) async {
       return;
     }
     // Длинный журнал в одном сообщении сервер может не принять.
-    final text = report.length > 12000
-        ? '${report.substring(0, 12000)}\n…'
+    final text = report.length > 5000
+        ? '${report.substring(0, 5000)}\n…'
         : report;
     final sent = await room.sendTextEvent('Отчёт «Своих»\n\n$text');
     if (context.mounted) {
@@ -87,13 +112,17 @@ Future<void> sendReport(BuildContext context, String report) async {
 }
 
 class _Targets extends StatelessWidget {
-  const _Targets({this.title = 'Кому переслать'});
+  const _Targets({this.title = 'Кому переслать', this.personalOnly = false});
 
   final String title;
+  final bool personalOnly;
 
   @override
   Widget build(BuildContext context) {
-    final rooms = Session.instance.chats;
+    final rooms = [
+      for (final room in Session.instance.chats)
+        if (!personalOnly || room.personal) room,
+    ];
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -113,6 +142,11 @@ class _Targets extends StatelessWidget {
               child: ListView(
                 shrinkWrap: true,
                 children: [
+                  if (rooms.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
+                      child: Text('Сначала напишите кому-нибудь из родных.'),
+                    ),
                   for (final room in rooms)
                     ListTile(
                       leading: Avatar(

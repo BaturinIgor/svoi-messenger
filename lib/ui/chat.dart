@@ -20,7 +20,6 @@ import '../held.dart';
 import '../links.dart';
 import '../lock.dart';
 import '../media.dart';
-import '../net.dart';
 import '../photos.dart';
 import '../phone.dart';
 import '../prefs.dart';
@@ -103,6 +102,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _farDown = false;
   StreamSubscription<SyncUpdate>? _keysWatch;
   StreamSubscription<SyncUpdate>? _gapWatch;
+  StreamSubscription<SyncUpdate>? _readWatch;
 
   Room get room => widget.room;
   Guard get _guard => Session.instance.guard;
@@ -133,6 +133,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _gapWatch = room.client.onSync.stream
         .where((sync) => sync.rooms?.join?[room.id]?.timeline?.limited == true)
         .listen((_) => unawaited(_reload()));
+    // Отметка о прочтении приходит отдельно от сообщений, и лента о ней не
+    // знает: без этого галочки менялись бы только с новым сообщением.
+    _readWatch = room.client.onSync.stream
+        .where(
+          (sync) =>
+              sync.rooms?.join?[room.id]?.ephemeral?.any(
+                (e) => e.type == 'm.receipt',
+              ) ??
+              false,
+        )
+        .listen((_) {
+          if (mounted) setState(() {});
+        });
     unawaited(_check());
     WidgetsBinding.instance.addObserver(this);
     Phone.instance.openRoom = room.id;
@@ -651,14 +664,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// Снятое камерой есть только здесь. Если оно не ушло, пусть останется в
   /// галерее.
-  Future<void> _rescue(List<Picked> shots) async {
+  Future<void> _rescue(
+    List<Picked> shots, [
+    String told = 'Не отправлено, сохранено в галерею',
+  ]) async {
     if (kIsWeb) return;
     for (final shot in shots) {
       try {
         await (isVideo(shot)
             ? Gal.putVideo(shot.path)
             : Gal.putImage(shot.path));
-        if (mounted) showMessage(context, 'Не отправлено, сохранено в галерею');
+        if (mounted) showMessage(context, told);
       } catch (e) {
         Logs().w('Снятое не сохранилось в галерею', e);
       }
@@ -854,7 +870,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         );
         // Снимки сразу видны в чате и сохранены на телефоне, а уходят по
         // очереди. Ждут друг друга только большие, чтобы хватило памяти.
-        onWay.add(shot ? sending.then((_) => _keepShot(id, file)) : sending);
+        onWay.add(
+          shot ? sending.then((sent) => _keepShot(file, sent)) : sending,
+        );
         heavy += bytes.length;
         if (heavy > 60 * 1024 * 1024) {
           await Future.wait(onWay);
@@ -870,25 +888,22 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     preparing(0);
   }
 
-  /// Снятое камерой есть только здесь. Копия стирается, когда снимок точно лёг
-  /// в чат, иначе он уходит в галерею. Отменённая отправка тоже: отменить
-  /// можно одним случайным касанием, а второго экземпляра снимка нет.
-  Future<void> _keepShot(String id, Picked file) async {
-    final kept =
-        !Net.isCancelled(id) &&
-        (await room.client.database.getEventById(EventId(id), room) != null ||
-            (_timeline?.events.any((e) => e.transactionId == id) ?? false));
-    if (!kept) await _rescue([file]);
+  /// Снятое камерой есть только здесь. Копия стирается, когда снимок ушёл.
+  /// Не ушедший с первого раза сразу ложится в галерею: его досылку потом
+  /// можно отменить одним касанием, а второго экземпляра снимка нет.
+  Future<void> _keepShot(Picked file, bool sent) async {
+    if (!sent) await _rescue([file], 'Пока не отправлено. Сохранено в галерею');
     await Media.forget(file.path);
   }
 
   /// Не ушедшее остаётся в чате и уйдёт само, когда вернётся связь.
-  Future<void> _upload(String id, Future<EventId?> Function() body) async {
+  Future<bool> _upload(String id, Future<EventId?> Function() body) async {
     try {
-      await Session.instance.outbox.send(room, id, body);
+      return await Session.instance.outbox.send(room, id, body);
     } catch (e) {
       Logs().w('Файл не отправился', e);
       if (mounted) showMessage(context, sendProblem(e));
+      return false;
     }
   }
 
@@ -1284,6 +1299,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     AppLock.instance.removeListener(_markRead);
     unawaited(_keysWatch?.cancel());
     unawaited(_gapWatch?.cancel());
+    unawaited(_readWatch?.cancel());
     _typingTimer?.cancel();
     _keepDraft();
     _recorder.dispose();
@@ -1606,7 +1622,7 @@ class _OngoingCall extends StatelessWidget {
               ),
               onPressed: () => unawaited(Calls.instance.joinOngoing(room)),
               icon: const Icon(Icons.call_rounded),
-              label: const Text('Идёт звонок. Войти'),
+              label: const Text('Идёт звонок. Присоединиться'),
             ),
           ),
   );
@@ -2483,8 +2499,36 @@ class _WordsState extends State<_Words> {
     super.dispose();
   }
 
+  /// Очень длинный текст (например, отчёт о неполадках) занимал бы много
+  /// экранов подряд. Он свёрнут, пока человек сам его не откроет.
+  bool _unfolded = false;
+
   @override
-  Widget build(BuildContext context) => Text.rich(
+  Widget build(BuildContext context) {
+    final length = _pieces.fold(0, (sum, piece) => sum + piece.$1.text.length);
+    final folded = !_unfolded && length > 700;
+    final text = _text(folded);
+    if (!folded) return text;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        text,
+        InkWell(
+          onTap: () => setState(() => _unfolded = true),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Text(
+              'Показать полностью',
+              style: widget.style.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _text(bool folded) => Text.rich(
     TextSpan(
       children: [
         for (final (piece, tap) in _pieces)
@@ -2514,6 +2558,8 @@ class _WordsState extends State<_Words> {
       ],
     ),
     style: widget.style,
+    maxLines: folded ? 14 : null,
+    overflow: folded ? TextOverflow.fade : null,
   );
 }
 

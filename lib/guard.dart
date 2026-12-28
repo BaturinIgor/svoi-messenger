@@ -393,7 +393,26 @@ class Guard extends ChangeNotifier {
   Future<bool> isFromOwner(Event event) async =>
       await origin(event) == Origin.genuine;
 
+  /// Подлинное сообщение ещё и должно быть от человека из этого чата: ключ
+  /// постороннего сервер мог закрепить через другой чат, а потом положить
+  /// его сообщение в переписку с родным, где имя отправителя не пишется.
   Future<Origin> origin(Event event) async {
+    final found = await _originByKeys(event);
+    if (found != Origin.genuine) return found;
+    final room = event.room;
+    final sender = event.senderId;
+    if (sender == _client.userID) return found;
+    if (!_book.knows(room.id)) await check(room, opened: false);
+    if (room.personal) return sender == room.peer ? found : Origin.fake;
+    if (_book.hasPerson(room.id, sender)) return found;
+    // Старые сообщения того, кто потом вышел из группы.
+    final membership = room
+        .getState(EventTypes.RoomMember, sender)
+        ?.content['membership'];
+    return const {'leave', 'ban'}.contains(membership) ? found : Origin.unsure;
+  }
+
+  Future<Origin> _originByKeys(Event event) async {
     if (!_wasEncrypted(event)) return Origin.fake;
     final session = event.originalSource?.content.tryGet<String>('session_id');
     final keys = _client.encryption?.keyManager;

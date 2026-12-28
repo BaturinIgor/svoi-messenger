@@ -86,20 +86,23 @@ class Outbox {
   }
 
   /// Отправляет файл под именем [id]. Отменённый человеком исчезает из чата.
-  Future<void> send(
+  /// Возвращает true, только если сообщение ушло с этой попытки.
+  Future<bool> send(
     Room room,
     String id,
     Future<Object?> Function() body,
   ) async {
+    Object? done;
     try {
-      await Net.sending(id, body);
+      done = await Net.sending(id, body);
     } catch (_) {
       if (!Net.isCancelled(id)) rethrow;
     }
     // Библиотека кладёт отменённое обратно в чат, как неудачное.
-    if (!Net.isCancelled(id)) return;
+    if (!Net.isCancelled(id)) return done != null;
     final event = await room.getEventById(EventId(id));
     if (event != null && !event.status.isSent) await _drop(event);
+    return false;
   }
 
   /// Само больше не уйдёт, нужен человек.

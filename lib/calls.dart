@@ -67,6 +67,9 @@ class ActiveCall {
   /// Когда вызов начался: пока идёт его срок, он ещё звонит у остальных.
   final DateTime created;
 
+  /// На том конце уже нажали «Ответить» и соединяются.
+  bool answered = false;
+
   ActiveCall({
     required this.id,
     required this.room,
@@ -156,6 +159,10 @@ class Calls extends ChangeNotifier {
   /// связь была чистой. Свои замеры замечают беду раньше оценки сервера.
   int _strain = 0;
   int _calm = 0;
+
+  /// Сколько замеров подряд плохо шёл приём. Виноват может быть и канал
+  /// собеседника, поэтому «у вас слабая связь» по нему не пишем.
+  int _strainIn = 0;
 
   /// Связь держит полную картинку: проверено несколькими замерами.
   bool _fullOk = false;
@@ -301,8 +308,14 @@ class Calls extends ChangeNotifier {
 
   Future<void> muteFromSystem(String id, bool muted) async {
     if (current?.id != id) return;
+    final before = _muted;
     _muted = muted;
-    await current?.media?.localParticipant?.setMicrophoneEnabled(!muted);
+    try {
+      await current?.media?.localParticipant?.setMicrophoneEnabled(!muted);
+    } catch (e, s) {
+      Logs().w('Микрофон с системного экрана не переключился', e, s);
+      _muted = before;
+    }
     notifyListeners();
   }
 
@@ -529,18 +542,37 @@ class Calls extends ChangeNotifier {
     try {
       // Человек ответил сам, теперь собеседник может читать этот чат.
       final checked = _session.guard.check(call.room, opened: true)..ignore();
+      // Звонящий узнаёт об ответе сразу, а не после соединения: иначе его
+      // срок ожидания мог выйти, пока здесь ещё соединяются.
+      var told = false;
+      void tell() {
+        if (told || current != call) return;
+        told = true;
+        unawaited(
+          call.room
+              .sendEvent({
+                'call_id': call.id,
+                ...CallEvents.mark,
+              }, type: CallEvents.join)
+              .catchError((Object e) {
+                Logs().w('Ответ на звонок не ушёл', e);
+                return null;
+              }),
+        );
+      }
+
+      unawaited(
+        checked.then((c) {
+          if (c.ok) tell();
+        }),
+      );
       await _connectTwice(call, camera: camera);
       if (current != call) return;
       if (!(await checked.timeout(const Duration(seconds: 20))).ok) {
         throw const UserError('Сначала ответьте на вопрос внизу чата');
       }
       if (current != call) return;
-      unawaited(
-        call.room.sendEvent({
-          'call_id': call.id,
-          ...CallEvents.mark,
-        }, type: CallEvents.join),
-      );
+      tell();
       if (call.phase == CallPhase.connecting) {
         // Звонивший мог уже уйти. Одного в пустом звонке не оставляем.
         final group = !call.room.personal;
@@ -632,6 +664,8 @@ class Calls extends ChangeNotifier {
     notice.value = 'Перезваниваем…';
     try {
       await hangUp();
+      // Закрытие звонка стёрло знак с его экрана: показываем уже в чате.
+      notice.value = 'Перезваниваем…';
       // Собеседнику нужно мгновение, чтобы его экран звонка закрылся.
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       if (current != null) return;
@@ -670,7 +704,11 @@ class Calls extends ChangeNotifier {
       // кнопка «Войти» должна остаться.
       _ongoing[call.room.id] = call;
     }
-    await _close(reason == 'missed' ? 'Не отвечает' : null);
+    await _close(switch (reason) {
+      'missed' => 'Не отвечает',
+      'failed' => 'Не получилось соединиться. Позвоните ещё раз',
+      _ => null,
+    });
   }
 
   /// Связь пропала совсем. Собеседник должен узнать, что разговор окончен, а
@@ -679,7 +717,7 @@ class Calls extends ChangeNotifier {
     if (current != call) return;
     if (!call.room.personal) {
       _ongoing[call.room.id] = call;
-      return _close('Связь прервалась. Можно войти снова');
+      return _close('Связь прервалась. Можно присоединиться снова');
     }
     final talked = call.talkingSince;
     if (call.announced) {
@@ -724,6 +762,29 @@ class Calls extends ChangeNotifier {
             call?.phase == CallPhase.incoming) {
           if (!call!.room.personal) _ongoing[call.room.id] = call;
           unawaited(_close(null));
+        }
+        // На том конце нажали «Ответить»: срок ожидания больше не идёт,
+        // остаётся срок на само соединение.
+        if (event.type == CallEvents.join &&
+            event.senderId != _client.userID &&
+            call != null &&
+            call.id == callId &&
+            call.outgoing &&
+            call.phase == CallPhase.ringing &&
+            !call.answered &&
+            (!call.room.personal || event.senderId == call.room.peer)) {
+          call.answered = true;
+          unawaited(_silence());
+          _ringTimer?.cancel();
+          // В группе за это время может ответить и кто-то ещё.
+          const connect = Duration(seconds: 30);
+          final left = ringTime - DateTime.now().difference(call.created);
+          _ringTimer = Timer(left > connect ? left : connect, () {
+            if (current == call && call.phase == CallPhase.ringing) {
+              hangUp(reason: 'failed');
+            }
+          });
+          notifyListeners();
         }
       case CallEvents.end:
         unawaited(_onEnd(event, callId));
@@ -1090,6 +1151,17 @@ class Calls extends ChangeNotifier {
       ..on<lk.RoomReconnectingEvent>((_) => _shaky(call))
       ..on<lk.RoomResumingEvent>((_) => _shaky(call))
       ..on<lk.RoomReconnectedEvent>((_) {
+        // Кнопку могли нажать, пока связь восстанавливалась: тогда команда
+        // до комнаты не дошла.
+        final me = media.localParticipant;
+        if (me != null && me.isMicrophoneEnabled() == _muted) {
+          unawaited(
+            me.setMicrophoneEnabled(!_muted).catchError((Object e) {
+              Logs().w('Микрофон после обрыва не переключился', e);
+              return null;
+            }),
+          );
+        }
         if (call.talkingSince == null) return;
         if (media.remoteParticipants.isEmpty) return _onSomeoneLeft(call);
         _onTalking(call);
@@ -1399,11 +1471,22 @@ class Calls extends ChangeNotifier {
   bool get _light {
     // Два плохих замера подряд уже облегчают картинку, подсказка на экране
     // появляется после третьего.
-    if (weakMine || _slow || _strain >= 2) {
+    if (_lightMine || _strainIn >= 2) {
       _lightUntil = DateTime.now().add(const Duration(seconds: 20));
       return true;
     }
     final until = _lightUntil;
+    return until != null && DateTime.now().isBefore(until);
+  }
+
+  /// Плохо уходит именно от нас: тогда легче становится и своя картинка.
+  DateTime? _lightMineUntil;
+  bool get _lightMine {
+    if (weakMine || _slow || _strain >= 2) {
+      _lightMineUntil = DateTime.now().add(const Duration(seconds: 20));
+      return true;
+    }
+    final until = _lightMineUntil;
     return until != null && DateTime.now().isBefore(until);
   }
 
@@ -1413,7 +1496,7 @@ class Calls extends ChangeNotifier {
     // Три ступени: слабая связь, обычная и проверенная хорошая. Разговор
     // начинается со средней: полная картинка на непроверенной сети копит
     // очередь, и опаздывать начинает голос.
-    final cap = _light
+    final cap = _lightMine
         ? 300 * 1000
         : _fullOk
         ? null
@@ -1453,9 +1536,9 @@ class Calls extends ChangeNotifier {
     final stats = _stats = CallStats();
     _slow = false;
     _fullRates.clear();
-    _lightUntil = null;
+    _lightUntil = _lightMineUntil = null;
     _lightApplied = false;
-    _strain = _calm = 0;
+    _strain = _calm = _strainIn = 0;
     _fullOk = false;
     Future<void> once() async {
       final media = call.media;
@@ -1472,11 +1555,10 @@ class Calls extends ChangeNotifier {
       // Запас звука больше четверти секунды слышен как опоздание голоса.
       final delay = stats.audioDelayMs ?? 0;
       final rtt = stats.rttMs ?? 0;
-      final bad =
-          delay > 250 ||
-          rtt > 500 ||
-          stats.lossUp > .08 ||
-          stats.lossDown > .08;
+      // Отклик и потери на отправке говорят о нашем канале. Потери на
+      // приёме и запас звука бывают и от сети собеседника.
+      final bad = rtt > 500 || stats.lossUp > .08;
+      _strainIn = delay > 250 || stats.lossDown > .08 ? _strainIn + 1 : 0;
       final clean =
           delay < 150 &&
           rtt < 200 &&
@@ -1618,12 +1700,17 @@ class Calls extends ChangeNotifier {
     // телефону. Ждём до конца срока и «конец» не шлём.
     final left = ringTime - DateTime.now().difference(call.created);
     if (group && call.outgoing && here() && left > const Duration(seconds: 3)) {
+      call.answered = false;
       _phase(call, CallPhase.ringing);
+      // Без гудков тишина выглядела бы как оборванный звонок.
+      unawaited(_play('dial'));
       _lostTimer?.cancel();
       _ringTimer?.cancel();
       _ringTimer = Timer(left, () {
         if (current == call && call.phase == CallPhase.ringing) {
-          unawaited(hangUp());
+          unawaited(
+            hangUp().then((_) => notice.value = 'Больше никто не ответил'),
+          );
         }
       });
       return;
@@ -1669,9 +1756,18 @@ class Calls extends ChangeNotifier {
       _muted = !_muted;
       return notifyListeners();
     }
+    final before = _muted;
     _muted = me.isMicrophoneEnabled();
     notifyListeners();
-    await me.setMicrophoneEnabled(!_muted);
+    try {
+      await me.setMicrophoneEnabled(!_muted);
+    } catch (e, s) {
+      // Кнопка не должна показывать то, чего не случилось: человек решит,
+      // что его не слышат, хотя микрофон работает, или наоборот.
+      Logs().w('Микрофон не переключился', e, s);
+      _muted = before;
+      notice.value = 'Микрофон не переключился. Попробуйте ещё раз';
+    }
     notifyListeners();
   }
 
@@ -1725,7 +1821,7 @@ class Calls extends ChangeNotifier {
     _lostTimer?.cancel();
     _names.clear();
     _muted = _poorMine = false;
-    _strain = _calm = 0;
+    _strain = _calm = _strainIn = 0;
     weakWho = null;
     minimized = false;
     banner = null;

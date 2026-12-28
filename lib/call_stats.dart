@@ -109,6 +109,7 @@ class CallStats {
     num delay = 0, emitted = 0, concealed = 0, total = 0, spoken = 0;
     double? up;
     var top = 0, seen = 0;
+    rttMs = null;
     final pcs = {
       room.engine.publisher?.pc,
       room.engine.subscriber?.pc,
@@ -184,17 +185,17 @@ class CallStats {
       upKbps = (sent * 8 / seconds / 1000).round();
       downKbps = (got * 8 / seconds / 1000).round();
     }
-    if (up != null) {
-      lossUp = up;
-      if (up > worstLossUp) worstLossUp = up;
-    }
-    if (lost + arrived > 0) {
-      lossDown = (lost / (lost + arrived)).clamp(0, 1).toDouble();
-      if (lossDown > worstLossDown) worstLossDown = lossDown;
-    }
-    if (emitted > 0) {
-      audioDelayMs = (delay / emitted * 1000).round();
-      if (audioDelayMs! > worstAudioDelayMs) worstAudioDelayMs = audioDelayMs!;
+    // Числа без свежего замера обнуляются: иначе после выключенного видео
+    // или тишины старая беда числилась бы за связью ещё долго.
+    lossUp = up ?? 0;
+    if (lossUp > worstLossUp) worstLossUp = lossUp;
+    lossDown = lost + arrived > 0
+        ? (lost / (lost + arrived)).clamp(0, 1).toDouble()
+        : 0;
+    if (lossDown > worstLossDown) worstLossDown = lossDown;
+    audioDelayMs = emitted > 0 ? (delay / emitted * 1000).round() : null;
+    if ((audioDelayMs ?? 0) > worstAudioDelayMs) {
+      worstAudioDelayMs = audioDelayMs!;
     }
     if (total > 0) patched = (concealed / total).clamp(0, 1).toDouble();
     audioIn = arrived.toInt();
