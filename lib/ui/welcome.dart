@@ -164,7 +164,10 @@ class _RegisterPageState extends State<RegisterPage> {
       _error = invite == null
           ? 'Сначала скопируйте сообщение с приглашением.'
           : null;
-      if (invite != null) _invite.text = '${invite.server}/${invite.code}';
+      // Логин пригласившего в конце нужен: с ним у новичка сразу есть чат.
+      if (invite != null) {
+        _invite.text = [invite.server, invite.code, ?invite.from].join('/');
+      }
     });
   }
 

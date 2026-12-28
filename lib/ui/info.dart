@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../personal.dart';
 import '../lock.dart';
 import '../media.dart';
 import '../calls.dart';
@@ -235,7 +236,7 @@ class _InfoPageState extends State<InfoPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final peer = room.isDirectChat ? room.directChatMatrixID : null;
+    final peer = room.peer;
     final muted = room.pushRuleState == PushRuleState.dontNotify;
     final canEdit =
         peer == null && room.canChangeStateEvent(EventTypes.RoomName);

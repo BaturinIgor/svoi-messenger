@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../session.dart';
+import 'chat.dart';
 import 'info.dart';
 import 'widgets.dart';
 
@@ -177,12 +178,49 @@ class _MembersListState extends State<MembersList> {
     final id = room.client.getDirectChatFromUserId(user.id);
     final chat = id == null ? null : room.client.getRoomById(id);
     if (chat != null) return openRoomInfo(context, chat);
-    // Чат ради одного взгляда на карточку не заводим.
+    // Чат ради одного взгляда на карточку не заводим: человек выбирает сам.
+    final name = user.calcDisplayname();
     unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              SafetyPage(person: user.id, name: user.calcDisplayname()),
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.chat_bubble_rounded),
+                title: Text('Написать: $name'),
+                onTap: () async {
+                  Navigator.of(sheet).pop();
+                  try {
+                    final chat = await Session.instance.openDirectChat(user.id);
+                    if (mounted) openChat(context, chat);
+                  } catch (e) {
+                    Logs().w('Чат не открылся', e);
+                    if (mounted) {
+                      showMessage(
+                        context,
+                        'Не получилось открыть чат. Проверьте интернет.',
+                      );
+                    }
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.verified_user_rounded),
+                title: const Text('Сверить код'),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SafetyPage(person: user.id, name: name),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -434,61 +472,89 @@ class _WhoIsHere extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final sorted = people.toList()
       ..sort((a, b) => _name(room, a).compareTo(_name(room, b)));
-    return ColoredBox(
-      color: scheme.surface,
+    return DecoratedBox(
+      // В тёмной теме панель того же цвета, что и чат: без черты она
+      // выглядит частью переписки.
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
+      ),
       child: SafeArea(
         top: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * .6,
           ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Проверьте, кто в этом чате',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Эти люди будут читать ваши сообщения здесь. Если кого-то '
-                  'не знаете, ничего не пишите и спросите родных.',
-                  style: TextStyle(
-                    fontSize: 15,
-                    height: 1.4,
-                    color: scheme.onSurfaceVariant,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Листается только список. Кнопка ответа видна всегда, сколько
+              // бы людей ни было в группе.
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Проверьте, кто в этом чате',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Эти люди будут читать ваши сообщения здесь. Если '
+                        'кого-то не знаете, ничего не пишите и спросите '
+                        'родных.',
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.4,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      for (final person in sorted)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Text(
+                            '${_name(room, person)} · '
+                            '${UserId(person).localpart}',
+                            style: const TextStyle(fontSize: 16),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                for (final person in sorted)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Text(
-                      '${_name(room, person)} · ${UserId(person).localpart}',
-                      style: const TextStyle(fontSize: 16),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (waiting > 0) ...[
+                      Text(
+                        'Ждёт отправки: $waiting. Уйдёт после вашего ответа.',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    FilledButton(
+                      onPressed: () =>
+                          Session.instance.guard.acceptPeople(room, people),
+                      child: const Text('Да, здесь все свои'),
                     ),
-                  ),
-                if (waiting > 0) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Ждёт отправки: $waiting. Уйдёт после вашего ответа.',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                FilledButton(
-                  onPressed: () =>
-                      Session.instance.guard.acceptPeople(room, people),
-                  child: const Text('Да, здесь все свои'),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

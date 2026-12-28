@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../personal.dart';
 import '../calls.dart';
 import '../phone.dart';
 import '../prefs.dart';
@@ -54,7 +55,7 @@ class ChatsPage extends StatelessWidget {
               return Column(
                 children: [
                   SafeArea(bottom: false, child: _Header(client)),
-                  if (tall) _Faces(rooms.where((r) => r.isDirectChat).toList()),
+                  if (tall) _Faces(rooms.where((r) => r.personal).toList()),
                   Expanded(
                     child: Material(
                       color: surface,
@@ -221,9 +222,7 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final known = {
-      for (final r in widget.rooms) r.directChatMatrixID ?? r.id: r,
-    };
+    final known = {for (final r in widget.rooms) r.peer ?? r.id: r};
     // Порядок по имени, а не по последнему сообщению: лицо всегда там же, где
     // его запомнила рука.
     final faces = [
@@ -514,8 +513,11 @@ class _NoticeLineState extends State<NoticeLine> with WidgetsBindingObserver {
     listenable: Listenable.merge([Phone.instance.trouble, Session.instance]),
     builder: (context, _) {
       final session = Session.instance;
-      final trouble =
-          Phone.instance.trouble.value ?? (session.keyPending ? 'key' : null);
+      // Без ключа восстановления пропадёт вся история, поэтому о нём
+      // напоминаем раньше, чем о бедах помягче.
+      final phone = Phone.instance.trouble.value;
+      final soft = phone == null || phone == 'battery' || phone == 'server';
+      final trouble = session.keyPending && soft ? 'key' : phone;
       final scheme = Theme.of(context).colorScheme;
       final text = switch (trouble) {
         'off' => 'Уведомления выключены: вы не узнаете о сообщениях',
@@ -627,7 +629,7 @@ class _ChatRow extends StatelessWidget {
         ? ''
         : mine
         ? 'Вы: '
-        : room.isDirectChat || last == null
+        : room.personal || last == null
         ? ''
         : '${last.senderFromMemoryOrFallback.calcDisplayname()}: ';
     return InkWell(
@@ -687,24 +689,38 @@ class _ChatRow extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              if (draft != null)
-                                TextSpan(
-                                  text: 'Черновик: ',
-                                  style: TextStyle(color: scheme.error),
-                                ),
-                              TextSpan(text: draft ?? '$prefix$text'),
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            color: missed && draft == null
-                                ? scheme.error
-                                : scheme.onSurfaceVariant,
+                        child: ListenableBuilder(
+                          listenable: Calls.instance,
+                          builder: (context, _) => Text.rich(
+                            TextSpan(
+                              children: [
+                                if (Calls.instance.ongoingIn(room) != null)
+                                  TextSpan(
+                                    text: 'Идёт звонок  ',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color:
+                                          scheme.brightness == Brightness.dark
+                                          ? const Color(0xFF5ED6A6)
+                                          : const Color(0xFF14785A),
+                                    ),
+                                  ),
+                                if (draft != null)
+                                  TextSpan(
+                                    text: 'Черновик: ',
+                                    style: TextStyle(color: scheme.error),
+                                  ),
+                                TextSpan(text: draft ?? '$prefix$text'),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: missed && draft == null
+                                  ? scheme.error
+                                  : scheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       ),

@@ -95,6 +95,14 @@ class TrustBook {
     'since': ?since?.millisecondsSinceEpoch,
   };
 
+  /// Новый вход на том же телефоне: ключи людей и сверки прежние, а ключи
+  /// сообщений телефон начинает получать заново.
+  void renew() {
+    since = null;
+    _received.clear();
+    _backdated.clear();
+  }
+
   bool knows(String roomId) => _rooms.containsKey(roomId);
 
   /// [members]: участник чата и его нынешний ключ. Нет ключа у того, кто ещё

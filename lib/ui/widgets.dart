@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart';
 
+import '../personal.dart';
 import '../calls.dart';
 import '../media.dart';
 import '../reactions.dart';
@@ -292,7 +293,7 @@ class ErrorText extends StatelessWidget {
 /// Название чата. Пока второй человек не вошёл, показываем его, а не
 /// служебное «Empty chat» библиотеки.
 String roomTitle(Room room) {
-  final peer = room.directChatMatrixID;
+  final peer = room.peer;
   if (peer != null) {
     return room
         .unsafeGetUserFromMemoryOrFallback(UserId(peer))

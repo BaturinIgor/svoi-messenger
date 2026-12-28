@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 
+import 'personal.dart';
 import 'calls.dart';
 import 'lock.dart';
 import 'prefs.dart';
@@ -219,7 +220,7 @@ class Phone {
       'room_id': call.room.id,
       'call_id': call.id,
       'video': call.video,
-      if (!call.room.isDirectChat) 'name': call.room.getLocalizedDisplayname(),
+      if (!call.room.personal) 'name': call.room.getLocalizedDisplayname(),
     }),
   );
 
@@ -268,7 +269,7 @@ class Phone {
         'room': event.room.id,
         'title': !names
             ? 'Свои'
-            : event.room.isDirectChat
+            : event.room.personal
             ? sender
             : '$sender, ${event.room.getLocalizedDisplayname()}',
         'text': event.type == CallEvents.end

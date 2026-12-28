@@ -12,6 +12,7 @@ import 'package:matrix/matrix.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 
+import 'personal.dart';
 import 'call_stats.dart';
 import 'calls.dart';
 import 'guard.dart';
@@ -457,11 +458,28 @@ class Session extends ChangeNotifier {
         _ => 'Сервер не принял запрос. Попробуйте ещё раз чуть позже.',
       };
 
+  static const _owner = 'owner';
+
+  /// Книга ключей и несохранённый ключ восстановления переживают отключение
+  /// сервером, но достаются только тому же человеку.
+  Future<void> _claim() async {
+    final me = client.userID!;
+    final owner = await secureStore.read(key: _owner);
+    if (owner == me) return;
+    if (owner != null) {
+      await secureStore.delete(key: _recoveryKey);
+      await secureStore.delete(key: _keyConfirmed);
+      await guard.forget();
+    }
+    await secureStore.write(key: _owner, value: me);
+  }
+
   /// Готовит шифрование. Пока оно не готово, чаты не показываются: иначе
   /// первые сообщения могли бы уйти на устройство без ключей.
   Future<void> _afterLogin({required bool fresh}) async {
     try {
       if (fresh) _go(Stage.loading);
+      await _claim();
       await client.roomsLoading;
       await client.accountDataLoading;
       await client.userDeviceKeysLoading;
@@ -499,9 +517,12 @@ class Session extends ChangeNotifier {
       }
       if (state.initialized) {
         final saved = await secureStore.read(key: _recoveryKey);
-        if (saved == null || fresh) return _go(Stage.restoreKey);
+        if (saved == null) return _go(Stage.restoreKey);
         try {
-          return await restoreKey(saved);
+          // Ключ остался с прошлого входа: сервер отключал этот телефон.
+          final written =
+              await secureStore.read(key: _keyConfirmed) == '1' || !fresh;
+          return await restoreKey(saved, written: written);
         } on WrongKey {
           return _go(Stage.restoreKey);
         }
@@ -598,7 +619,8 @@ class Session extends ChangeNotifier {
     _go(Stage.home);
   }
 
-  Future<void> restoreKey(String key) async {
+  /// [written]: человек уже сохранил этот ключ у себя.
+  Future<void> restoreKey(String key, {bool written = true}) async {
     final clean = recoveryKeyIn(key);
     try {
       // Прошлая попытка могла оборваться уже после того, как ключ подошёл.
@@ -620,7 +642,8 @@ class Session extends ChangeNotifier {
       throw const WrongKey();
     }
     await secureStore.write(key: _recoveryKey, value: clean);
-    await secureStore.write(key: _keyConfirmed, value: '1');
+    await secureStore.write(key: _keyConfirmed, value: written ? '1' : _later);
+    keyPending = !written;
     recoveryKey = clean;
     _password = null;
     await _welcomeHome();
@@ -712,13 +735,25 @@ class Session extends ChangeNotifier {
   Future<void>? _wiping;
 
   Future<void> _wipe() => _wiping ??= () async {
+    final kept = kicked;
+    var keepKey = false;
+    try {
+      keepKey =
+          kept &&
+          await secureStore.read(key: _recoveryKey) != null &&
+          await secureStore.read(key: _keyConfirmed) != '1';
+    } catch (e) {
+      Logs().w('Не прочитался ключ', e);
+    }
     // Сбой на одном шаге не должен оставить на телефоне всё остальное.
     for (final step in <Future<void> Function()>[
       Phone.instance.leave,
       if (Calls.instance.current != null) Calls.instance.hangUp,
-      () => secureStore.delete(key: _recoveryKey),
-      () => secureStore.delete(key: _keyConfirmed),
-      guard.forget,
+      // Сервер отключил телефон, а ключ восстановления человек ещё не
+      // сохранил: другого экземпляра нет, без него пропадёт вся история.
+      if (!keepKey) () => secureStore.delete(key: _recoveryKey),
+      if (!keepKey) () => secureStore.delete(key: _keyConfirmed),
+      kept ? guard.rest : guard.forget,
       AppLock.instance.forget,
       if (!kIsWeb) _wipeFiles,
       CallNotes.clear,
@@ -749,7 +784,7 @@ class Session extends ChangeNotifier {
 
   bool _isService(Room room) {
     bool service(String? id) => id != null && UserId(id).localpart == 'conduit';
-    return service(room.directChatMatrixID) ||
+    return service(room.peer) ||
         service(room.getState(EventTypes.RoomCreate)?.senderId);
   }
 
@@ -789,7 +824,7 @@ class Session extends ChangeNotifier {
     final ids = <String>{};
     for (final room in client.rooms) {
       if (room.membership != Membership.join) continue;
-      if (room.directChatMatrixID case final peer?) {
+      if (room.peer case final peer?) {
         ids.add(peer);
         continue;
       }
@@ -871,7 +906,7 @@ class Session extends ChangeNotifier {
     // Что чат личный, телефон узнаёт из следующей новости сервера. До неё он
     // назывался бы «Группа».
     final until = DateTime.now().add(const Duration(seconds: 6));
-    while (room.directChatMatrixID == null && DateTime.now().isBefore(until)) {
+    while (room.peer == null && DateTime.now().isBefore(until)) {
       try {
         await client.onSync.stream.first.timeout(const Duration(seconds: 2));
       } on TimeoutException {
@@ -904,8 +939,16 @@ class Session extends ChangeNotifier {
     try {
       await _admin('GET', 'registration_tokens');
       isAdmin = true;
-    } catch (_) {
+    } on UserError {
       isAdmin = false;
+    } catch (_) {
+      // Сервер не ответил вовсе. Это не значит «не администратор»: спросим
+      // ещё раз, иначе до перезапуска пропали бы приглашения и сброс пароля.
+      Timer(const Duration(seconds: 20), () {
+        if (client.isLogged() && stage == Stage.home) {
+          unawaited(_checkIfAdmin());
+        }
+      });
     }
     notifyListeners();
   }();
@@ -1026,8 +1069,11 @@ class _Seen with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) => _set(state);
 
   void _set(AppLifecycleState? state) {
-    _client.syncPresence = state == null || state == AppLifecycleState.resumed
-        ? null
-        : PresenceType.offline;
+    // Android после перезагрузки запускает приложение без экрана, ради
+    // уведомлений: состояния тогда ещё нет, и человек не «в сети».
+    final hidden = state == null
+        ? !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+        : state != AppLifecycleState.resumed;
+    _client.syncPresence = hidden ? PresenceType.offline : null;
   }
 }

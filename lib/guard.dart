@@ -95,6 +95,18 @@ class Guard extends ChangeNotifier {
     return _save();
   }
 
+  /// Сервер отключил телефон. Закреплённые ключи и сверки остаются: иначе
+  /// после нового входа он подставил бы свои, и никто бы этого не заметил.
+  Future<void> rest() async {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    _rooms.clear();
+    _genuine.clear();
+    _asked.clear();
+    _book.renew();
+    await _save();
+  }
+
   Future<void> forget() async {
     _saveTimer?.cancel();
     _saveTimer = null;
@@ -157,21 +169,25 @@ class Guard extends ChangeNotifier {
       notifyListeners();
       return open;
     }
-    final partner = room.directChatMatrixID;
+    final me = _client.userID!;
+    final members = await _members(room);
+    // Пометку «личный чат» ставит сервер. Верим ей, только если кроме нас в
+    // чате один собеседник: иначе он выдал бы лишнего за знакомого.
+    final marked = room.directChatMatrixID;
+    final partner =
+        marked != null && members.every((p) => p == marked || p == me)
+        ? marked
+        : null;
     if (partner != null && !_book.knows(room.id)) {
       // В личном чате двое. Третий, которого добавил сервер, должен быть
       // замечен и при самом первом открытии.
-      _book.expect(room.id, {partner, _client.userID!});
+      _book.expect(room.id, {partner, me});
     } else if (partner == null && !_book.knows(room.id)) {
       // Группу создали не на этом телефоне: её состав пришёл с сервера, и он
       // мог добавить лишнего. Человек один раз подтверждает список сам.
-      _book.expect(room.id, {_client.userID!});
+      _book.expect(room.id, {me});
     }
-    final people = {
-      ...await _members(room),
-      ?room.directChatMatrixID,
-      _client.userID!,
-    };
+    final people = {...members, ?partner, me};
     await _client.updateUserDeviceKeys(additionalUsers: people);
     final before = jsonEncode(_book);
     final trust = _book.check(

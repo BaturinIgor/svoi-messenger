@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
+import '../personal.dart';
 import '../calls.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -165,7 +166,7 @@ class _CallScreenState extends State<_CallScreen> {
     final others = media?.remoteParticipants.values.toList() ?? const [];
     final cameraOn = me?.isCameraEnabled() ?? false;
     final anyVideo = others.any((p) => _videoOf(p) != null);
-    final group = !call.room.isDirectChat;
+    final group = !call.room.personal;
     final incoming = call.phase == CallPhase.incoming;
     // Экранному диктору прятать нечего: он кнопок просто не найдёт.
     // Отсчёт идёт с появления лица: после долгих гудков кнопки иначе гасли
@@ -238,14 +239,22 @@ class _CallScreenState extends State<_CallScreen> {
                         else if (silent)
                           const _Hint('У собеседника выключен микрофон')
                         else if (calls.soundTrouble == SoundTrouble.cantHear)
-                          const _Hint(
-                            'Звук собеседника не доходит. Завершите и '
-                            'позвоните ещё раз',
+                          _Hint(
+                            small
+                                ? 'Не слышно собеседника. Перезвоните'
+                                : 'Звук собеседника не доходит. Завершите и '
+                                      'позвоните ещё раз',
+                            warn: true,
+                            beside: small && cameraOn,
                           )
                         else if (calls.soundTrouble == SoundTrouble.cantBeHeard)
-                          const _Hint(
-                            'Вас могут не слышать. Завершите и позвоните '
-                            'ещё раз',
+                          _Hint(
+                            small
+                                ? 'Вас не слышат. Перезвоните'
+                                : 'Вас могут не слышать. Завершите и '
+                                      'позвоните ещё раз',
+                            warn: true,
+                            beside: small && cameraOn,
                           )
                         else if (calls.weak)
                           _Hint(
@@ -443,52 +452,92 @@ class _Hint extends StatelessWidget {
   final String? action;
   final VoidCallback? onAction;
 
-  /// Справа оставить место окошку своего видео.
+  /// Справа оставить место окошку своего видео. Экран при этом низкий, так
+  /// что кнопка встаёт сбоку от текста, а не под ним.
   final bool beside;
-  const _Hint(this.text, {this.action, this.onAction, this.beside = false});
+
+  /// Разговор сломан, а не просто идёт хуже: это должно бросаться в глаза.
+  final bool warn;
+  const _Hint(
+    this.text, {
+    this.action,
+    this.onAction,
+    this.beside = false,
+    this.warn = false,
+  });
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: Container(
-      margin: EdgeInsets.fromLTRB(beside ? 16 : 24, 12, beside ? 138 : 24, 0),
-      padding: EdgeInsets.fromLTRB(14, 7, 14, action == null ? 7 : 10),
-      decoration: BoxDecoration(
-        color: const Color(0xB30B1130),
-        borderRadius: BorderRadius.circular(18),
+  Widget build(BuildContext context) {
+    final words = Text(
+      text,
+      textAlign: beside || warn ? TextAlign.start : TextAlign.center,
+      style: TextStyle(
+        fontSize: 15,
+        fontWeight: warn ? FontWeight.w600 : FontWeight.w400,
+        color: warn ? const Color(0xFF0B1130) : null,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 15),
-          ),
-          if (action != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: FilledButton(
-                onPressed: onAction,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(44, 48),
-                  backgroundColor: const Color(0xFFFFC9A8),
-                  foregroundColor: const Color(0xFF0B1130),
-                  shape: const StadiumBorder(),
-                ),
-                child: Text(
-                  action!,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+    );
+    final button = action == null
+        ? null
+        : FilledButton(
+            onPressed: onAction,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(44, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              backgroundColor: const Color(0xFFFFC9A8),
+              foregroundColor: const Color(0xFF0B1130),
+              shape: const StadiumBorder(),
             ),
-        ],
+            child: Text(
+              action!,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          );
+    final row = warn || (beside && button != null);
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        margin: EdgeInsets.fromLTRB(beside ? 16 : 24, 12, beside ? 138 : 24, 0),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          7,
+          row && button != null ? 7 : 14,
+          button == null || row ? 7 : 10,
+        ),
+        decoration: BoxDecoration(
+          color: warn ? const Color(0xFFFFC9A8) : const Color(0xB30B1130),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: row
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (warn) ...[
+                    const Icon(
+                      Icons.volume_off_rounded,
+                      size: 22,
+                      color: Color(0xFF0B1130),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(child: words),
+                  if (button != null) ...[const SizedBox(width: 8), button],
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  words,
+                  if (button != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: button,
+                    ),
+                ],
+              ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Answers extends StatelessWidget {
@@ -555,7 +604,7 @@ class _StatusState extends State<_Status> {
     final since = call.talkingSince;
     final status = switch (call.phase) {
       CallPhase.incoming =>
-        call.room.isDirectChat
+        call.room.personal
             ? (call.video ? 'Видеозвонок' : 'Звонит вам')
             : 'Звонит ${call.callerName}',
       CallPhase.connecting => 'Соединяемся',
@@ -643,7 +692,7 @@ class _Grid extends StatelessWidget {
                         // В группе и один собеседник подписан: видно, кто это.
                         single:
                             people.length == 1 &&
-                            (Calls.instance.current?.room.isDirectChat ?? true),
+                            (Calls.instance.current?.room.personal ?? true),
                       ),
                     ),
                 ],

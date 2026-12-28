@@ -13,6 +13,7 @@ import 'package:matrix/matrix.dart';
 import 'package:mime/mime.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../personal.dart';
 import '../calls.dart';
 import '../guard.dart';
 import '../held.dart';
@@ -81,6 +82,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!_holding) return;
     setState(() => _holding = false);
     if (!_recorder.active) return;
+    // Запись прервал звонок или наушники: обрывок сам не уходит, человек
+    // решит кнопками, отправить его или продолжить.
+    if (send && _recorder.paused) return;
     unawaited(send ? _sendVoice() : _recorder.cancel());
   }
 
@@ -216,10 +220,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _reloadWaiting = false;
     try {
       // Последнее, что было на экране до перерыва: с него начнётся новое.
-      final seen = _timeline?.events
-          .where((e) => e.status == EventStatus.synced)
-          .firstOrNull
-          ?.eventId;
+      final back = _resumedAt;
+      final justBack =
+          back != null &&
+          DateTime.now().difference(back) < const Duration(seconds: 30);
+      final seen =
+          (justBack ? _seenAtPause : null) ??
+          _timeline?.events
+              .where((e) => e.status == EventStatus.synced)
+              .firstOrNull
+              ?.eventId;
+      _seenAtPause = null;
       final fresh = await room.getTimeline(onUpdate: _onUpdate);
       if (!mounted) return fresh.cancelSubscriptions();
       _timeline?.cancelSubscriptions();
@@ -296,9 +307,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _markRead();
-    if (state == AppLifecycleState.paused) _keepDraft();
+    if (state == AppLifecycleState.resumed) {
+      _resumedAt = DateTime.now();
+      _markRead();
+    }
+    if (state == AppLifecycleState.paused) {
+      _keepDraft();
+      // Свёрнутое приложение микрофон может потерять, а время шло бы дальше.
+      if (_recorder.active && !_recorder.paused) {
+        _recorder.pause();
+        if (_holding) _holding = false;
+      }
+      // Новое придёт раньше, чем лента соберётся заново: место, где человек
+      // остановился, запоминаем сейчас.
+      _seenAtPause = _timeline?.events
+          .where((e) => e.status == EventStatus.synced)
+          .firstOrNull
+          ?.eventId;
+    }
   }
+
+  String? _seenAtPause;
+  DateTime? _resumedAt;
 
   /// Прочитано только то, что действительно на экране открытого приложения.
   void _markRead() {
@@ -347,6 +377,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await timeline.requestHistory();
     } catch (e) {
       Logs().w('История не загрузилась', e);
+      if (mounted) {
+        showMessage(
+          context,
+          'Старые сообщения не загрузились. Проверьте интернет и '
+          'пролистайте вверх ещё раз.',
+        );
+      }
     }
     if (mounted) setState(() => _loadingHistory = false);
   }
@@ -1194,7 +1231,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               );
             },
           ),
-        if (!room.isDirectChat &&
+        if (!room.personal &&
             event.senderId == room.client.userID &&
             event.status.isSent)
           ListTile(
@@ -1460,7 +1497,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     read: i >= readFrom,
                     joined: older != null && sameGroup(older, event),
                     last: i == 0 || !sameGroup(events[i - 1], event),
-                    showName: !room.isDirectChat,
+                    showName: !room.personal,
                     onLongPress: _openMenu,
                     onRetry: (event) async {
                       if (!await _check()) return;
@@ -1552,7 +1589,8 @@ class _OngoingCall extends StatelessWidget {
         : Center(
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
-                backgroundColor: mint,
+                // Белый текст на светлой мяте читается плохо.
+                backgroundColor: const Color(0xFF14785A),
                 foregroundColor: Colors.white,
               ),
               onPressed: () => unawaited(Calls.instance.joinOngoing(room)),
@@ -1827,7 +1865,7 @@ class _Status extends StatelessWidget {
       final typing = room.typingUsers
           .where((u) => u.id != room.client.userID)
           .toList();
-      final peer = room.directChatMatrixID;
+      final peer = room.peer;
       if (ConnectionLine.offline) {
         return Text(
           'Ждём сеть…',
@@ -1858,7 +1896,7 @@ class _Status extends StatelessWidget {
       }
       final text = typing.isEmpty
           ? (room.encrypted ? 'Группа зашифрована' : 'Не зашифрован')
-          : room.isDirectChat
+          : room.personal
           ? 'печатает…'
           : '${typing.first.calcDisplayname()} печатает…';
       return Text(
