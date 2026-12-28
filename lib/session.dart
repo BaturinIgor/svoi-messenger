@@ -905,14 +905,77 @@ class Session extends ChangeNotifier {
       if (room.membership != Membership.invite || !_joining.add(room.id)) {
         continue;
       }
-      unawaited(
-        room
-            .join()
-            .catchError((Object e) {
-              Logs().w('Не удалось войти в чат', e);
-            })
-            .whenComplete(() => _joining.remove(room.id)),
-      );
+      _enter(() async {
+        final peer = room.directChatMatrixID;
+        try {
+          await room.join();
+          if (peer != null) await _marked(room, peer);
+        } catch (e) {
+          Logs().w('Не удалось войти в чат', e);
+        } finally {
+          _joining.remove(room.id);
+        }
+      });
+    }
+    _healPairs();
+  }
+
+  /// Вход в чаты строго по одному. Список личных чатов на сервере один и
+  /// переписывается целиком: два входа сразу затирали пометку друг друга, и
+  /// чат с родным назывался «Группа».
+  Future<void> _entering = Future.value();
+  void _enter(Future<void> Function() job) =>
+      _entering = _entering.then((_) => job());
+
+  /// Ждёт, пока телефон сам увидит пометку: следующая запись строится на ней.
+  Future<void> _marked(Room room, String peer) async {
+    final until = DateTime.now().add(const Duration(seconds: 6));
+    while (DateTime.now().isBefore(until)) {
+      final marked = client.directChats[peer];
+      if ((marked as List?)?.contains(room.id) ?? false) return;
+      try {
+        await client.onSync.stream.first.timeout(const Duration(seconds: 2));
+      } on TimeoutException {
+        // Проверим ещё раз.
+      }
+    }
+  }
+
+  final _healed = <String>{};
+
+  /// Чат на двоих без названия, потерявший пометку в прежних версиях.
+  /// У группы название есть всегда, поэтому спутать их нельзя.
+  void _healPairs() {
+    for (final room in client.rooms) {
+      if (room.membership != Membership.join ||
+          room.isSpace ||
+          room.isDirectChat ||
+          room.name.trim().isNotEmpty ||
+          !room.encrypted ||
+          room.summary.mJoinedMemberCount != 2 ||
+          (room.summary.mInvitedMemberCount ?? 0) != 0 ||
+          _isService(room) ||
+          _healed.contains(room.id)) {
+        continue;
+      }
+      _healed.add(room.id);
+      _enter(() async {
+        try {
+          final others = [
+            for (final user in await room.requestParticipants(const [
+              Membership.join,
+              Membership.invite,
+            ]))
+              if (user.id != client.userID) user.id,
+          ];
+          if (others.length != 1 || room.isDirectChat) return;
+          await room.addToDirectChat(UserId(others.single));
+          await _marked(room, others.single);
+        } catch (e) {
+          _healed.remove(room.id);
+          Logs().w('Личный чат не помечен', e);
+        }
+      });
     }
   }
 

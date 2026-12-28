@@ -53,7 +53,7 @@ def sheet(name, art_name=None, first=1):
         if texts:
             size = 64
             while True:
-                font = ImageFont.truetype('assets/fonts/GolosText.ttf', size)
+                font = ImageFont.truetype('assets/fonts/Inter.ttf', size)
                 font.set_variation_by_axes([700])
                 if font.getlength(texts[n - 1]) <= SIZE - 28:
                     break
