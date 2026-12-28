@@ -238,7 +238,12 @@ class _PartyPageState extends State<PartyPage> {
             ? null
             : () => unawaited(_go(video: video)),
         icon: Icon(icon, size: 21),
-        label: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
+        label: Text(
+          label,
+          maxLines: 1,
+          textScaler: MediaQuery.textScalerOf(context)
+              .clamp(maxScaleFactor: 1.05),
+        ),
       );
 
   Widget _row(ColorScheme scheme, _Guest guest) {

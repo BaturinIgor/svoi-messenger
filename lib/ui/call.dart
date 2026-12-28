@@ -406,9 +406,9 @@ class _CallScreenState extends State<_CallScreen> {
                         alignment: Alignment.topRight,
                         child: Padding(
                           padding: const EdgeInsets.all(8),
-                          child: IconButton(
-                            tooltip: 'Добавить в звонок',
-                            onPressed: () {
+                          child: _Corner(
+                            label: 'Добавить в звонок',
+                            onTap: () {
                               calls.minimize();
                               widget.onInvite!();
                             },
@@ -426,9 +426,9 @@ class _CallScreenState extends State<_CallScreen> {
                     SafeArea(
                       child: Padding(
                         padding: const EdgeInsets.all(8),
-                        child: IconButton(
-                          tooltip: 'Свернуть звонок',
-                          onPressed: calls.minimize,
+                        child: _Corner(
+                          label: 'Свернуть звонок',
+                          onTap: calls.minimize,
                           icon: const Icon(
                             Ic.down,
                             size: 34,
@@ -446,6 +446,24 @@ class _CallScreenState extends State<_CallScreen> {
       ),
     );
   }
+}
+
+/// Кнопка в углу экрана звонка. Без `tooltip`: экран звонка стоит выше
+/// навигатора, слоя для подсказок над ним нет, и долгое нажатие роняло кнопку.
+class _Corner extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  final Icon icon;
+  const _Corner({required this.label, required this.onTap, required this.icon});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: label,
+    excludeSemantics: true,
+    onTap: onTap,
+    child: IconButton(onPressed: onTap, icon: icon),
+  );
 }
 
 /// Своё окошко. Его можно отвести к другому краю, если закрывает лицо.
@@ -875,24 +893,10 @@ class _Tile extends StatelessWidget {
               video,
               fit: lk.VideoViewFit.cover,
               // Пока нет первого кадра, видно лицо, а не пустой экран.
-              placeholderBuilder: (_) => Center(
-                child: Avatar(
-                  id: Calls.instance.idOf(person),
-                  name: name,
-                  photo: Calls.instance.photoOf(person),
-                  size: 88,
-                ),
-              ),
+              placeholderBuilder: (_) => _face(name),
             )
           else
-            Center(
-              child: Avatar(
-                id: Calls.instance.idOf(person),
-                name: name,
-                photo: Calls.instance.photoOf(person),
-                size: 88,
-              ),
-            ),
+            _face(name),
           if (!single)
             Positioned(
               left: 14,
@@ -929,6 +933,26 @@ class _Tile extends StatelessWidget {
       ),
     );
   }
+
+  /// Лицо вместо видео. На маленькой плитке оно меньше и стоит выше имени.
+  Widget _face(String name) => LayoutBuilder(
+    builder: (context, box) {
+      final size = (box.maxHeight * (single ? .5 : .46)).clamp(36.0, 104.0);
+      return Padding(
+        padding: EdgeInsets.only(
+          bottom: !single && box.maxHeight < 170 ? 22 : 0,
+        ),
+        child: Center(
+          child: Avatar(
+            id: Calls.instance.idOf(person),
+            name: name,
+            photo: Calls.instance.photoOf(person),
+            size: size,
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _Round extends StatelessWidget {

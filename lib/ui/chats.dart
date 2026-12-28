@@ -996,13 +996,15 @@ class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
                 _with(kin, (room) => startCall(context, room, video: false)),
               ),
             ),
-            SoftButton(
-              Ic.video,
-              tooltip: 'Видео: ${kin.name}',
-              onTap: () => unawaited(
-                _with(kin, (room) => startCall(context, room, video: true)),
+            // Крупному имени нужно место: видео есть в карточке и в чате.
+            if (!big)
+              SoftButton(
+                Ic.video,
+                tooltip: 'Видео: ${kin.name}',
+                onTap: () => unawaited(
+                  _with(kin, (room) => startCall(context, room, video: true)),
+                ),
               ),
-            ),
           ],
         ),
       ),
