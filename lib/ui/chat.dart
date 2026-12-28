@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../emoji.dart';
 import '../personal.dart';
+import '../arrivals.dart';
 import '../calls.dart';
 import '../guard.dart';
 import '../held.dart';
@@ -163,9 +164,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ) ??
               false,
         )
-        .listen((_) {
-          if (mounted) setState(() {});
-        });
+        .listen((_) => _refreshTicks());
+    Arrivals.instance.addListener(_refreshTicks);
     unawaited(_check());
     WidgetsBinding.instance.addObserver(this);
     Phone.instance.openRoom = room.id;
@@ -580,6 +580,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           e.type == CallEvents.end && _guard.looksGenuine(e))
         if (e.relationshipType != RelationshipTypes.edit) e,
   ];
+
+  void _refreshTicks() {
+    if (mounted) setState(() {});
+  }
 
   /// Сколько верхних (новых) событий собеседники ещё не прочитали.
   int _readFrom(List<Event> events) {
@@ -1164,6 +1168,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ].join(', ');
   }
 
+  /// До чьих телефонов сообщение дошло, но чат они ещё не открывали.
+  String _receivers(Event event) {
+    final sent = event.originServerTs.millisecondsSinceEpoch;
+    final read = room.receiptState.global.otherUsers;
+    return [
+      for (final id in Arrivals.instance.reached(room.id, event.originServerTs))
+        if ((read[id]?.ts ?? 0) < sent)
+          room.unsafeGetUserFromMemoryOrFallback(UserId(id)).shown,
+    ].join(', ');
+  }
+
   void _whoReacted(Map<String, String> reactions) => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -1377,6 +1392,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               '' => 'Пока никто не прочитал',
               final names => 'Прочитали: $names',
             }),
+            subtitle: switch (_receivers(event)) {
+              '' => null,
+              final names => Text('Дошло, но не прочитано: $names'),
+            },
           ),
         if (event.senderId == room.client.userID)
           ListTile(
@@ -1416,6 +1435,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     unawaited(_keysWatch?.cancel());
     unawaited(_gapWatch?.cancel());
     unawaited(_readWatch?.cancel());
+    Arrivals.instance.removeListener(_refreshTicks);
     _typingTimer?.cancel();
     _keepDraft();
     _recorder.dispose();
@@ -1436,6 +1456,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final (:events, :albums) = _collapse(all);
     final reactions = _reactions();
     final readFrom = _readFrom(events);
+    // Подпись словами стоит только под последним своим сообщением, и только
+    // пока на него не ответили: ответ и так говорит, что всё дошло.
+    final newestMine =
+        events.isNotEmpty && events.first.senderId == room.client.userID
+        ? 0
+        : -1;
     return PopScope(
       canPop: !_recorder.active && !_panel,
       onPopInvokedWithResult: (popped, _) {
@@ -1592,6 +1618,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                   events,
                                   i,
                                   readFrom,
+                                  newestMine,
                                   reactions,
                                   albums,
                                 ),
@@ -1646,6 +1673,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     List<Event> events,
     int i,
     int readFrom,
+    int newestMine,
     Map<String, Map<String, String>> reactions,
     Map<String, List<Event>> albums,
   ) {
@@ -1694,6 +1722,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     photos: _photos,
                     timeline: _timeline!,
                     read: i >= readFrom,
+                    reached:
+                        event.status.isSent &&
+                        Arrivals.instance
+                            .reached(room.id, event.originServerTs)
+                            .isNotEmpty,
                     joined: older != null && sameGroup(older, event),
                     last: i == 0 || !sameGroup(events[i - 1], event),
                     showName: !room.personal,
@@ -1708,8 +1741,34 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ),
                 ),
         ),
+        if (i == newestMine &&
+            event.type != CallEvents.end &&
+            event.status.isSent)
+          Padding(
+            padding: const EdgeInsets.only(top: 3, right: 12),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: _Pill(
+                child: Text(
+                  _fate(event, read: i >= readFrom),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
+  }
+
+  /// Что стало с последним своим сообщением. Словами: две одинаковые галочки
+  /// разной яркости сами себя не объясняют.
+  String _fate(Event event, {required bool read}) {
+    if (read) return 'Прочитано';
+    final reached = Arrivals.instance.reached(room.id, event.originServerTs);
+    return reached.isEmpty ? 'Отправлено' : 'Дошло до телефона';
   }
 }
 
@@ -2335,6 +2394,9 @@ class _Bubble extends StatelessWidget {
   final Event event;
   final Timeline timeline;
   final bool read;
+
+  /// Дошло до телефона хотя бы одного собеседника.
+  final bool reached;
   final bool joined;
   final bool last;
   final bool showName;
@@ -2357,6 +2419,7 @@ class _Bubble extends StatelessWidget {
     required this.event,
     required this.timeline,
     required this.read,
+    required this.reached,
     required this.joined,
     required this.last,
     required this.showName,
@@ -2445,15 +2508,17 @@ class _Bubble extends StatelessWidget {
                 ? Icons.error_outline_rounded
                 : waiting || event.status == EventStatus.sending
                 ? Icons.schedule_rounded
-                : read
+                : read || reached
                 ? Icons.done_all_rounded
                 : Icons.done_rounded,
             size: 16,
             color: failed
                 ? warning
-                : read && !onBubble
+                : read && !onBubble && !onPhoto
                 ? scheme.primary
-                : muted,
+                : read || !reached
+                ? muted
+                : muted.withValues(alpha: .6),
             semanticLabel: failed
                 ? 'Не отправлено'
                 : waiting
@@ -2462,6 +2527,8 @@ class _Bubble extends StatelessWidget {
                 ? 'Отправляется'
                 : read
                 ? 'Прочитано'
+                : reached
+                ? 'Дошло до телефона'
                 : 'Отправлено',
           ),
         ],

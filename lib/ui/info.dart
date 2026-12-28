@@ -9,6 +9,7 @@ import '../prefs.dart';
 import '../quiet.dart';
 import '../lock.dart';
 import '../media.dart';
+import '../arrivals.dart';
 import '../calls.dart';
 import '../session.dart';
 import 'attachments.dart';
@@ -339,6 +340,8 @@ class _InfoPageState extends State<InfoPage> {
                                 .calcDisplayname(),
                           ),
                         _Fact('логин', '@${UserId(peer).localpart}'),
+                        if (Arrivals.instance.clockOf(peer) case final clock?)
+                          _Fact('время там', shortClock(clock)),
                       ],
                     ),
                   ),
@@ -765,10 +768,15 @@ class PresenceText extends StatefulWidget {
 class _PresenceTextState extends State<PresenceText> {
   CachedPresence? _presence;
   StreamSubscription<CachedPresence>? _changes;
+  Timer? _minute;
 
   @override
   void initState() {
     super.initState();
+    // Часы на экране не должны отставать.
+    _minute = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (Arrivals.instance.clockOf(widget.person) != null) setState(() {});
+    });
     final client = Session.instance.client;
     _changes = client.onPresenceChanged.stream
         .where((p) => p.userid == widget.person)
@@ -786,18 +794,26 @@ class _PresenceTextState extends State<PresenceText> {
   @override
   void dispose() {
     unawaited(_changes?.cancel());
+    _minute?.cancel();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Text(
-    presenceLine(_presence),
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: TextStyle(
-      fontSize: 14,
-      color: widget.color ?? Theme.of(context).colorScheme.onSurfaceVariant,
-    ),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Arrivals.instance,
+    builder: (context, _) {
+      final clock = Arrivals.instance.clockOf(widget.person);
+      final line = presenceLine(_presence);
+      return Text(
+        clock == null ? line : 'там ${shortClock(clock)} · $line',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 14,
+          color: widget.color ?? Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      );
+    },
   );
 }
 
@@ -864,6 +880,55 @@ Future<void> startCall(
       ),
     );
     if (sure != true) return;
+  } else if (room.peer case final peer?) {
+    // Дома день, а у родных уже ночь: телефон зазвонит в полный звук.
+    final clock = Arrivals.instance.clockOf(peer);
+    if (clock != null &&
+        Arrivals.isNight(clock) &&
+        Calls.instance.ongoingIn(room) == null) {
+      final sure = await showModalBottomSheet<bool>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (sheet) => SheetBody(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
+              child: Text(
+                'Там сейчас ${shortClock(clock)}',
+                textAlign: TextAlign.center,
+                style: headline.copyWith(fontSize: 20),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+              child: Text(
+                '${roomTitle(room)}: возможно, спит. Телефон '
+                'зазвонит в полный звук.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 16, height: 1.35),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: FilledButton.icon(
+                onPressed: () => Navigator.pop(sheet, true),
+                icon: Icon(video ? Icons.videocam_rounded : Icons.call_rounded),
+                label: const Text('Всё равно позвонить'),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: TextButton(
+                onPressed: () => Navigator.pop(sheet, false),
+                child: const Text('Не звонить'),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (sure != true) return;
+    }
   }
   await Calls.instance.start(room, video: video);
 }

@@ -50,6 +50,9 @@ class Prefs extends ChangeNotifier {
   String quickReaction = reactions.first;
   bool showRead = true;
   bool showTyping = true;
+
+  /// Видят ли родные, который у меня час.
+  bool showTime = true;
   bool ringtone = true;
 
   /// Показывать ли в уведомлении, от кого сообщение.
@@ -103,6 +106,7 @@ class Prefs extends ChangeNotifier {
     quickReaction = take('reaction', reactions.first, reactions.contains);
     showRead = take('read', true);
     showTyping = take('typing', true);
+    showTime = take('time', true);
     ringtone = take('ringtone', true);
     pushNames = take('pushNames', true);
     lockMinutes = take('lock', 1, const [0, 1, 5, 30].contains);
@@ -164,6 +168,7 @@ class Prefs extends ChangeNotifier {
     'reaction': quickReaction,
     'read': showRead,
     'typing': showTyping,
+    'time': showTime,
     'ringtone': ringtone,
     'lock': lockMinutes,
     'stickers': recentStickers,

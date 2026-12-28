@@ -227,6 +227,11 @@ class SafetySettingsPage extends StatelessWidget {
             value: prefs.showTyping,
             onChanged: (v) => prefs.change(() => prefs.showTyping = v),
           ),
+          _Switch(
+            title: 'Показывать, который у меня час',
+            value: prefs.showTime,
+            onChanged: (v) => prefs.change(() => prefs.showTime = v),
+          ),
         ],
       ),
     ],
@@ -257,6 +262,7 @@ class NoticeSettingsPage extends StatelessWidget {
             ),
           ],
         ),
+      if (Phone.ios || Phone.android) const _TestPanel(),
       // На iPhone звонит сама система, выключить её отсюда нельзя.
       if (!Phone.ios)
         Panel(
@@ -280,6 +286,96 @@ class NoticeSettingsPage extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    ],
+  );
+}
+
+/// Пробное уведомление и пробный звонок. Главный страх с любым мессенджером:
+/// «а вдруг мне позвонят, а телефон промолчит».
+class _TestPanel extends StatefulWidget {
+  const _TestPanel();
+
+  @override
+  State<_TestPanel> createState() => _TestPanelState();
+}
+
+class _TestPanelState extends State<_TestPanel> {
+  bool _busy = false;
+  String _note =
+      'Нажмите и сразу заблокируйте телефон. Проверка придёт через 5 секунд '
+      'тем же путём, что и настоящие сообщения и звонки.';
+
+  @override
+  void initState() {
+    super.initState();
+    Phone.instance.testAnswered.addListener(_answered);
+  }
+
+  @override
+  void dispose() {
+    Phone.instance.testAnswered.removeListener(_answered);
+    super.dispose();
+  }
+
+  void _answered() {
+    if (mounted && Phone.instance.testAnswered.value) {
+      setState(
+        () => _note = 'Звонок дошёл, вы на него ответили. Всё работает.',
+      );
+    }
+  }
+
+  Future<void> _test({required bool call}) async {
+    setState(() {
+      _busy = true;
+      _note = 'Заблокируйте телефон: осталось 5 секунд.';
+    });
+    final trouble = await Phone.instance.test(call: call);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (Phone.instance.testAnswered.value) return;
+      _note = switch (trouble) {
+        null when call =>
+          'Звонок отправлен. Если телефон не зазвонил, проверьте, не включён '
+              'ли режим «Не беспокоить».',
+        null =>
+          'Уведомление отправлено. Если оно не пришло, проверьте режим «Не '
+              'беспокоить» и громкость.',
+        'old' =>
+          'Сервер пока не умеет проверку. Её включит обновление сервера.',
+        'often' => 'Подождите несколько секунд и попробуйте ещё раз.',
+        'apple' =>
+          'Apple не приняла уведомление. Отправьте отчёт родному, который '
+              'следит за сервером.',
+        'token' =>
+          'Телефон ещё не получил адрес для уведомлений. Перезапустите '
+              '«Свои» и попробуйте снова.',
+        'server' => 'Сервер не ответил. Проверьте связь и попробуйте снова.',
+        _ =>
+          'Уведомления запрещены в настройках телефона. Вернитесь в «Чаты» и '
+              'нажмите «Исправить».',
+      };
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    title: 'Проверка',
+    note: _note,
+    children: [
+      GroupRow(
+        icon: Icons.notifications_active_rounded,
+        color: const Color(0xFFE5484D),
+        title: 'Проверить уведомление',
+        onTap: _busy ? null : () => unawaited(_test(call: false)),
+      ),
+      GroupRow(
+        icon: Icons.call_rounded,
+        color: const Color(0xFF2E9E4F),
+        title: 'Проверить звонок',
+        onTap: _busy ? null : () => unawaited(_test(call: true)),
       ),
     ],
   );

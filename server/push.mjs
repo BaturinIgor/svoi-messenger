@@ -6,6 +6,7 @@
 // POST /svoi/voip/remove         телефон вышел из аккаунта
 // POST /svoi/ring                звонящий просит разбудить участников чата
 // POST /svoi/quiet               телефон просит не звенеть о чате до срока
+// POST /svoi/test                телефон просит проверить уведомление или вызов
 import http from 'node:http';
 import http2 from 'node:http2';
 import fs from 'node:fs';
@@ -286,6 +287,52 @@ async function hush({ token, room_id, until }, auth) {
   return {};
 }
 
+/** Когда человек последний раз просил проверку: частить незачем. */
+const tested = new Map();
+
+/** Пробное уведомление или вызов на телефон, который его попросил. */
+async function test({ token, call }, auth) {
+  if (!isToken(token)) throw Object.assign(new Error('плохой адрес'), { code: 400 });
+  const me = await matrix('/account/whoami', auth);
+  if (call && voip[token]?.user !== me.user_id) {
+    throw Object.assign(new Error('чужой адрес'), { code: 403 });
+  }
+  const now = Date.now();
+  if (now - (tested.get(me.user_id) ?? 0) < 8000) {
+    throw Object.assign(new Error('слишком часто'), { code: 429 });
+  }
+  tested.set(me.user_id, now);
+  // За это время человек успевает заблокировать экран.
+  await wait(5000);
+  const alive = call
+    ? await push(
+        token,
+        {
+          'apns-topic': `${BUNDLE}.voip`,
+          'apns-push-type': 'voip',
+          'apns-priority': '10',
+          'apns-expiration': '0',
+        },
+        { aps: {}, call_id: `test-${now}`, video: false, name: 'Проверка звонка' },
+      )
+    : await push(
+        token,
+        {
+          'apns-topic': BUNDLE,
+          'apns-push-type': 'alert',
+          'apns-priority': '10',
+          'apns-expiration': String(Math.floor(now / 1000) + 60),
+        },
+        {
+          aps: {
+            alert: { title: 'Свои', body: 'Проверка: уведомления приходят' },
+            sound: 'default',
+          },
+        },
+      );
+  return { accepted: alive === true };
+}
+
 function remove({ token }) {
   if (isToken(token) && Object.hasOwn(voip, token)) {
     delete voip[token];
@@ -300,6 +347,7 @@ const routes = {
   '/svoi/voip/remove': remove,
   '/svoi/ring': ring,
   '/svoi/quiet': hush,
+  '/svoi/test': test,
 };
 
 http

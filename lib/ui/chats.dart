@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../personal.dart';
+import '../arrivals.dart';
 import '../calls.dart';
 import '../guard.dart' show Origin;
 import '../phone.dart';
@@ -132,7 +133,10 @@ class _ChatsPageState extends State<ChatsPage> {
                     index: _tab,
                     children: [
                       ListenableBuilder(
-                        listenable: Prefs.instance,
+                        listenable: Listenable.merge([
+                          Prefs.instance,
+                          Arrivals.instance,
+                        ]),
                         builder: (context, _) => _chats(context, rooms),
                       ),
                       _CallsTab(rooms, shown: _tab == 1),
@@ -899,7 +903,7 @@ class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
               tooltip: 'Позвонить: ${kin.name}',
               color: scheme.primary,
               onPressed: () => unawaited(
-                _with(kin, (room) => Calls.instance.start(room, video: false)),
+                _with(kin, (room) => startCall(context, room, video: false)),
               ),
               icon: const Icon(Icons.call_rounded),
             ),
@@ -907,7 +911,7 @@ class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
               tooltip: 'Видео: ${kin.name}',
               color: scheme.primary,
               onPressed: () => unawaited(
-                _with(kin, (room) => Calls.instance.start(room, video: true)),
+                _with(kin, (room) => startCall(context, room, video: true)),
               ),
               icon: const Icon(Icons.videocam_rounded),
             ),
@@ -1155,6 +1159,9 @@ class _ChatRow extends StatelessWidget {
     (r) => r.ts >= last.originServerTs.millisecondsSinceEpoch,
   );
 
+  bool _reached(Event last) =>
+      Arrivals.instance.reached(room.id, last.originServerTs).isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -1182,10 +1189,17 @@ class _ChatRow extends StatelessWidget {
     final time = [
       if (mine && !call && last.status.isSent)
         Icon(
-          _seen(last) ? Icons.done_all_rounded : Icons.done_rounded,
+          _seen(last) || _reached(last)
+              ? Icons.done_all_rounded
+              : Icons.done_rounded,
           size: 17,
-          color: green,
-          semanticLabel: _seen(last) ? 'Прочитано' : 'Отправлено',
+          // Цветные галочки значат только «прочитано».
+          color: _seen(last) ? green : scheme.onSurfaceVariant,
+          semanticLabel: _seen(last)
+              ? 'Прочитано'
+              : _reached(last)
+              ? 'Дошло до телефона'
+              : 'Отправлено',
         ),
       if (last != null && !last.status.isSent && !gaveUp)
         Icon(

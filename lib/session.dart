@@ -12,6 +12,7 @@ import 'package:matrix/matrix.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 
+import 'arrivals.dart';
 import 'personal.dart';
 import 'call_stats.dart';
 import 'calls.dart';
@@ -250,6 +251,7 @@ class Session extends ChangeNotifier {
     Net.onBusy = Media.busy;
     client.onUiaRequest.stream.listen(_confirmWithPassword);
     client.onSync.stream.listen((_) => _acceptInvites());
+    Arrivals.instance.listen(client);
     client.onLoginStateChanged.stream.listen((state) {
       if (state == LoginState.loggedOut) {
         Photos.clear();
@@ -866,6 +868,7 @@ class Session extends ChangeNotifier {
       AppLock.instance.forget,
       if (!kIsWeb) _wipeFiles,
       CallNotes.clear,
+      Arrivals.instance.forget,
     ]) {
       try {
         await step();

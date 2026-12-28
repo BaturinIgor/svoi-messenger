@@ -152,6 +152,7 @@ class Phone {
   Future<void> _onCall(MethodCall call) async {
     final args = (call.arguments as Map?)?.cast<String, Object?>() ?? const {};
     final id = args['id'] as String?;
+    if (id != null && id.startsWith(_testCall)) return _onTestCall(call, id);
     switch (call.method) {
       case 'token':
         _token = args['value'] as String?;
@@ -240,6 +241,70 @@ class Phone {
     }
   }
 
+  /// Номер пробного вызова. За ним никто не стоит.
+  static const _testCall = 'test-';
+
+  /// Пробный вызов дошёл и на него ответили.
+  final ValueNotifier<bool> testAnswered = ValueNotifier(false);
+
+  Future<void> _onTestCall(MethodCall call, String id) async {
+    switch (call.method) {
+      case 'woken':
+        Timer(const Duration(seconds: 20), () => unawaited(ended(id)));
+      case 'answer':
+        testAnswered.value = true;
+        await ended(id);
+      case 'end':
+        await ended(id);
+    }
+  }
+
+  /// Через пять секунд присылает этому телефону пробное уведомление или вызов
+  /// тем же путём, каким приходят настоящие. Возвращает, что помешало, или
+  /// null, если всё ушло.
+  Future<String?> test({required bool call}) async {
+    testAnswered.value = false;
+    await look();
+    if (trouble.value case final String trouble) return trouble;
+    if (android) {
+      await Future<void>.delayed(const Duration(seconds: 5));
+      if (call) {
+        final id = '$_testCall${DateTime.now().millisecondsSinceEpoch}';
+        await _tell('incoming', {
+          'id': id,
+          'name': 'Проверка звонка',
+          'video': false,
+          'ring': Prefs.instance.ringtone,
+        });
+        Timer(const Duration(seconds: 20), () => unawaited(ended(id)));
+      } else {
+        await _tell('message', {
+          'room': '',
+          'title': 'Свои',
+          'text': 'Проверка: уведомления приходят',
+        });
+      }
+      return null;
+    }
+    final token = call ? _voip : _token;
+    if (token == null) return 'token';
+    try {
+      final answer = await _ask('test', {'token': token, 'call': call});
+      return switch (answer.statusCode) {
+        200 =>
+          (jsonDecode(answer.body) as Map<String, Object?>)['accepted'] == true
+              ? null
+              : 'apple',
+        404 => 'old',
+        429 => 'often',
+        _ => 'server',
+      };
+    } catch (e) {
+      Logs().w('Проверка уведомлений', e);
+      return 'server';
+    }
+  }
+
   /// Переключатель «Имя в уведомлении» действует сразу.
   Future<void> refresh() => _registerPusher();
 
@@ -260,17 +325,20 @@ class Phone {
     }),
   );
 
+  Future<http.Response> _ask(String path, Map<String, Object?> body) => _client
+      .httpClient
+      .post(
+        _client.homeserver!.resolve('/svoi/$path'),
+        headers: {
+          'authorization': 'Bearer ${_client.accessToken}',
+          'content-type': 'application/json',
+        },
+        body: jsonEncode(body),
+      )
+      .timeout(const Duration(seconds: 15));
+
   Future<void> _post(String path, Map<String, Object?> body) async {
-    final answer = await _client.httpClient
-        .post(
-          _client.homeserver!.resolve('/svoi/$path'),
-          headers: {
-            'authorization': 'Bearer ${_client.accessToken}',
-            'content-type': 'application/json',
-          },
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 15));
+    final answer = await _ask(path, body);
     if (answer.statusCode != 200) {
       throw http.ClientException('ответ ${answer.statusCode}');
     }
