@@ -178,6 +178,20 @@ ThemeData buildTheme(Brightness brightness) {
       backgroundColor: dark ? const Color(0xFF161D3D) : Colors.white,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      titleTextStyle: TextStyle(
+        fontFamily: 'Golos',
+        fontSize: 20,
+        height: 1.25,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -.2,
+        color: scheme.onSurface,
+      ),
+      contentTextStyle: TextStyle(
+        fontFamily: 'Golos',
+        fontSize: 16,
+        height: 1.4,
+        color: scheme.onSurfaceVariant,
+      ),
     ),
     listTileTheme: ListTileThemeData(
       minVerticalPadding: 12,
@@ -210,7 +224,18 @@ ThemeData buildTheme(Brightness brightness) {
         ),
       ),
     ),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: dark ? const Color(0xFF2B3668) : const Color(0xFF10163A),
+      contentTextStyle: const TextStyle(
+        fontFamily: 'Golos',
+        fontSize: 15,
+        height: 1.35,
+        color: Colors.white,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    ),
     extensions: [
       ChatColors(
         mine: dark

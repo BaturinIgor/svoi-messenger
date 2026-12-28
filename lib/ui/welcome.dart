@@ -483,10 +483,33 @@ class RecoveryKeyCard extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(vertical: 7),
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
-                            child: Text(
-                              row * 3 + col < _groups(recoveryKey).length
-                                  ? _groups(recoveryKey)[row * 3 + col]
-                                  : '',
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  // Номер показывает порядок: слева направо,
+                                  // строка за строкой, а не по столбцам.
+                                  if (row * 3 + col <
+                                      _groups(recoveryKey).length)
+                                    TextSpan(
+                                      text: '${row * 3 + col + 1} ',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        letterSpacing: 0,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                      ),
+                                    ),
+                                  TextSpan(
+                                    text:
+                                        row * 3 + col <
+                                            _groups(recoveryKey).length
+                                        ? _groups(recoveryKey)[row * 3 + col]
+                                        : '',
+                                  ),
+                                ],
+                              ),
                               textScaler: TextScaler.noScaling,
                               style: const TextStyle(
                                 fontFamily: 'Menlo',
@@ -510,7 +533,8 @@ class RecoveryKeyCard extends StatelessWidget {
       ),
       const SizedBox(height: 10),
       Text(
-        'Большие и маленькие буквы различаются: переписывайте точно.',
+        'Переписывайте по номерам, строка за строкой. Большие и маленькие '
+        'буквы различаются.',
         textAlign: TextAlign.center,
         style: TextStyle(
           fontSize: 14,

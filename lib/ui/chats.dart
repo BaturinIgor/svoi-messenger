@@ -663,7 +663,12 @@ class _ChatRow extends StatelessWidget {
                       Expanded(
                         child: Text(
                           name,
-                          maxLines: 1,
+                          // С крупным шрифтом на узком экране в одну строку
+                          // остаётся «Айгүл Н…»: похожие имена не различить.
+                          maxLines:
+                              MediaQuery.textScalerOf(context).scale(10) > 13
+                              ? 2
+                              : 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 17,
