@@ -1390,7 +1390,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             body: _timeline == null
                 ? const Center(child: CircularProgressIndicator())
                 : events.isEmpty && !_loadingHistory
-                ? _NoMessages(room)
+                ? _NoMessages(
+                    room,
+                    onHello: () {
+                      if (_input.text.trim().isNotEmpty) return;
+                      _input.text = 'Привет! 👋';
+                      unawaited(_send());
+                    },
+                  )
                 : Builder(
                     builder: (context) => Stack(
                       children: [
@@ -1744,7 +1751,10 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
 
 class _NoMessages extends StatelessWidget {
   final Room room;
-  const _NoMessages(this.room);
+
+  /// Отправляет готовое приветствие: первое сообщение даётся труднее всех.
+  final VoidCallback onHello;
+  const _NoMessages(this.room, {required this.onHello});
 
   @override
   Widget build(BuildContext context) {
@@ -1762,6 +1772,32 @@ class _NoMessages extends StatelessWidget {
             Avatar(name: name, photo: room.avatar, size: 112),
             const SizedBox(height: 16),
             const Text('Напишите первым', style: headline),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Text(
+                room.personal
+                    ? 'Сообщения и звонки здесь видите только вы двое.'
+                    : 'Сообщения и звонки здесь видят только участники '
+                          'этого чата.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  height: 1.4,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 52),
+                backgroundColor: peach,
+                foregroundColor: ink,
+              ),
+              onPressed: onHello,
+              child: const Text('Помахать рукой 👋'),
+            ),
           ],
         ),
       ),
@@ -1924,7 +1960,11 @@ class _Status extends StatelessWidget {
         );
       }
       final text = typing.isEmpty
-          ? (room.encrypted ? 'Группа зашифрована' : 'Не зашифрован')
+          ? (room.encrypted
+                // Число людей полезнее слова «зашифрована» и помещается на
+                // узком экране; о шифровании говорит карточка группы.
+                ? membersCount(room.summary.mJoinedMemberCount ?? 0)
+                : 'Не зашифрован')
           : room.personal
           ? 'печатает…'
           : '${typing.first.calcDisplayname()} печатает…';

@@ -423,14 +423,17 @@ class _InfoPageState extends State<InfoPage> {
     );
   }
 
-  static String _count(int n) {
-    final tail = n % 100 > 10 && n % 100 < 20 ? 0 : n % 10;
-    return '$n ${switch (tail) {
-      1 => 'участник',
-      2 || 3 || 4 => 'участника',
-      _ => 'участников',
-    }}';
-  }
+  static String _count(int n) => membersCount(n);
+}
+
+/// «4 участника», «12 участников».
+String membersCount(int n) {
+  final tail = n % 100 > 10 && n % 100 < 20 ? 0 : n % 10;
+  return '$n ${switch (tail) {
+    1 => 'участник',
+    2 || 3 || 4 => 'участника',
+    _ => 'участников',
+  }}';
 }
 
 class _Action extends StatelessWidget {
