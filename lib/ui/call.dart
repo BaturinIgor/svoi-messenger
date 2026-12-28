@@ -237,7 +237,10 @@ class _CallScreenState extends State<_CallScreen> {
                         _fading(away, _Title(call, small: small)),
                         if (calls.banner != null)
                           _Hint(calls.banner!)
-                        else if (!micOn)
+                        // Выключил микрофон, чтобы слушать, а звук пропал: о
+                        // пропаже сказать важнее.
+                        else if (!micOn &&
+                            calls.soundTrouble != SoundTrouble.cantHear)
                           const _Hint('Ваш микрофон выключен')
                         else if (silent)
                           const _Hint('У собеседника выключен микрофон')
@@ -625,7 +628,12 @@ class _StatusState extends State<_Status> {
             : 'Звонит ${call.callerName}',
       CallPhase.connecting => 'Соединяемся',
       CallPhase.ringing => 'Ждём ответа',
-      CallPhase.reconnecting => 'Восстанавливаем связь',
+      CallPhase.reconnecting =>
+        !Calls.instance.partnerGone
+            ? 'Восстанавливаем связь'
+            : call.room.personal
+            ? 'Собеседник отключился. Ждём'
+            : 'Все вышли. Ждём',
       CallPhase.talking =>
         since == null
             ? ''

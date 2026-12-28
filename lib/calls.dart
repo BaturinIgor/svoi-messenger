@@ -215,7 +215,10 @@ class Calls extends ChangeNotifier {
   /// iPhone уже показывает системный экран вызова. Если сам вызов из чата
   /// так и не придёт, экран надо убрать.
   void woken(String id) {
-    if (_ended.contains(id) || _dismissed.contains(id)) {
+    // На звонок могли уже ответить со второго своего телефона.
+    if (_ended.contains(id) ||
+        _dismissed.contains(id) ||
+        _elsewhere.contains(id)) {
       unawaited(Phone.instance.ended(id));
       return;
     }
@@ -532,7 +535,17 @@ class Calls extends ChangeNotifier {
     } catch (e, s) {
       Logs().e('Не удалось ответить', e, s);
       if (current == call) {
-        if (!call.room.personal) _ongoing[call.room.id] = call;
+        if (!call.room.personal) {
+          _ongoing[call.room.id] = call;
+        } else {
+          // Звонящий иначе слушал бы гудки до самого отбоя.
+          unawaited(
+            _sendEnd(call, 'failed').catchError((Object e) {
+              Logs().w('Отказ не ушёл', e);
+              return null;
+            }),
+          );
+        }
         await _close(_explain(e));
       }
     }
@@ -717,6 +730,7 @@ class Calls extends ChangeNotifier {
     await _close(switch (event.content['reason']) {
       'declined' => 'Звонок отклонён',
       'busy' => 'Сейчас разговаривает по другому звонку',
+      'failed' => 'У собеседника не получилось соединиться. Позвоните ещё раз',
       _ => call.talkingSince == null ? null : 'Звонок завершён',
     });
     // Двое позвонили в группу разом: проигравший вызов погас, а второй уже
@@ -1505,10 +1519,13 @@ class Calls extends ChangeNotifier {
     if (current != call) return;
     notifyListeners();
     if (call.media?.remoteParticipants.isNotEmpty ?? false) return;
+    bool here() => call.media?.connectionState == lk.ConnectionState.connected;
     _phase(call, CallPhase.reconnecting);
+    // Наша связь цела, ушёл собеседник: «восстанавливаем связь» тут неправда.
+    partnerGone = here();
+    notifyListeners();
     _lostTimer?.cancel();
     final group = !call.room.personal;
-    bool here() => call.media?.connectionState == lk.ConnectionState.connected;
     // Из группы все просто вышли: долго ждать их незачем.
     final wait = group && here() ? const Duration(seconds: 5) : lostTime;
     _lostTimer = Timer(wait, () {
@@ -1524,8 +1541,12 @@ class Calls extends ChangeNotifier {
     if (call.talkingSince != null) _phase(call, CallPhase.reconnecting);
   }
 
+  /// В комнате звонка никого не осталось, а своя связь есть.
+  bool partnerGone = false;
+
   void _phase(ActiveCall call, CallPhase phase) {
     if (current != call) return;
+    partnerGone = false;
     call.phase = phase;
     notifyListeners();
   }
