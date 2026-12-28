@@ -9,3 +9,5 @@
 - Удалены примеры, тесты и служебные файлы.
 
 При обновлении библиотеки перенести эти правки или убедиться, что в новой версии они уже не нужны.
+
+- iOS, `LiveKitPlugin.swift`: под CallKit (`isSessionActivationEnabled == false`) категория звука всегда «запись и воспроизведение», она не меняется посреди разговора. Правка нужна во всех копиях файла: `shared_swift/`, `ios/Classes/`, `ios/livekit_client/Sources/livekit_client/` (и то же в `macos/`). Сборка iPhone берёт копии из `ios/`, а не `shared_swift/`.

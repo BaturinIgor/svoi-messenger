@@ -78,11 +78,17 @@ class Phone {
   Future<String?> routeNow() async {
     if (!ios) return null;
     try {
-      return await _channel.invokeMethod<String>('route');
+      final route = await _channel.invokeMethod<String>('route');
+      return route == null ? null : _short(route);
     } catch (_) {
       return null;
     }
   }
+
+  /// Системные названия длинные, и чистка отчёта принимает их за ключи:
+  /// вместо категории и режима звука в отчёте стояло бы многоточие.
+  static String _short(String route) =>
+      route.replaceAll(RegExp('AVAudioSession(Category|Mode|Port)'), '');
 
   Future<bool> unstickLock() async {
     if (!android) return false;
@@ -155,7 +161,7 @@ class Phone {
       case 'open':
         wanted.value = args['room'] as String?;
       case 'sound':
-        if (args['route'] case final String route) soundRoute = route;
+        if (args['route'] case final String route) soundRoute = _short(route);
         sound.value = args['on'] == true;
       case 'woken' when id != null:
         Calls.instance.woken(id);

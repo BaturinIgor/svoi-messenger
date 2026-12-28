@@ -1321,7 +1321,11 @@ class LKAudioEngineObserver: NSObject, RTCAudioDeviceModuleDelegate {
         // only the mapping onto AVAudioSession values happens here.
         switch LKAudioSessionPolicyResolver.decision(
             resolvesByEngineState: usesDefaultPreset || selectCategoryByEngineState,
-            isRecordingEnabled: isRecordingEnabled,
+            // «Свои»: под CallKit это всегда телефонный разговор. Если чужой
+            // звук пришёл раньше своего микрофона, сессия не должна сначала
+            // стать «только воспроизведение», а потом меняться посреди звонка:
+            // такая смена рвёт обработку голоса и может оставить без звука.
+            isRecordingEnabled: isRecordingEnabled || !isSessionActivationEnabled,
             hasRecorded: hasRecorded,
             isPlatformVoiceProcessingExpected: isPlatformVoiceProcessingExpected
         ) {
