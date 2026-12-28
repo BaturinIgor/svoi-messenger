@@ -400,6 +400,13 @@ class RemoteTrackPublication<T extends RemoteTrack> extends TrackPublication<T> 
     _emitTrackUpdate();
   }
 
+  /// Drops the explicit request, so that view visibility decides again.
+  Future<void> followView() async {
+    if (_enabledPreference == TrackEnabledPreference.unset) return;
+    _enabledPreference = TrackEnabledPreference.unset;
+    _emitTrackUpdate();
+  }
+
   Future<void> subscribe() async {
     if (super.subscribed || !_subscriptionAllowed) {
       logger.fine('ignoring subscribe() request...');

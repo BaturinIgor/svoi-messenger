@@ -395,6 +395,14 @@ class Photo extends StatefulWidget {
 class _PhotoState extends State<Photo> {
   late Future<Uint8List> _bytes = _load();
 
+  /// Строка альбома живёт долго, и на это место может встать другой снимок.
+  /// Показать прежний нельзя: касание и удаление относятся к новому.
+  @override
+  void didUpdateWidget(Photo old) {
+    super.didUpdateWidget(old);
+    if (photoTag(old.event) != photoTag(widget.event)) _bytes = _load();
+  }
+
   Future<Uint8List> _load({bool asked = false}) async {
     if (!asked && widget.preview && await _onHold()) throw const _OnHold();
     try {

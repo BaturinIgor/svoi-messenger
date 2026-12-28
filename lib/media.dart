@@ -99,34 +99,53 @@ abstract class Media {
     return folder;
   }
 
+  /// Каких из этих эмодзи нет в шрифте телефона.
+  static Future<Set<String>> missingGlyphs(List<String> all) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return {};
+    try {
+      final found = await _files.invokeListMethod<String>('glyphs', {
+        'all': all,
+      });
+      return {...?found};
+    } catch (e) {
+      Logs().w('Шрифт эмодзи не проверился', e);
+      return {};
+    }
+  }
+
   /// Показывает файл. false: на этом телефоне открыть его нечем.
   static Future<bool> show(File file) async =>
       !kIsWeb &&
       (await _files.invokeMethod<bool>('open', {'path': file.path}) ?? false);
 
-  /// Уменьшенная копия большого видео или null, если выигрыша нет.
-  static Future<File?> shrink(String path) async {
-    if (kIsWeb) return null;
+  /// Копия видео для отправки: большое уменьшено, маленькое на iPhone только
+  /// без места съёмки. [placeKept]: стереть место не вышло.
+  static Future<({File? file, bool placeKept})> shrink(String path) async {
+    const asIs = (file: null, placeKept: false);
+    if (kIsWeb) return asIs;
+    final ios = defaultTargetPlatform == TargetPlatform.iOS;
     try {
       final before = await File(path).length();
-      if (before < 10 * 1024 * 1024) {
-        // Маленький ролик уходит как есть, но без места съёмки: iPhone
-        // записывает его в файл, а фото от него мы уже очищаем.
-        if (defaultTargetPlatform != TargetPlatform.iOS) return null;
-        final clean = await _files.invokeMethod<String>('clean', {
+      if (before >= 10 * 1024 * 1024) {
+        final small = await _files.invokeMethod<String>('shrink', {
           'path': path,
         });
-        return clean == null ? null : File(clean);
+        if (small != null) {
+          final file = File(small);
+          if (await file.length() < before) {
+            return (file: file, placeKept: false);
+          }
+          await file.delete();
+        }
       }
-      final small = await _files.invokeMethod<String>('shrink', {'path': path});
-      if (small == null) return null;
-      final file = File(small);
-      if (await file.length() < before) return file;
-      await file.delete();
+      // iPhone записывает место в сам файл, а фото от него мы уже очищаем.
+      if (!ios) return asIs;
+      final clean = await _files.invokeMethod<String>('clean', {'path': path});
+      if (clean != null) return (file: File(clean), placeKept: false);
     } catch (e) {
-      Logs().w('Видео не уменьшилось', e);
+      Logs().w('Видео не подготовилось', e);
     }
-    return null;
+    return (file: null, placeKept: ios);
   }
 
   /// Имя присылает собеседник, поэтому пути и служебные знаки отбрасываем.

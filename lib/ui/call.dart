@@ -1037,8 +1037,14 @@ class _Grid extends StatelessWidget {
     final alone = people.length + waiting.length == 1 && me == null;
     // В группе и один собеседник подписан: видно, кто это.
     final single = alone && !(Calls.instance.current?.group ?? false);
+    // Вошедший, но ещё не назвавшийся уже стоит в сетке как тот, кого звали.
+    var unnamed = waiting.length;
     final tiles = [
-      for (final p in people) _Tile(p, single: single),
+      for (final p in people)
+        if (Calls.instance.idOf(p) != null ||
+            _videoOf(p) != null ||
+            unnamed-- <= 0)
+          _Tile(p, single: single),
       for (final room in waiting) _Waiting(room),
       if (me case final track?) _Mine(track),
     ];
@@ -1090,7 +1096,7 @@ class _Waiting extends StatelessWidget {
         children: [
           LayoutBuilder(
             builder: (context, box) => Padding(
-              padding: EdgeInsets.only(bottom: box.maxHeight < 170 ? 22 : 0),
+              padding: EdgeInsets.only(bottom: box.maxHeight < 190 ? 36 : 0),
               child: Center(
                 child: Container(
                   padding: const EdgeInsets.all(4),
@@ -1115,11 +1121,31 @@ class _Waiting extends StatelessWidget {
             left: 14,
             right: 14,
             bottom: 11,
-            child: Text(
-              '${rings ? 'Зовём' : 'Отвечает'}: ${roomTitle(room)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+            // Имя отдельной строкой: на узкой плитке его съедала приставка.
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  roomTitle(room),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    height: 1.2,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Text(
+                  rings ? 'Зовём' : 'Отвечает',
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 1.2,
+                    color: Color(0xCCFFFFFF),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1257,12 +1283,23 @@ class _Tile extends StatelessWidget {
           bottom: !single && box.maxHeight < 170 ? 22 : 0,
         ),
         child: Center(
-          child: Avatar(
-            id: Calls.instance.idOf(person),
-            name: name,
-            photo: Calls.instance.photoOf(person),
-            size: size,
-          ),
+          // Буква из слова «Подключается» выдавала бы его за чьё-то имя.
+          child: Calls.instance.idOf(person) == null
+              ? CircleAvatar(
+                  radius: size / 2,
+                  backgroundColor: const Color(0x33FFFFFF),
+                  child: Icon(
+                    Ic.people,
+                    size: size * .5,
+                    color: const Color(0xCCFFFFFF),
+                  ),
+                )
+              : Avatar(
+                  id: Calls.instance.idOf(person),
+                  name: name,
+                  photo: Calls.instance.photoOf(person),
+                  size: size,
+                ),
         ),
       );
     },

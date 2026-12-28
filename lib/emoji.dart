@@ -26,6 +26,19 @@ class Emoji {
       [for (final line in group.trim().split('\n')) _read(line)],
   ];
 
+  /// Чего нет в шрифте старого Android: вместо них были бы пустые квадраты.
+  static Set<String> absent = const {};
+
+  static List<List<Emoji>> get shown => absent.isEmpty
+      ? groups
+      : [
+          for (final group in groups)
+            [
+              for (final e in group)
+                if (!absent.contains(e.text)) e,
+            ],
+        ];
+
   static Emoji _read(String line) {
     final [text, marks, words] = line.split('|');
     return Emoji._(
@@ -43,7 +56,7 @@ class Emoji {
   static List<Emoji> find(String typed) {
     final asked = _plain(typed).split(RegExp(r'\s+'));
     return [
-      for (final group in groups)
+      for (final group in shown)
         for (final e in group)
           if (asked.every((a) => e._words.any((w) => w.startsWith(a)))) e,
     ];

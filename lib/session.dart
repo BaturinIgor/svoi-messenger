@@ -67,6 +67,16 @@ String recoveryKeyIn(String text) {
   return (found?.group(0) ?? text).replaceAll(RegExp(r'\s'), '');
 }
 
+/// Адрес и логин из заметки, которую приложение само предлагает сохранить.
+({String server, String? login})? noteIn(String text) {
+  String? line(String name) => RegExp(
+    '$name:\\s*@?([^\\s,;:]+(?::\\d+)?)',
+    caseSensitive: false,
+  ).firstMatch(text)?.group(1);
+  final server = line('Адрес сервера');
+  return server == null ? null : (server: server, login: line('Логин'));
+}
+
 /// Приглашение вида «сервер/код» или «сервер/код/логин пригласившего».
 /// Понимает и ссылку, и строку без https.
 class Invite {
@@ -782,6 +792,7 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> retrySetup() async {
+    await Prefs.instance.loadAgain();
     setupError = null;
     notifyListeners();
     if (!_opened || client.onLoginStateChanged.value == null) {

@@ -126,10 +126,15 @@ class Pictures extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             event.messageType == MessageTypes.Video
-                ? VideoTile(event)
+                ? VideoTile(event, key: ValueKey(photoTag(event)))
                 : Hero(
                     tag: photoTag(event),
-                    child: Photo(event, preview: true),
+                    child: Photo(
+                      event,
+                      // Клетка переезжает, когда приходит новый снимок.
+                      key: ValueKey(photoTag(event)),
+                      preview: true,
+                    ),
                   ),
             // Одна галочка на весь альбом не говорит, какие снимки дошли.
             if (!failed && !event.status.isSent)

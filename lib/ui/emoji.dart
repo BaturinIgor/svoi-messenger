@@ -69,6 +69,9 @@ class _EmojiSheetState extends State<_EmojiSheet> {
                   hintText: 'Поиск: сердце, кот, торт',
                   hintMaxLines: 1,
                   isDense: true,
+                  // Лист того же цвета, что обычное поле: без тона его не видно.
+                  fillColor: Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: .07),
                   prefixIcon: const Icon(Ic.search),
                   suffixIcon: query.isEmpty
                       ? null
@@ -143,7 +146,7 @@ class _EmojiListState extends State<EmojiList> {
   late final _sections = <(IconData, String, List<String>)>[
     if (_recent.isNotEmpty) (Ic.emClock, 'Недавние', _recent),
     for (final (i, title) in Emoji.titles.indexed)
-      (_icons[i], title, [for (final e in Emoji.groups[i]) e.text]),
+      (_icons[i], title, [for (final e in Emoji.shown[i]) e.text]),
   ];
   final _at = ValueNotifier(0);
   var _starts = const <double>[];

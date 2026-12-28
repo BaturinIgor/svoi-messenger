@@ -128,7 +128,11 @@ class _ChatsPageState extends State<ChatsPage> {
               final rooms = Session.instance.chats;
               unawaited(_loadNames(rooms));
               final unread = rooms
-                  .where((r) => r.notificationCount > 0 && !Quiet.isMuted(r))
+                  .where(
+                    (r) =>
+                        (r.notificationCount > 0 || r.markedUnread) &&
+                        !Quiet.isMuted(r),
+                  )
                   .length;
               return Stack(
                 children: [
@@ -148,6 +152,30 @@ class _ChatsPageState extends State<ChatsPage> {
                       const ProfilePage(),
                     ],
                   ),
+                  // Под панелью список тает: строки не торчат обрезками.
+                  if (!keyboard && !_searching)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: MediaQuery.paddingOf(context).bottom + 104,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: const [0, .6, 1],
+                              colors: [
+                                for (final part in const [0.0, .8, 1.0])
+                                  Theme.of(context).scaffoldBackgroundColor
+                                      .withValues(alpha: part),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (!keyboard && !_searching)
                     Positioned(
                       left: 0,
@@ -472,7 +500,12 @@ class _Folders extends StatelessWidget {
   }
 
   int _unread(_Folder f) => rooms
-      .where((r) => r.notificationCount > 0 && !Quiet.isMuted(r) && f.has(r))
+      .where(
+        (r) =>
+            (r.notificationCount > 0 || r.markedUnread) &&
+            !Quiet.isMuted(r) &&
+            f.has(r),
+      )
       .length;
 }
 
@@ -901,8 +934,7 @@ class _CallRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      time,
+                      if (!big) ...[const SizedBox(width: 8), time],
                     ],
                   ),
                   const SizedBox(height: 3),
@@ -946,6 +978,8 @@ class _CallRow extends StatelessWidget {
                       ),
                     ],
                   ),
+                  // Имени нужна вся ширина: крупным шрифтом оно рвалось.
+                  if (big) ...[const SizedBox(height: 2), time],
                 ],
               ),
             ),
@@ -1445,7 +1479,6 @@ class _ChatRow extends StatelessWidget {
       if (last != null)
         Text(
           shortTime(last.originServerTs),
-          // Имени места нужно больше.
           textScaler: MediaQuery.textScalerOf(context)
               .clamp(maxScaleFactor: 1.3),
           style: TextStyle(
@@ -1521,7 +1554,7 @@ class _ChatRow extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                                ...time,
+                                if (!big) ...time,
                               ],
                             ),
                             const SizedBox(height: 2),
@@ -1615,6 +1648,10 @@ class _ChatRow extends StatelessWidget {
                                   ),
                               ],
                             ),
+                            if (big) ...[
+                              const SizedBox(height: 2),
+                              Row(children: time),
+                            ],
                           ],
                         ),
                       ),
@@ -1638,7 +1675,9 @@ class _ChatRow extends StatelessWidget {
 
   Future<void> _markUnread() => room.markUnread(true);
 
-  void _markRead() {
+  /// Короткий сдвиг строки не значит, что человек прочитал: родным об этом не
+  /// сообщаем, отметка уйдёт, когда он откроет чат.
+  void _markRead({bool seen = true}) {
     unawaited(
       room.markUnread(false).catchError((Object e) {
         Logs().w('Пометка «не прочитано» не снялась', e);
@@ -1652,7 +1691,7 @@ class _ChatRow extends StatelessWidget {
           .setReadMarker(
             last.eventId,
             mRead: last.eventId,
-            public: Prefs.instance.showRead,
+            public: seen && Prefs.instance.showRead,
           )
           .catchError((Object e) {
             Logs().w('Не отметилось прочитанным', e);
@@ -1671,7 +1710,7 @@ class _ChatRow extends StatelessWidget {
         icon: _unread ? Ic.markRead : Ic.chat,
         text: _unread ? 'Прочитано' : 'Не прочитано',
         action: () => _unread
-            ? _markRead()
+            ? _markRead(seen: false)
             : unawaited(
                 _markUnread().catchError((Object _) {
                   if (context.mounted) showMessage(context, 'Не получилось');
@@ -1815,7 +1854,7 @@ class _Slide extends StatefulWidget {
 
 class _SlideState extends State<_Slide> {
   static const _most = 96.0;
-  static const _enough = 72.0;
+  static const _enough = 84.0;
   double _shift = 0;
   bool _dragging = false;
 
@@ -1843,6 +1882,9 @@ class _SlideState extends State<_Slide> {
 
   @override
   Widget build(BuildContext context) => GestureDetector(
+    // Диктор принял бы сдвиг за прокрутку и менял отметки сам. Всё то же есть
+    // в меню строки.
+    excludeFromSemantics: true,
     onHorizontalDragUpdate: _drag,
     onHorizontalDragEnd: (_) => _finish(act: true),
     onHorizontalDragCancel: () => _finish(act: false),

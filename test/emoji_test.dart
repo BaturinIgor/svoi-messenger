@@ -32,4 +32,12 @@ void main() {
     expect(Emoji.variants('✌️').single[1], '✌🏻');
     expect(Emoji.variants('🍕'), isEmpty);
   });
+
+  test('Эмодзи, которых нет в шрифте телефона, не предлагаются', () {
+    final first = Emoji.groups.first.first.text;
+    Emoji.absent = {first};
+    addTearDown(() => Emoji.absent = const {});
+    expect(Emoji.shown.first.any((e) => e.text == first), isFalse);
+    expect(Emoji.shown[1].length, Emoji.groups[1].length);
+  });
 }

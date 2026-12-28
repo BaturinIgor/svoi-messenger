@@ -344,7 +344,27 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> _paste() async {
     final copied = await Clipboard.getData(Clipboard.kTextPlain);
     final text = copied?.text?.trim() ?? '';
-    if (text.isNotEmpty) _server.text = Invite.parse(text)?.server ?? text;
+    if (!mounted) return;
+    if (!_take(text)) {
+      setState(
+        () => _error = 'В скопированном нет приглашения, заметки или адреса.',
+      );
+    }
+  }
+
+  /// Раскладывает вставленное по полям. Ключ из заметки в поле адреса не
+  /// попадает: он понадобится на следующем экране.
+  bool _take(String text) {
+    final note = noteIn(text);
+    final server =
+        note?.server ??
+        Invite.parse(text)?.server ??
+        (RegExp(r'^\S+$').hasMatch(text) ? text : null);
+    if (server == null) return false;
+    _server.text = server;
+    if (note?.login case final login?) _login.text = login;
+    if (_error != null) setState(() => _error = null);
+    return true;
   }
 
   Future<void> _recall() async {
@@ -365,7 +385,8 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _submit() async {
-    // Сюда часто вставляют приглашение целиком: берём из него адрес.
+    // Сюда часто вставляют приглашение или заметку целиком.
+    if (noteIn(_server.text) != null) _take(_server.text);
     final server =
         Invite.parse(_server.text)?.server ??
         _server.text.trim().replaceFirst(RegExp(r'^https?://'), '');
@@ -408,7 +429,7 @@ class _LoginPageState extends State<LoginPage> {
         keyboardType: TextInputType.url,
         textInputAction: TextInputAction.next,
         decoration: InputDecoration(
-          labelText: 'Приглашение или адрес',
+          labelText: 'Приглашение, заметка или адрес',
           helperText: 'Адрес есть у родных в «Настройках» под именем',
           helperMaxLines: 3,
           suffixIcon: _pasteFits(context) ? _PasteInside(_paste) : null,
@@ -694,18 +715,18 @@ class _ShowKeyPageState extends State<ShowKeyPage> {
             const SizedBox(height: 16),
             RecoveryKeyCard(_key),
             const SizedBox(height: 8),
-            Text(
-              'Рядом запишите: адрес ${RecoveryKeyCard._server}, логин '
-              '${RecoveryKeyCard._login}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 16, height: 1.45),
-            ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
             const Text(
-              'Без него на новом телефоне не прочитать старые сообщения: их '
+              'Без ключа на новом телефоне не прочитать старые сообщения: их '
               'не откроет никто, даже хозяин сервера. Запишите ключ на бумаге '
               'или сохраните в менеджере паролей.',
               style: TextStyle(fontSize: 16, height: 1.45),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Рядом запишите адрес ${RecoveryKeyCard._server} и логин '
+              '${RecoveryKeyCard._login}.',
+              style: const TextStyle(fontSize: 16, height: 1.45),
             ),
             const SizedBox(height: 20),
             FilledButton(

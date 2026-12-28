@@ -968,6 +968,9 @@ class Calls extends ChangeNotifier {
     call.pending.remove(room.id);
     call._asking.remove(room.id)?.cancel();
     call.silent.remove(room.id);
+    // Сначала отказался или проспал, а потом вошёл: итог у него общий со всеми.
+    call.refused.remove(room.id);
+    call.told.remove(room.id);
     call.came.add(room.id);
     if (presentPeers.contains(room.peer) || !call.joining.add(room.id)) return;
     Timer(const Duration(seconds: 20), () {
@@ -1614,7 +1617,16 @@ class Calls extends ChangeNotifier {
   void _dismissLater(String id) {
     if (!_woken.containsKey(id)) return;
     Timer(const Duration(seconds: 3), () {
-      if (current?.id != id && _woken.containsKey(id)) _dismiss(id);
+      if (current?.id == id || !_woken.containsKey(id)) return;
+      // Человек уже нажал «Ответить», а разговор идёт: вводим его туда.
+      final going = _ongoing.values.where((c) => c.id == id).firstOrNull;
+      if (_answeredEarly == id && going != null) {
+        _woken.remove(id)?.cancel();
+        _answeredEarly = null;
+        unawaited(joinOngoing(going.room));
+        return;
+      }
+      _dismiss(id);
     });
   }
 
@@ -1868,6 +1880,9 @@ class Calls extends ChangeNotifier {
     if (current != call) return;
     await media.connect(access.url, access.token);
     if (current != call) return;
+    // Имя идёт раньше камеры: иначе вошедший долго стоит в сетке безымянным.
+    await _introduce(media);
+    if (current != call) return;
     if (!kIsWeb) await _setSpeaker(call.speaker);
     await media.localParticipant?.setMicrophoneEnabled(!_muted);
     if (current != call) return;
@@ -1895,7 +1910,7 @@ class Calls extends ChangeNotifier {
         in current?.media?.remoteParticipants.values ??
             const <lk.RemoteParticipant>[]) {
       for (final track in person.videoTrackPublications) {
-        unawaited(_away ? track.disable() : track.enable());
+        unawaited(_away ? track.disable() : track.followView());
       }
     }
   }

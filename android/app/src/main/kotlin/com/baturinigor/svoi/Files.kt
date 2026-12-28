@@ -45,6 +45,13 @@ object Files {
                 } catch (e: Exception) {
                     result.success(false)
                 }
+                // Новые эмодзи есть не в каждом телефоне. С Android 13 есть все наши.
+                "glyphs" -> result.success(
+                    if (android.os.Build.VERSION.SDK_INT >= 33) emptyList<String>()
+                    else android.graphics.Paint().let { paint ->
+                        call.argument<List<String>>("all").orEmpty().filterNot { paint.hasGlyph(it) }
+                    }
+                )
                 "open" -> result.success(open(context, path))
                 "shrink" -> try {
                     shrink(context, path, result)

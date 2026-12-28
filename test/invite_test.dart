@@ -41,4 +41,16 @@ void main() {
     expect(loginFromName('Тётя Гүлнар'), 'tetya.gulnar');
     expect(loginFromName('Igor'), 'igor');
   });
+
+  test('Заметка с адресом, логином и ключом раскладывается по полям', () {
+    const note =
+        'Свои\nАдрес сервера: dom.example\nЛогин: babushka\n'
+        'Ключ восстановления: EsTc abcd\nПароль записан отдельно';
+    expect(noteIn(note), (server: 'dom.example', login: 'babushka'));
+    expect(noteIn('Логин: anya\nАдрес сервера: dom.example:8448'), (
+      server: 'dom.example:8448',
+      login: 'anya',
+    ));
+    expect(noteIn('dom.example/abcd-1234'), isNull);
+  });
 }

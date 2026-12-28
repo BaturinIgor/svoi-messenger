@@ -1094,14 +1094,15 @@ String? quietLine(Room room) {
 Future<void> showTemporaryPassword(
   BuildContext context,
   String person,
-  String fresh,
-) async {
+  String fresh, {
+  bool own = false,
+}) async {
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (context) => AlertDialog(
       scrollable: true,
-      title: const Text('Временный пароль'),
+      title: Text(own ? 'Ваш новый пароль' : 'Временный пароль'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1121,10 +1122,13 @@ Future<void> showTemporaryPassword(
           const SizedBox(height: 4),
           SelectableText('Адрес сервера: ${person.domain}'),
           const SizedBox(height: 16),
-          const Text(
-            'Передайте лично или по телефону: пароль больше нигде не '
-            'записан. После входа его нужно сменить: «Настройки», «Мои '
-            'телефоны».',
+          Text(
+            own
+                ? 'Запишите его: больше он нигде не показан. Сменить на свой '
+                      'можно здесь же, строкой «Сменить пароль».'
+                : 'Передайте лично или по телефону: пароль больше нигде не '
+                      'записан. После входа его нужно сменить: «Настройки», '
+                      '«Мои телефоны».',
           ),
         ],
       ),
@@ -1138,7 +1142,7 @@ Future<void> showTemporaryPassword(
         ),
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Пароль передан'),
+          child: Text(own ? 'Пароль записан' : 'Пароль передан'),
         ),
       ],
     ),

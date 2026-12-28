@@ -76,13 +76,16 @@ class Outbox {
     for (final event in stuck) {
       final id = _idOf(event);
       // Вызов, который не ушёл вовремя, никому уже не нужен.
+      // «Разговор окончен» нужен и позже: без него родных зовут войти в пустой.
+      final over = event.content['over'] == true;
       if (Net.isCancelled(id) ||
-          const {
-            CallEvents.start,
-            CallEvents.join,
-            CallEvents.move,
-            CallEvents.decline,
-          }.contains(event.type)) {
+          !over &&
+              const {
+                CallEvents.start,
+                CallEvents.join,
+                CallEvents.move,
+                CallEvents.decline,
+              }.contains(event.type)) {
         await _drop(event);
         continue;
       }

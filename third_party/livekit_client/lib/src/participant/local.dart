@@ -194,7 +194,7 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
 
       Future<lk_models.TrackInfo> negotiate(AudioPublishOptions options) async {
         track.transceiver = await room.engine.createTransceiverRTCRtpSender(track, options, encodings);
-        await room.e2eeManager?.protectSender(this, track);
+        await _protectOrDrop(track);
         await room.engine.negotiate();
         return lk_models.TrackInfo();
       }
@@ -217,7 +217,7 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
           init: transceiverInit,
         );
 
-        await room.e2eeManager?.protectSender(this, track);
+        await _protectOrDrop(track);
         await room.engine.negotiate();
       }
 
@@ -518,9 +518,9 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
     return pub;
   }
 
-  /// Without the encryptor the camera must not stay in the connection: the next
+  /// Without the encryptor the camera or microphone must not stay in the connection: the next
   /// negotiation would send it to the server in the clear.
-  Future<void> _protectOrDrop(LocalVideoTrack track) async {
+  Future<void> _protectOrDrop(LocalTrack track) async {
     try {
       await room.e2eeManager?.protectSender(this, track);
     } catch (_) {
@@ -850,7 +850,23 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
           final CameraCaptureOptions captureOptions =
               cameraCaptureOptions ?? room.roomOptions.defaultCameraCaptureOptions;
           final track = await LocalVideoTrack.createCameraTrack(captureOptions);
-          return await _publishVideoTrack(track);
+          try {
+            return await _publishVideoTrack(track);
+          } catch (_) {
+            // An unpublished camera is in no list, so nothing else would stop it.
+            if (!videoTrackPublications.any((e) => e.track == track)) {
+              final sender = track.transceiver?.sender;
+              await track.stop();
+              if (sender != null) {
+                try {
+                  await room.engine.publisher?.pc.removeTrack(sender);
+                } catch (e) {
+                  logger.warning('[$objectId] rtc.removeTrack() did throw $e');
+                }
+              }
+            }
+            rethrow;
+          }
         } else if (source == TrackSource.microphone) {
           final AudioCaptureOptions captureOptions = audioCaptureOptions ?? room.roomOptions.defaultAudioCaptureOptions;
           final track = await LocalAudioTrack.create(captureOptions);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show exit;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -9,7 +10,9 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 
 import 'arrivals.dart';
 import 'calls.dart';
+import 'emoji.dart';
 import 'lock.dart';
+import 'media.dart';
 import 'phone.dart';
 import 'prefs.dart';
 import 'session.dart';
@@ -53,6 +56,12 @@ Future<void> main() async {
   // Блокировка первой узнаёт о кнопке «Назад», поэтому стартует до экрана.
   final lock = AppLock.instance.start();
   runApp(const SvoiApp());
+  unawaited(
+    Media.missingGlyphs([
+      for (final group in Emoji.groups)
+        for (final e in group) e.text,
+    ]).then((missing) => Emoji.absent = missing),
+  );
   await lock;
   await Session.instance.start(() {
     Calls.instance.listen();
@@ -339,6 +348,14 @@ class _LoadingPage extends StatelessWidget {
     return FormPage(
       children: [
         ErrorText(error),
+        // Смахивание из списка на Android приложение не закрывает: его держит
+        // служба связи.
+        if (Session.instance.restartNeeded &&
+            defaultTargetPlatform == TargetPlatform.android)
+          FilledButton(
+            onPressed: () => exit(0),
+            child: const Text('Закрыть приложение'),
+          ),
         if (!Session.instance.restartNeeded)
           FilledButton(
             onPressed: Session.instance.retrySetup,

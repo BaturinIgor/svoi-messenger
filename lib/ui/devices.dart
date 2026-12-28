@@ -51,9 +51,33 @@ class _DevicesPageState extends State<DevicesPage> {
     if (done == true && mounted) showMessage(context, 'Пароль изменён');
   }
 
+  bool _resetting = false;
+
   Future<void> _forgot() async {
     final me = Session.instance.client.userID;
-    if (me == null) return;
+    if (me == null || _resetting) return;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Выдать себе новый пароль?'),
+        content: const Text(
+          'Прежний пароль перестанет подходить. На телефонах, где вы уже '
+          'вошли, ничего не изменится.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Выдать новый'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
     if (!await AppLock.instance.confirmIfEnabled(
       'Новый пароль',
       onProblem: (text) {
@@ -62,12 +86,16 @@ class _DevicesPageState extends State<DevicesPage> {
     )) {
       return;
     }
+    if (!mounted || _resetting) return;
+    setState(() => _resetting = true);
     try {
       final fresh = await Session.instance.resetPassword(me);
-      if (mounted) await showTemporaryPassword(context, me, fresh);
+      if (mounted) await showTemporaryPassword(context, me, fresh, own: true);
     } catch (e) {
       Logs().w('Свой пароль не сбросился', e);
       if (mounted) showMessage(context, 'Не получилось. Проверьте интернет.');
+    } finally {
+      if (mounted) setState(() => _resetting = false);
     }
   }
 
@@ -146,7 +174,7 @@ class _DevicesPageState extends State<DevicesPage> {
           if (Session.instance.isAdmin)
             GroupRow(
               icon: Ic.lockReset,
-              title: 'Не помню пароль',
+              title: _resetting ? 'Подождите' : 'Не помню пароль',
               onTap: _forgot,
             ),
         ],

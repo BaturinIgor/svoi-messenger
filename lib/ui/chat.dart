@@ -194,6 +194,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _input.text = Prefs.instance.drafts[room.id] ?? '';
     _recorder.addListener(_onRecorder);
     _focus.addListener(_onFocus);
+    _pickedReady.addListener(_onPicked);
     VoicePlayer.instance.next = _nextVoice;
     _scroll.addListener(_onScroll);
     unawaited(_load());
@@ -444,7 +445,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _markRead();
       if (!far && _reloadWaiting) unawaited(_reload());
     }
-    if (_scroll.position.extentAfter < 600) {
+    // После сбоя вверху ленты стоит кнопка: не дёргаем сервер каждым кадром.
+    if (_scroll.position.extentAfter < 600 && !_historyFailed) {
       _filling = false;
       unawaited(_loadHistory());
     }
@@ -524,7 +526,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         )
         .lastOrNull;
     if (first == null) return;
-    setState(() => _firstNew = first.eventId);
+    setState(() => _firstNew = _nameOf(first));
     await _goTo(first.eventId, align: .85);
   }
 
@@ -923,6 +925,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final shot = source == ImageSource.camera;
       if (!mounted) {
         _picked[room.id] = (files, shot);
+        _pickedReady.value++;
         return;
       }
       await _offer(files, shot: shot);
@@ -949,8 +952,38 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   static bool _picking = false;
 
+  /// Стереть место съёмки не вышло: решает человек, а не приложение молча.
+  Future<bool> _sureWithPlace() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('В видео может быть место съёмки'),
+          content: const Text(
+            'Убрать его не получилось. Получатель сможет узнать, где снято '
+            'видео. Отправить всё равно?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Не отправлять'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Отправить'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
   /// Выбранное, пока человек успел уйти из чата: ждёт его возвращения.
   static final _picked = <String, (List<Picked>, bool)>{};
+
+  /// Человек мог вернуться раньше, чем снимки скачались из iCloud.
+  static final _pickedReady = ValueNotifier(0);
+
+  void _onPicked() => unawaited(_offerPicked());
 
   Future<void> _offerPicked() async {
     if (!mounted) return;
@@ -1021,7 +1054,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       preparing(files.length - i);
       try {
         final video = !asIs && isVideo(file);
-        final lighter = video ? await Media.shrink(file.path) : null;
+        final shrunk = video ? await Media.shrink(file.path) : null;
+        final lighter = shrunk?.file;
+        if (shrunk != null && shrunk.placeKept) {
+          if (!mounted || !await _sureWithPlace()) {
+            if (shot) await _rescue([file]);
+            continue;
+          }
+        }
         // Размер проверяем до чтения: большое видео не влезет в память.
         if ((await lighter?.length() ?? await file.size()) > Media.limit) {
           if (mounted) showMessage(context, 'Файл больше 95 МБ не отправить');
@@ -1436,14 +1476,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ],
           ),
         ),
-        ListTile(
-          leading: const Icon(Ic.reply),
-          title: const Text('Ответить'),
-          onTap: () {
-            Navigator.pop(sheet);
-            _startReply(event);
-          },
-        ),
+        // У неушедшего ещё нет номера: родные увидели бы ответ без цитаты.
+        if (event.status.isSent)
+          ListTile(
+            leading: const Icon(Ic.reply),
+            title: const Text('Ответить'),
+            onTap: () {
+              Navigator.pop(sheet);
+              _startReply(event);
+            },
+          ),
         if (event.messageType == MessageTypes.Text &&
             event.senderId == room.client.userID &&
             event.status.isSynced)
@@ -1589,6 +1631,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void dispose() {
     if (Phone.instance.openRoom == room.id) Phone.instance.openRoom = null;
     WidgetsBinding.instance.removeObserver(this);
+    _pickedReady.removeListener(_onPicked);
     _guard.removeListener(_onGuard);
     AppLock.instance.removeListener(_markRead);
     Session.instance.outbox.stopped.removeListener(_redraw);
@@ -1703,10 +1746,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           ),
                         ),
                         if (_panel)
-                          _EmojiPanel(
-                            onEmoji: _typeEmoji,
-                            onErase: _eraseOne,
-                            onPick: (id) => unawaited(_sendSticker(id)),
+                          _Rise(
+                            child: _EmojiPanel(
+                              onEmoji: _typeEmoji,
+                              onErase: _eraseOne,
+                              onPick: (id) => unawaited(_sendSticker(id)),
+                            ),
                           ),
                       ],
                     ),
@@ -1788,7 +1833,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                   MediaQuery.paddingOf(context) +
                                   const EdgeInsets.fromLTRB(10, 12, 10, 8),
                               itemCount:
-                                  events.length + (_loadingHistory ? 1 : 0),
+                                  events.length +
+                                  (_loadingHistory || _historyFailed ? 1 : 0),
                               // Без этого новое сообщение сбивало бы играющее
                               // голосовое и открытое фото в соседних строках.
                               findChildIndexCallback: (key) {
@@ -1798,12 +1844,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 return i < 0 ? null : i;
                               },
                               itemBuilder: (context, i) => i == events.length
-                                  ? const Padding(
-                                      padding: EdgeInsets.all(16),
-                                      child: Center(
-                                        child: CircularProgressIndicator(),
-                                      ),
-                                    )
+                                  ? _historyFailed && !_loadingHistory
+                                        ? Center(
+                                            child: TextButton.icon(
+                                              onPressed: () =>
+                                                  unawaited(_loadHistory()),
+                                              icon: const Icon(Ic.refresh),
+                                              label: const Text(
+                                                'Загрузить старые сообщения',
+                                              ),
+                                            ),
+                                          )
+                                        : const Padding(
+                                            padding: EdgeInsets.all(16),
+                                            child: Center(
+                                              child:
+                                                  CircularProgressIndicator(),
+                                            ),
+                                          )
                                   : _message(
                                       events,
                                       i,
@@ -1896,7 +1954,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (newDay) _Day(event.originServerTs),
-        if (event.eventId == _firstNew) const _NewLine(),
+        if (_nameOf(event) == _firstNew) const _NewLine(),
         _Arrive(
           key: _rowKey(event),
           animate:
@@ -1906,7 +1964,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           child: event.type == CallEvents.end
               ? _CallRow(event, onCall: _callAgain)
               : _SwipeToReply(
-                  onReply: () => _startReply(event),
+                  onReply: event.status.isSent
+                      ? () => _startReply(event)
+                      : null,
                   child: _Bubble(
                     event: event,
                     edit: _editOf(event),
@@ -2420,7 +2480,7 @@ class _ArriveState extends State<_Arrive> {
 
 /// Сдвиньте сообщение влево, чтобы ответить.
 class _SwipeToReply extends StatefulWidget {
-  final VoidCallback onReply;
+  final VoidCallback? onReply;
   final Widget child;
   const _SwipeToReply({required this.onReply, required this.child});
 
@@ -2445,7 +2505,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
   }
 
   void _finish({required bool reply}) {
-    if (reply && _shift >= _enough) widget.onReply();
+    if (reply && _shift >= _enough) widget.onReply?.call();
     setState(() {
       _dragging = false;
       _shift = 0;
@@ -2455,7 +2515,9 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
   @override
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.translucent,
-    onHorizontalDragUpdate: Prefs.instance.swipeReply ? _move : null,
+    onHorizontalDragUpdate: Prefs.instance.swipeReply && widget.onReply != null
+        ? _move
+        : null,
     onHorizontalDragEnd: (_) => _finish(reply: true),
     onHorizontalDragCancel: () => _finish(reply: false),
     child: Stack(
@@ -3813,6 +3875,29 @@ class _BesideKeyboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     height: max(0, height - MediaQuery.viewInsetsOf(context).bottom),
+    child: child,
+  );
+}
+
+/// Выезжает снизу, как клавиатура: поле ввода не прыгает за один кадр.
+class _Rise extends StatelessWidget {
+  final Widget child;
+  const _Rise({required this.child});
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220),
+    curve: Curves.easeOutCubic,
+    builder: (_, part, child) => ClipRect(
+      child: Align(
+        alignment: Alignment.topCenter,
+        heightFactor: part,
+        child: child,
+      ),
+    ),
     child: child,
   );
 }

@@ -135,9 +135,21 @@ class Prefs extends ChangeNotifier {
 
   Color get bubbleColor => bubbles[bubble];
 
+  /// Настройки не прочитались. Записать сейчас значило бы стереть имена
+  /// родных, папки и черновики пустыми значениями.
+  bool _shut = false;
+
   Future<void> load() async {
+    final String? saved;
     try {
-      final saved = await secureStore.read(key: _place);
+      saved = await secureStore.read(key: _place);
+      _shut = false;
+    } catch (_) {
+      // Хранилище ещё закрыто: телефон не разблокировали после включения.
+      _shut = true;
+      return;
+    }
+    try {
       if (saved != null) read(jsonDecode(saved) as Map<String, Object?>);
     } catch (_) {
       // Испорченная запись не повод не открыть приложение.
@@ -323,10 +335,17 @@ class Prefs extends ChangeNotifier {
   });
 
   void _save() => unawaited(
-    secureStore
-        .write(key: _place, value: jsonEncode(toJson()))
-        .catchError((Object _) {}),
+    _shut
+        ? load()
+        : secureStore
+              .write(key: _place, value: jsonEncode(toJson()))
+              .catchError((Object _) {}),
   );
+
+  /// Читает настройки ещё раз, если при запуске хранилище было закрыто.
+  Future<void> loadAgain() async {
+    if (_shut) await load();
+  }
 
   /// Черновик на вид приложения не влияет, перерисовывать нечего.
   void saveDraft(String room, String text) {
