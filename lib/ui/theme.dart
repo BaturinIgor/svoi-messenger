@@ -152,12 +152,14 @@ ThemeData buildTheme(Brightness brightness) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: dark ? const Color(0xFF1C1C1E) : Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      border: OutlineInputBorder(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      // Подпись заполненного поля остаётся внутри: на краю она разрезалась
+      // бы белым полем и серым фоном.
+      border: UnderlineInputBorder(
         borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide.none,
       ),
-      focusedBorder: OutlineInputBorder(
+      focusedBorder: _InsideBorder(
         borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide(color: scheme.primary, width: 2),
       ),
@@ -179,7 +181,8 @@ ThemeData buildTheme(Brightness brightness) {
       ),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: dark ? const Color(0xFF1C1C1E) : Colors.white,
+      // Не цвет поля ввода: иначе поле в окне не видно.
+      backgroundColor: dark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F7),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       titleTextStyle: TextStyle(
@@ -350,3 +353,26 @@ class Glass extends StatelessWidget {
     );
   }
 }
+
+/// Рамка вокруг поля, при которой подпись остаётся внутри.
+class _InsideBorder extends OutlineInputBorder {
+  const _InsideBorder({super.borderRadius, super.borderSide});
+
+  @override
+  bool get isOutline => false;
+
+  @override
+  _InsideBorder copyWith({
+    BorderSide? borderSide,
+    BorderRadius? borderRadius,
+    double? gapPadding,
+  }) => _InsideBorder(
+    borderRadius: borderRadius ?? this.borderRadius,
+    borderSide: borderSide ?? this.borderSide,
+  );
+}
+
+/// Выбранное на голубой подложке: обычный синий на ней бледнее соседей.
+Color chosenInk(ColorScheme scheme) => scheme.brightness == Brightness.dark
+    ? scheme.primary
+    : const Color(0xFF0055B8);

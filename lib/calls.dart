@@ -85,7 +85,7 @@ class ActiveCall {
     required this.callerId,
     required this.phase,
     DateTime? created,
-  }) : speaker = video,
+  }) : speaker = video || Prefs.instance.speakerFirst,
        announced = !outgoing,
        created = created ?? DateTime.now();
 }
@@ -1071,6 +1071,8 @@ class Calls extends ChangeNotifier {
     final group = !call.room.personal;
     final cellular = _cellular = await onCellular();
     Net.callOnCellular = cellular;
+    // Экономный видеозвонок идёт по любой сети как по мобильной.
+    final light = cellular || Prefs.instance.callSaver;
     // Wi-Fi может пропасть посреди разговора: приём облегчается и тогда.
     unawaited(_netWatch?.cancel());
     _netWatch = cellularChanges().listen((now) {
@@ -1089,7 +1091,7 @@ class Calls extends ChangeNotifier {
         dynacast: true,
         encryption: lk.E2EEOptions(keyProvider: keys),
         defaultCameraCaptureOptions: lk.CameraCaptureOptions(
-          params: cellular
+          params: light
               ? lk.VideoParametersPresets.h540_169
               : lk.VideoParametersPresets.h720_169,
         ),
@@ -1102,17 +1104,17 @@ class Calls extends ChangeNotifier {
           // Мобильная сеть копит лишнее в очереди, и опаздывает уже всё,
           // включая голос. Поэтому там картинка заметно легче.
           videoEncoding: lk.VideoEncoding(
-            maxBitrate: cellular
+            maxBitrate: light
                 ? 800 * 1000
                 : (group ? 1200 * 1000 : 1800 * 1000),
-            maxFramerate: cellular ? 24 : 30,
+            maxFramerate: light ? 24 : 30,
           ),
           // Маленький поток идёт рядом с большим: его получит тот, у кого
           // слабая связь, а хорошая картинка у остальных не пострадает.
           simulcast: true,
           videoSimulcastLayers: [
             lk.VideoParametersPresets.h180_169,
-            if (!cellular) lk.VideoParametersPresets.h360_169,
+            if (!light) lk.VideoParametersPresets.h360_169,
           ],
           degradationPreference: lk.DegradationPreference.balanced,
         ),
@@ -1511,7 +1513,7 @@ class Calls extends ChangeNotifier {
     // очередь, и опаздывать начинает голос.
     final cap = _lightMine
         ? 300 * 1000
-        : _fullOk
+        : _fullOk && !Prefs.instance.callSaver
         ? null
         : 800 * 1000;
     final sender = call

@@ -25,6 +25,28 @@ void main() {
     },
   );
 
+  test('сброс возвращает вид, но не трогает имена и папки', () {
+    final prefs = Prefs.instance
+      ..read({
+        'corner': 2,
+        'askCall': 9,
+        'row': ['👍', 'x', '🎉', '🙏'],
+        'reaction': '',
+      })
+      ..nicknames = {'@olga:дом': 'Мама'};
+    expect(prefs.corner, 2);
+    expect(prefs.askCall, 0);
+    expect(prefs.reactionRow, ['👍', '🎉', '🙏']);
+    expect(prefs.quickReaction, '');
+    prefs.toggleReaction('👍');
+    expect(prefs.reactionRow, hasLength(3));
+    prefs.reset();
+    expect(prefs.corner, 0);
+    expect(prefs.quickReaction, '❤️');
+    expect(prefs.reactionRow, Prefs.reactions);
+    expect(prefs.nicknames, {'@olga:дом': 'Мама'});
+  });
+
   test('считается последняя реакция человека, пустая её убирает', () {
     final result = Reactions.collect([
       (sender: 'mama', target: 'a', emoji: '👍'),

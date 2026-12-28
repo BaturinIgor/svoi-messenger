@@ -472,7 +472,7 @@ class TrustBanner extends StatelessWidget {
                   changed == null
                       ? 'Я знаю этого человека'
                       : mine
-                      ? 'Это был я'
+                      ? 'Это мой вход'
                       : 'Спросили, всё в порядке',
                 ),
               ),

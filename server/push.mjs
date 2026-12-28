@@ -153,7 +153,8 @@ async function notify({ notification: n }) {
     (n.devices ?? []).map(async ({ pushkey, data }) => {
       if (!isToken(pushkey)) return rejected.push(pushkey);
       const aps = { badge: unread };
-      const loud = Boolean(n.event_id) && !isQuiet(pushkey, n.room_id);
+      // О пропущенном звонке говорим и в чате «Без звука».
+      const loud = Boolean(n.event_id) && (isMissedCall(n) || !isQuiet(pushkey, n.room_id));
       if (loud) {
         const name = data?.names ? n.sender_display_name : undefined;
         const group = data?.names ? n.room_name : undefined;

@@ -265,7 +265,8 @@ class Phone {
   Future<String?> test({required bool call}) async {
     testAnswered.value = false;
     await look();
-    if (trouble.value case final String trouble) return trouble;
+    // Экономия заряда проверке не мешает: о ней скажет подпись.
+    if (trouble.value == 'off') return 'off';
     if (android) {
       await Future<void>.delayed(const Duration(seconds: 5));
       if (call) {

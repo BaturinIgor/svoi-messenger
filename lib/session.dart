@@ -54,6 +54,14 @@ class WrongKey extends UserError {
 /// Ключ восстановления из вставленного текста. Его сохраняют вместе с
 /// подписью, поэтому сам ключ ищем внутри заметки.
 String recoveryKeyIn(String text) {
+  // Карточка нумерует группы, и на бумагу их переписывают вместе с номерами.
+  final groups = RegExp(
+    r'(?<!\S)(\d{1,2})[.):]?\s+([1-9A-HJ-NP-Za-km-z]{4})(?!\S)',
+  ).allMatches(text).toList();
+  if (groups.length == 12 &&
+      groups.indexed.every((g) => g.$2.group(1) == '${g.$1 + 1}')) {
+    return groups.map((g) => g.group(2)).join();
+  }
   final found = RegExp(r'Es(?:\s*[1-9A-HJ-NP-Za-km-z]){46}').firstMatch(text);
   return (found?.group(0) ?? text).replaceAll(RegExp(r'\s'), '');
 }
@@ -431,7 +439,10 @@ class Session extends ChangeNotifier {
     try {
       await client.login(
         LoginType.mLoginPassword,
-        identifier: AuthenticationUserIdentifier(user: login),
+        // Приложение показывает логин с «@», так его и переписывают.
+        identifier: AuthenticationUserIdentifier(
+          user: login.trim().replaceFirst('@', '').split(':').first,
+        ),
         password: password,
         initialDeviceDisplayName: _deviceName,
         refreshToken: false,
@@ -451,7 +462,10 @@ class Session extends ChangeNotifier {
     try {
       await client.login(
         LoginType.mLoginPassword,
-        identifier: AuthenticationUserIdentifier(user: login),
+        // Приложение показывает логин с «@», так его и переписывают.
+        identifier: AuthenticationUserIdentifier(
+          user: login.trim().replaceFirst('@', '').split(':').first,
+        ),
         password: password,
         initialDeviceDisplayName: _deviceName,
         refreshToken: false,
@@ -566,6 +580,7 @@ class Session extends ChangeNotifier {
       }
       await secureStore.delete(key: _recoveryKey);
       await secureStore.delete(key: _keyConfirmed);
+      Prefs.instance.forgetPerson();
       await guard.forget();
     }
     final parked = await secureStore.read(key: '$_recoveryKey $me');
@@ -876,7 +891,11 @@ class Session extends ChangeNotifier {
         Logs().w('Не всё стёрлось', e);
       }
     }
-    Prefs.instance.forgetPerson();
+    // Отключил сервер, а войдёт снова тот же человек: его папки и имена
+    // родных остаются, недописанное стирается.
+    kept
+        ? Prefs.instance.change(() => Prefs.instance.drafts = {})
+        : Prefs.instance.forgetPerson();
     recoveryKey = null;
     keyPending = false;
     setupError = null;
@@ -1241,6 +1260,9 @@ class Session extends ChangeNotifier {
 class _Seen with WidgetsBindingObserver {
   _Seen(this._client) {
     _set(WidgetsBinding.instance.lifecycleState);
+    Prefs.instance.addListener(
+      () => _set(WidgetsBinding.instance.lifecycleState),
+    );
   }
   final Client _client;
 
@@ -1253,6 +1275,8 @@ class _Seen with WidgetsBindingObserver {
     final hidden = state == null
         ? !kIsWeb && defaultTargetPlatform == TargetPlatform.android
         : state != AppLifecycleState.resumed;
-    _client.syncPresence = hidden ? PresenceType.offline : null;
+    _client.syncPresence = hidden || !Prefs.instance.showOnline
+        ? PresenceType.offline
+        : null;
   }
 }

@@ -8,6 +8,10 @@ void main() {
     expect(plain.length, 48);
     expect(recoveryKeyIn('Ключ восстановления «Свои»:\n$key\n'), plain);
     expect(recoveryKeyIn(' $key '), plain);
+    final numbered = [
+      for (final (i, part) in key.split(' ').indexed) '${i + 1} $part',
+    ].join('\n');
+    expect(recoveryKeyIn(numbered), plain);
     expect(recoveryKeyIn('не ключ'), 'неключ');
   });
 }

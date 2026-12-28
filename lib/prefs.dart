@@ -43,11 +43,62 @@ class Prefs extends ChangeNotifier {
   ];
   static const reactions = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
 
+  /// Из чего можно собрать свой ряд реакций.
+  static const allReactions = [
+    ...reactions,
+    '🥰', '😍', '😘', '🤗', '😊', '🎉', //
+    '👏', '🙏', '💪', '👌', '👎', '🤔',
+    '😱', '😡', '😭', '🤣', '💐', '☕',
+  ];
+  static const rowLimit = 6;
+
+  /// Скругление сообщений: круглые, мягкие, строгие.
+  static const corners = [19.0, 12.0, 6.0];
+
+  /// Что считать ночью у родных: с какого и до какого часа.
+  static const nights = [(22, 8), (23, 7), (0, 6)];
+
   ThemeMode theme = ThemeMode.system;
   int bubble = 0;
   bool picture = true;
   double textScale = 1;
+
+  /// Реакция двойным касанием. Пустая строка: двойное касание выключено.
   String quickReaction = reactions.first;
+  List<String> reactionRow = reactions;
+  bool boldText = false;
+
+  /// Без движения на экране: кого-то анимации укачивают.
+  bool calm = false;
+  int corner = 0;
+  bool denseList = false;
+  bool listPreview = true;
+
+  /// Раздел, который открывается первым.
+  int startTab = 0;
+  bool enterSends = false;
+  bool swipeReply = true;
+  bool cameraButton = true;
+
+  /// «Дошло до телефона» и «Прочитано» словами под последним сообщением.
+  bool statusWords = true;
+  bool touch = true;
+
+  /// Загрузка фото в ленте: 0 всегда, 1 только по Wi-Fi, 2 по касанию.
+  int photoLoad = 0;
+
+  /// Отправка фото: 0 экономно, 1 обычное, 2 лучшее.
+  int photoQuality = 1;
+
+  /// Вопрос перед звонком: 0 ночью у родных, 1 всегда, 2 никогда. Перед
+  /// звонком всей группе вопрос есть при любом выборе.
+  int askCall = 0;
+  int night = 1;
+  bool callSaver = false;
+  bool speakerFirst = false;
+
+  /// Видят ли родные «в сети» и когда я заходил.
+  bool showOnline = true;
   bool showRead = true;
   bool showTyping = true;
 
@@ -103,7 +154,34 @@ class Prefs extends ChangeNotifier {
     bubble = take('bubble', 0, (int i) => i >= 0 && i < bubbles.length);
     picture = take('picture', true);
     textScale = take<num>('text', 1, (v) => v >= .8 && v <= 1.6).toDouble();
-    quickReaction = take('reaction', reactions.first, reactions.contains);
+    quickReaction = take(
+      'reaction',
+      reactions.first,
+      (String e) => e.isEmpty || allReactions.contains(e),
+    );
+    final row = take<List<Object?>>(
+      'row',
+      const [],
+    ).whereType<String>().where(allReactions.contains).toSet().take(rowLimit);
+    reactionRow = row.isEmpty ? reactions : row.toList();
+    boldText = take('bold', false);
+    calm = take('calm', false);
+    corner = take('corner', 0, (int i) => i >= 0 && i < corners.length);
+    denseList = take('dense', false);
+    listPreview = take('preview', true);
+    startTab = take('tab', 0, (int i) => i >= 0 && i < 3);
+    enterSends = take('enter', false);
+    swipeReply = take('swipe', true);
+    cameraButton = take('camera', true);
+    statusWords = take('words', true);
+    touch = take('touch', true);
+    photoLoad = take('photoLoad', 0, (int i) => i >= 0 && i < 3);
+    photoQuality = take('photoQuality', 1, (int i) => i >= 0 && i < 3);
+    askCall = take('askCall', 0, (int i) => i >= 0 && i < 3);
+    night = take('night', 1, (int i) => i >= 0 && i < nights.length);
+    callSaver = take('callSaver', false);
+    speakerFirst = take('speaker', false);
+    showOnline = take('online', true);
     showRead = take('read', true);
     showTyping = take('typing', true);
     showTime = take('time', true);
@@ -166,6 +244,25 @@ class Prefs extends ChangeNotifier {
     'picture': picture,
     'text': textScale,
     'reaction': quickReaction,
+    'row': reactionRow,
+    'bold': boldText,
+    'calm': calm,
+    'corner': corner,
+    'dense': denseList,
+    'preview': listPreview,
+    'tab': startTab,
+    'enter': enterSends,
+    'swipe': swipeReply,
+    'camera': cameraButton,
+    'words': statusWords,
+    'touch': touch,
+    'photoLoad': photoLoad,
+    'photoQuality': photoQuality,
+    'askCall': askCall,
+    'night': night,
+    'callSaver': callSaver,
+    'speaker': speakerFirst,
+    'online': showOnline,
     'read': showRead,
     'typing': showTyping,
     'time': showTime,
@@ -189,6 +286,34 @@ class Prefs extends ChangeNotifier {
     notifyListeners();
     _save();
   }
+
+  /// Личные записи человека: к виду и поведению приложения не относятся.
+  static const _personal = {
+    'stickers', 'emoji', 'drafts', 'quiet', 'quietSoft', //
+    'inviteNames', 'nicknames', 'folders',
+  };
+
+  /// Все настройки как в новом приложении. Имена, папки и черновики остаются.
+  void reset() => change(
+    () => read({
+      for (final MapEntry(:key, :value) in toJson().entries)
+        if (_personal.contains(key)) key: value,
+    }),
+  );
+
+  void toggleReaction(String emoji) => change(() {
+    if (reactionRow.contains(emoji)) {
+      // Меньше трёх в ряду незачем: проще выбрать другую.
+      if (reactionRow.length > 3) {
+        reactionRow = [...reactionRow.where((e) => e != emoji)];
+      }
+    } else {
+      reactionRow = [
+        ...reactionRow.skip(reactionRow.length < rowLimit ? 0 : 1),
+        emoji,
+      ];
+    }
+  });
 
   void _save() => unawaited(
     secureStore

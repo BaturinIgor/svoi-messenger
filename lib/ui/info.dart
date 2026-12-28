@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../personal.dart';
+import '../phone.dart';
 import '../prefs.dart';
 import '../quiet.dart';
 import '../lock.dart';
@@ -13,6 +14,7 @@ import '../arrivals.dart';
 import '../calls.dart';
 import '../session.dart';
 import 'attachments.dart';
+import 'chat.dart' show openChat;
 import 'crop.dart';
 import 'photo.dart';
 import 'glass.dart';
@@ -260,7 +262,7 @@ class _InfoPageState extends State<InfoPage> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Я передал'),
+              child: const Text('Пароль передан'),
             ),
           ],
         ),
@@ -332,6 +334,12 @@ class _InfoPageState extends State<InfoPage> {
                   SliverToBoxAdapter(
                     child: Panel(
                       children: [
+                        ListTile(
+                          leading: const Icon(Icons.edit_rounded),
+                          title: const Text('Назвать по-своему'),
+                          subtitle: const Text('Имя увидите только вы'),
+                          onTap: () => _nickname(peer),
+                        ),
                         if (Prefs.instance.nicknames[peer] != null)
                           _Fact(
                             'имя для остальных',
@@ -352,8 +360,12 @@ class _InfoPageState extends State<InfoPage> {
                         if (Session.instance.isAdmin)
                           ListTile(
                             leading: const Icon(Icons.lock_reset_rounded),
-                            title: const Text('Сбросить пароль'),
-                            subtitle: const Text('Если человек его забыл'),
+                            title: const Text(
+                              'Забыт пароль или потерян телефон',
+                            ),
+                            subtitle: const Text(
+                              'Новый пароль, можно отключить телефоны',
+                            ),
                             onTap: () => _resetPassword(peer, name),
                           ),
                       ],
@@ -428,7 +440,7 @@ class _InfoPageState extends State<InfoPage> {
     required bool canEdit,
     required bool muted,
   }) {
-    final (light, strong) = Avatar.toneOf(name);
+    final (light, strong) = Avatar.toneOf(peer ?? room.id);
     const pale = Color(0xF2FFFFFF);
     const glass = Color(0x29FFFFFF);
     return DecoratedBox(
@@ -485,7 +497,12 @@ class _InfoPageState extends State<InfoPage> {
                       shape: BoxShape.circle,
                       color: Color(0x59FFFFFF),
                     ),
-                    child: Avatar(name: name, photo: room.avatar, size: 116),
+                    child: Avatar(
+                      id: peer ?? room.id,
+                      name: name,
+                      photo: room.avatar,
+                      size: 116,
+                    ),
                   ),
                 ),
               ),
@@ -516,7 +533,10 @@ class _InfoPageState extends State<InfoPage> {
                     _Action(
                       Icons.chat_bubble_rounded,
                       'Чат',
-                      () => Navigator.maybePop(context),
+                      // Карточку открывают и из группы: там под ней другой чат.
+                      () => Phone.instance.openRoom == room.id
+                          ? Navigator.maybePop(context)
+                          : openChat(context, room),
                     ),
                     _Action(
                       Icons.call_rounded,
@@ -759,7 +779,10 @@ class _Cell extends StatelessWidget {
 class PresenceText extends StatefulWidget {
   final String person;
   final Color? color;
-  const PresenceText(this.person, {super.key, this.color});
+
+  /// В шапке чата: только главное, в одну строку.
+  final bool short;
+  const PresenceText(this.person, {super.key, this.color, this.short = false});
 
   @override
   State<PresenceText> createState() => _PresenceTextState();
@@ -804,9 +827,19 @@ class _PresenceTextState extends State<PresenceText> {
     builder: (context, _) {
       final clock = Arrivals.instance.clockOf(widget.person);
       final line = presenceLine(_presence);
+      final there = clock == null ? null : 'там ${shortClock(clock)}';
+      final big = MediaQuery.textScalerOf(context).scale(10) > 13;
       return Text(
-        clock == null ? line : 'там ${shortClock(clock)} · $line',
-        maxLines: 1,
+        // В шапке чата места на одно: кто в сети, тот не спит, и время
+        // не нужно.
+        widget.short
+            ? (line == 'в сети' ? line : there ?? line)
+            : there == null
+            ? line
+            : big
+            ? '$there\n$line'
+            : '$there · $line',
+        maxLines: widget.short || !big ? 1 : 2,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 14,
@@ -829,17 +862,92 @@ String presenceLine(CachedPresence? presence) {
   return day == 'сегодня' ? 'был(а) в $time' : 'был(а) $day в $time';
 }
 
-/// Звонок из шапки чата и из карточки. В группе телефоны зазвонят у всех,
-/// поэтому один промах пальцем не должен поднимать всю семью: сначала вопрос.
+/// Кого уже решились будить: второй раз за ночь не спрашиваем.
+final _woken = <String, DateTime>{};
+
+/// Похоже ли, что родной сейчас не спит: он в сети или только что писал.
+Future<bool> _awake(Room room, String peer) async {
+  bool recent(DateTime? at) =>
+      at != null && DateTime.now().difference(at).inMinutes < 10;
+  final last = room.lastEvent;
+  if (last?.senderId == peer && recent(last!.originServerTs)) return true;
+  try {
+    final now = await room.client
+        .fetchCurrentPresence(UserId(peer))
+        .timeout(const Duration(seconds: 1));
+    return now.presence == PresenceType.online ||
+        recent(now.lastActiveTimestamp);
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Звонок из шапки чата, карточки и списков. В группе телефоны зазвонят у
+/// всех, поэтому один промах пальцем не должен поднимать всю семью. Вопрос
+/// перед обычным звонком человек настраивает сам.
 Future<void> startCall(
   BuildContext context,
   Room room, {
   required bool video,
 }) async {
-  // В группе уже разговаривают: это вход в разговор, никто не зазвонит.
-  if (!room.personal && Calls.instance.ongoingIn(room) == null) {
-    final people = (room.summary.mJoinedMemberCount ?? 1) - 1;
-    final sure = await showModalBottomSheet<bool>(
+  // Разговор уже идёт: это вход в него, никто не зазвонит.
+  if (Calls.instance.ongoingIn(room) == null) {
+    final ask = Prefs.instance.askCall;
+    final peer = room.peer;
+    if (!room.personal) {
+      final people = (room.summary.mJoinedMemberCount ?? 1) - 1;
+      if (!await _sureToCall(
+        context,
+        title: video ? 'Позвонить всем по видео?' : 'Позвонить всем?',
+        text:
+            'Телефон зазвонит у каждого в чате '
+            '«${room.getLocalizedDisplayname()}»: ${_ringCount(people)}.',
+        button: 'Позвонить всем',
+        video: video,
+      )) {
+        return;
+      }
+    } else if (peer != null && ask != 2) {
+      final clock = Arrivals.instance.clockOf(peer);
+      final woken = _woken[peer];
+      final night =
+          clock != null &&
+          Arrivals.isNight(clock) &&
+          (woken == null || DateTime.now().difference(woken).inHours >= 8) &&
+          !await _awake(room, peer);
+      if (!context.mounted) return;
+      if (night || ask == 1) {
+        if (!await _sureToCall(
+          context,
+          title: night
+              ? 'Там сейчас ${shortClock(clock)}'
+              : video
+              ? 'Позвонить по видео?'
+              : 'Позвонить?',
+          text: night
+              ? '${roomTitle(room)}: возможно, спит. Телефон зазвонит в '
+                    'полный звук.'
+              : roomTitle(room),
+          button: night ? 'Всё равно позвонить' : 'Позвонить',
+          video: video,
+        )) {
+          return;
+        }
+        if (night) _woken[peer] = DateTime.now();
+      }
+    }
+  }
+  await Calls.instance.start(room, video: video);
+}
+
+Future<bool> _sureToCall(
+  BuildContext context, {
+  required String title,
+  required String text,
+  required String button,
+  required bool video,
+}) async =>
+    await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -848,7 +956,7 @@ Future<void> startCall(
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
             child: Text(
-              video ? 'Позвонить всем по видео?' : 'Позвонить всем?',
+              title,
               textAlign: TextAlign.center,
               style: headline.copyWith(fontSize: 20),
             ),
@@ -856,7 +964,7 @@ Future<void> startCall(
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
             child: Text(
-              'Телефон зазвонит у каждого в чате «${room.getLocalizedDisplayname()}»: ${_ringCount(people)}.',
+              text,
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 16, height: 1.35),
             ),
@@ -866,7 +974,7 @@ Future<void> startCall(
             child: FilledButton.icon(
               onPressed: () => Navigator.pop(sheet, true),
               icon: Icon(video ? Icons.videocam_rounded : Icons.call_rounded),
-              label: const Text('Позвонить всем'),
+              label: Text(button),
             ),
           ),
           Padding(
@@ -878,60 +986,8 @@ Future<void> startCall(
           ),
         ],
       ),
-    );
-    if (sure != true) return;
-  } else if (room.peer case final peer?) {
-    // Дома день, а у родных уже ночь: телефон зазвонит в полный звук.
-    final clock = Arrivals.instance.clockOf(peer);
-    if (clock != null &&
-        Arrivals.isNight(clock) &&
-        Calls.instance.ongoingIn(room) == null) {
-      final sure = await showModalBottomSheet<bool>(
-        context: context,
-        showDragHandle: true,
-        isScrollControlled: true,
-        builder: (sheet) => SheetBody(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
-              child: Text(
-                'Там сейчас ${shortClock(clock)}',
-                textAlign: TextAlign.center,
-                style: headline.copyWith(fontSize: 20),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-              child: Text(
-                '${roomTitle(room)}: возможно, спит. Телефон '
-                'зазвонит в полный звук.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 16, height: 1.35),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: FilledButton.icon(
-                onPressed: () => Navigator.pop(sheet, true),
-                icon: Icon(video ? Icons.videocam_rounded : Icons.call_rounded),
-                label: const Text('Всё равно позвонить'),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: TextButton(
-                onPressed: () => Navigator.pop(sheet, false),
-                child: const Text('Не звонить'),
-              ),
-            ),
-          ],
-        ),
-      );
-      if (sure != true) return;
-    }
-  }
-  await Calls.instance.start(room, video: video);
-}
+    ) ??
+    false;
 
 String _ringCount(int n) {
   final last = n % 10, tens = n % 100;
@@ -998,7 +1054,7 @@ Future<void> toggleQuiet(BuildContext context, Room room) async {
   if (context.mounted && Quiet.needsOpening(room)) {
     showMessage(
       context,
-      'Звук вернётся, когда вы откроете «Свои» после срока.',
+      'Звук сам не включится: когда срок выйдет, откройте «Свои».',
     );
   }
 }

@@ -5,9 +5,11 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../call_stats.dart' show onCellular;
 import '../personal.dart';
 import '../net.dart';
 import '../photos.dart';
+import '../prefs.dart';
 import '../session.dart';
 import 'attachments.dart';
 import 'forward.dart';
@@ -342,6 +344,7 @@ class SendingMark extends StatelessWidget {
     button: true,
     label: 'Отправляется. Отменить',
     excludeSemantics: true,
+    onTap: () => unawaited(_ask(context)),
     child: Material(
       color: const Color(0x8C000000),
       shape: const CircleBorder(),
@@ -374,6 +377,10 @@ class SendingMark extends StatelessWidget {
   );
 }
 
+class _OnHold implements Exception {
+  const _OnHold();
+}
+
 /// Фото расшифровывается на телефоне; в ленте показывается уменьшенная копия.
 class Photo extends StatefulWidget {
   final Event event;
@@ -387,11 +394,22 @@ class Photo extends StatefulWidget {
 class _PhotoState extends State<Photo> {
   late Future<Uint8List> _bytes = _load();
 
-  Future<Uint8List> _load() =>
-      Photos.load(widget.event, small: widget.preview).catchError((Object e) {
-        Logs().w('Фото не открылось', e);
-        throw e;
-      });
+  Future<Uint8List> _load({bool asked = false}) async {
+    if (!asked && widget.preview && await _onHold()) throw const _OnHold();
+    try {
+      return await Photos.load(widget.event, small: widget.preview);
+    } catch (e) {
+      Logs().w('Фото не открылось', e);
+      rethrow;
+    }
+  }
+
+  /// Человек бережёт интернет: чужое фото ждёт касания.
+  Future<bool> _onHold() async =>
+      Prefs.instance.photoLoad != 0 &&
+      widget.event.hasAttachment &&
+      Photos.cached(widget.event, small: true) == null &&
+      (Prefs.instance.photoLoad == 2 || await onCellular());
 
   @override
   Widget build(BuildContext context) {
@@ -406,9 +424,15 @@ class _PhotoState extends State<Photo> {
         if (bytes == null && snapshot.hasError) {
           return Center(
             child: TextButton.icon(
-              onPressed: () => setState(() => _bytes = _load()),
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Загрузить ещё раз'),
+              onPressed: () => setState(() => _bytes = _load(asked: true)),
+              icon: Icon(
+                snapshot.error is _OnHold
+                    ? Icons.download_rounded
+                    : Icons.refresh_rounded,
+              ),
+              label: Text(
+                snapshot.error is _OnHold ? 'Показать' : 'Загрузить ещё раз',
+              ),
             ),
           );
         }

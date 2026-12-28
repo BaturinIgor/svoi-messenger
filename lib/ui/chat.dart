@@ -29,6 +29,7 @@ import '../quiet.dart';
 import '../reactions.dart';
 import '../session.dart';
 import '../stickers.dart';
+import '../touch.dart';
 import '../voice.dart';
 import 'attachments.dart';
 import 'chats.dart' show ConnectionLine;
@@ -101,7 +102,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (send) {
       unawaited(_sendVoice());
     } else {
-      unawaited(HapticFeedback.mediumImpact());
+      unawaited(Touch.medium());
       unawaited(_recorder.cancel());
       showMessage(context, 'Запись удалена');
     }
@@ -399,7 +400,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _onScroll() {
-    final far = _scroll.position.pixels > 320;
+    final far = _scroll.position.pixels > 100;
     if (far != _farDown) {
       setState(() => _farDown = far);
       _markRead();
@@ -585,11 +586,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
-  /// Сколько верхних (новых) событий собеседники ещё не прочитали.
+  /// Сколько верхних (новых) событий собеседники ещё не прочитали. В группе
+  /// прочитанным считается то, что открыли все.
   int _readFrom(List<Event> events) {
     final others = room.receiptState.global.otherUsers.values;
-    if (others.isEmpty) return events.length;
-    final latest = others.map((r) => r.ts).reduce((a, b) => a > b ? a : b);
+    if (others.length < othersIn(room) || others.isEmpty) return events.length;
+    final times = others.map((r) => r.ts);
+    final latest = room.personal ? times.reduce(max) : times.reduce(min);
     final byTime = events.indexWhere(
       (e) => e.originServerTs.millisecondsSinceEpoch <= latest,
     );
@@ -701,6 +704,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// Панель эмодзи стоит на месте клавиатуры: поле ввода видно всё время.
   bool _panel = false;
 
+  /// Касание или движение по ленте убирает панель, как и клавиатуру.
+  void _closePanel() {
+    if (_panel) setState(() => _panel = false);
+  }
+
   void _togglePanel() {
     if (_panel) return _focus.requestFocus();
     _focus.unfocus();
@@ -721,7 +729,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       together ?? [event],
       _reactions(),
     )[room.client.userID];
-    unawaited(HapticFeedback.lightImpact());
+    unawaited(Touch.light());
     _ReactionRow.justPut = (emoji, DateTime.now());
     await Reactions.send(
       room,
@@ -793,6 +801,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return showMessage(context, 'Сначала завершите звонок');
     }
     final picker = ImagePicker();
+    final (side, quality) = const [
+      (1280.0, 75),
+      (2048.0, 85),
+      (4096.0, 92),
+    ][Prefs.instance.photoQuality];
     try {
       final picked = switch (source) {
         ImageSource.camera => [
@@ -803,15 +816,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 )
               : await picker.pickImage(
                   source: source,
-                  maxWidth: 2048,
-                  maxHeight: 2048,
-                  imageQuality: 85,
+                  maxWidth: side,
+                  maxHeight: side,
+                  imageQuality: quality,
                 ),
         ],
         ImageSource.gallery => await picker.pickMultipleMedia(
-          maxWidth: 2048,
-          maxHeight: 2048,
-          imageQuality: 85,
+          maxWidth: side,
+          maxHeight: side,
+          imageQuality: quality,
           limit: 30,
         ),
       };
@@ -874,6 +887,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }) async {
     if (files.isEmpty) return;
     if (!await _check()) {
+      // Снятое ждёт только в памяти: закроют приложение, и второго
+      // экземпляра нет.
+      if (shot) await _rescue(files, 'Сохранено в галерею');
       return _keep(
         (page) =>
             page._sendFiles(files, asIs: asIs, caption: caption, shot: shot),
@@ -989,7 +1005,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     await VoicePlayer.instance.stop();
     try {
       if (await _recorder.start()) {
-        unawaited(HapticFeedback.mediumImpact());
+        unawaited(Touch.medium());
       } else if (mounted) {
         showMessage(context, 'Разрешите микрофон в настройках телефона');
       }
@@ -1275,7 +1291,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
           child: Row(
             children: [
-              for (final emoji in Prefs.reactions)
+              for (final emoji in Prefs.instance.reactionRow)
                 Expanded(
                   child: InkWell(
                     customBorder: const CircleBorder(),
@@ -1398,10 +1414,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             },
           ),
         if (event.senderId == room.client.userID)
+          if (_together(event) case final album
+              when album.length > 1 && album.every((e) => e.status.isSent))
+            ListTile(
+              leading: const Icon(Icons.delete_sweep_outlined),
+              title: Text('Удалить весь альбом у всех: ${album.length}'),
+              onTap: () async {
+                Navigator.pop(sheet);
+                if (!await _sureToDelete()) return;
+                try {
+                  for (final picture in album) {
+                    await picture.redactEvent();
+                  }
+                } catch (_) {
+                  if (mounted) showMessage(context, 'Удалилось не всё');
+                }
+              },
+            ),
+        if (event.senderId == room.client.userID)
           ListTile(
             leading: const Icon(Icons.delete_outline_rounded),
             title: Text(
-              event.status.isSent ? 'Удалить у всех' : 'Не отправлять',
+              !event.status.isSent
+                  ? 'Не отправлять'
+                  : _together(event).length > 1
+                  ? 'Удалить только этот снимок'
+                  : 'Удалить у всех',
             ),
             onTap: () async {
               Navigator.pop(sheet);
@@ -1463,7 +1501,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ? 0
         : -1;
     return PopScope(
-      canPop: !_recorder.active && !_panel,
+      // На Android «Назад» сначала убирает панель, как клавиатуру.
+      canPop: !_recorder.active && !(_panel && Phone.android),
       onPopInvokedWithResult: (popped, _) {
         if (popped) return;
         if (_recorder.active) {
@@ -1588,40 +1627,51 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 : Builder(
                     builder: (context) => Stack(
                       children: [
-                        ListView.builder(
-                          controller: _scroll,
-                          reverse: true,
-                          // На iPhone нет кнопки «назад»: клавиатуру убирает
-                          // движение по ленте, как в привычных мессенджерах.
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding:
-                              MediaQuery.paddingOf(context) +
-                              const EdgeInsets.fromLTRB(10, 12, 10, 8),
-                          itemCount: events.length + (_loadingHistory ? 1 : 0),
-                          // Без этого новое сообщение сбивало бы играющее
-                          // голосовое и открытое фото в соседних строках.
-                          findChildIndexCallback: (key) {
-                            final i = events.indexWhere(
-                              (e) => _keyOf(e) == key,
-                            );
-                            return i < 0 ? null : i;
+                        NotificationListener<ScrollStartNotification>(
+                          onNotification: (start) {
+                            if (start.dragDetails != null) _closePanel();
+                            return false;
                           },
-                          itemBuilder: (context, i) => i == events.length
-                              ? const Padding(
-                                  padding: EdgeInsets.all(16),
-                                  child: Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
-                                )
-                              : _message(
-                                  events,
-                                  i,
-                                  readFrom,
-                                  newestMine,
-                                  reactions,
-                                  albums,
-                                ),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: _closePanel,
+                            child: ListView.builder(
+                              controller: _scroll,
+                              reverse: true,
+                              // На iPhone нет кнопки «назад»: клавиатуру убирает
+                              // движение по ленте, как в привычных мессенджерах.
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding:
+                                  MediaQuery.paddingOf(context) +
+                                  const EdgeInsets.fromLTRB(10, 12, 10, 8),
+                              itemCount:
+                                  events.length + (_loadingHistory ? 1 : 0),
+                              // Без этого новое сообщение сбивало бы играющее
+                              // голосовое и открытое фото в соседних строках.
+                              findChildIndexCallback: (key) {
+                                final i = events.indexWhere(
+                                  (e) => _keyOf(e) == key,
+                                );
+                                return i < 0 ? null : i;
+                              },
+                              itemBuilder: (context, i) => i == events.length
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(16),
+                                      child: Center(
+                                        child: CircularProgressIndicator(),
+                                      ),
+                                    )
+                                  : _message(
+                                      events,
+                                      i,
+                                      readFrom,
+                                      newestMine,
+                                      reactions,
+                                      albums,
+                                    ),
+                            ),
+                          ),
                         ),
                         Positioned(
                           top: MediaQuery.paddingOf(context).top + 8,
@@ -1724,9 +1774,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     read: i >= readFrom,
                     reached:
                         event.status.isSent &&
-                        Arrivals.instance
-                            .reached(room.id, event.originServerTs)
-                            .isNotEmpty,
+                        everyone(room, reachedIn(room, event.originServerTs)),
                     joined: older != null && sameGroup(older, event),
                     last: i == 0 || !sameGroup(events[i - 1], event),
                     showName: !room.personal,
@@ -1742,18 +1790,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 ),
         ),
         if (i == newestMine &&
+            Prefs.instance.statusWords &&
             event.type != CallEvents.end &&
             event.status.isSent)
           Padding(
             padding: const EdgeInsets.only(top: 3, right: 12),
             child: Align(
               alignment: Alignment.centerRight,
-              child: _Pill(
-                child: Text(
-                  _fate(event, read: i >= readFrom),
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: Theme.of(context).colorScheme.onSurface,
+              // В группе касание показывает имена.
+              child: GestureDetector(
+                onTap: room.personal ? null : () => _openMenu(event),
+                child: _Pill(
+                  child: Text(
+                    _fate(event),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
                   ),
                 ),
               ),
@@ -1765,10 +1818,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// Что стало с последним своим сообщением. Словами: две одинаковые галочки
   /// разной яркости сами себя не объясняют.
-  String _fate(Event event, {required bool read}) {
-    if (read) return 'Прочитано';
-    final reached = Arrivals.instance.reached(room.id, event.originServerTs);
-    return reached.isEmpty ? 'Отправлено' : 'Дошло до телефона';
+  String _fate(Event event) {
+    final all = othersIn(room);
+    final read = readersOf(room, event.originServerTs).length;
+    final reached = reachedIn(room, event.originServerTs).length;
+    if (room.personal || all < 2) {
+      return read > 0
+          ? 'Прочитано'
+          : reached > 0
+          ? 'Дошло до телефона'
+          : 'Отправлено';
+    }
+    return read >= all
+        ? 'Прочитали все'
+        : read > 0
+        ? 'Прочитали $read из $all'
+        : reached > 0
+        ? 'Дошло до $reached из $all'
+        : 'Отправлено';
   }
 }
 
@@ -1790,6 +1857,7 @@ class _ToBottom extends StatelessWidget {
     isLabelVisible: count > 0,
     label: Text('$count'),
     backgroundColor: cobalt,
+    textColor: Colors.white,
     offset: const Offset(-2, 2),
     child: Glass(
       radius: 24,
@@ -2034,7 +2102,12 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                   ExcludeSemantics(
                     child: GestureDetector(
                       onTap: () => openRoomInfo(context, room),
-                      child: Avatar(name: name, photo: room.avatar, size: 46),
+                      child: Avatar(
+                        id: room.peer ?? room.id,
+                        name: name,
+                        photo: room.avatar,
+                        size: 46,
+                      ),
                     ),
                   ),
                 ],
@@ -2067,13 +2140,18 @@ class _NoMessages extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Avatar(name: name, photo: room.avatar, size: 112),
+            Avatar(
+              id: room.peer ?? room.id,
+              name: name,
+              photo: room.avatar,
+              size: 112,
+            ),
             const SizedBox(height: 16),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 20),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text('Напишите первым', style: headline),
+                child: Text('Начните разговор', style: headline),
               ),
             ),
             const SizedBox(height: 8),
@@ -2176,7 +2254,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
   void _move(DragUpdateDetails details) {
     final next = (_shift - details.delta.dx).clamp(0.0, 76.0);
     if (_shift < _enough && next >= _enough) {
-      unawaited(HapticFeedback.lightImpact());
+      unawaited(Touch.light());
     }
     setState(() {
       _dragging = true;
@@ -2195,7 +2273,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
   @override
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.translucent,
-    onHorizontalDragUpdate: _move,
+    onHorizontalDragUpdate: Prefs.instance.swipeReply ? _move : null,
     onHorizontalDragEnd: (_) => _finish(reply: true),
     onHorizontalDragCancel: () => _finish(reply: false),
     child: Stack(
@@ -2260,7 +2338,7 @@ class _Status extends StatelessWidget {
                   : 'Зашифрован',
             ),
             const SizedBox(width: 3),
-            Flexible(child: PresenceText(peer)),
+            Flexible(child: PresenceText(peer, short: true)),
           ],
         );
       }
@@ -2538,6 +2616,7 @@ class _Bubble extends StatelessWidget {
     final faces = showName && !mine;
     final screen = MediaQuery.sizeOf(context);
     final widest = screen.width.clamp(0, 640) * .8 - (faces ? 20 : 0);
+    final round = Prefs.corners[Prefs.instance.corner];
     final pictureHeight = screen.height * .44;
     final pictureWidth = picture
         ? Pictures.widthFor(pictures, min(widest, 320), pictureHeight)
@@ -2562,10 +2641,10 @@ class _Bubble extends StatelessWidget {
             shadowColor: const Color(0x660E1433),
             surfaceTintColor: Colors.transparent,
             borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(!mine && joined ? 7 : 19),
-              topRight: Radius.circular(mine && joined ? 7 : 19),
-              bottomLeft: Radius.circular(!mine ? (last ? 5 : 7) : 19),
-              bottomRight: Radius.circular(mine ? (last ? 5 : 7) : 19),
+              topLeft: Radius.circular(!mine && joined ? min(7, round) : round),
+              topRight: Radius.circular(mine && joined ? min(7, round) : round),
+              bottomLeft: Radius.circular(!mine ? 5 : round),
+              bottomRight: Radius.circular(mine ? 5 : round),
             ),
             clipBehavior: Clip.antiAlias,
             child: Ink(
@@ -2574,7 +2653,11 @@ class _Bubble extends StatelessWidget {
               ),
               child: InkWell(
                 onLongPress: plain ? () => onLongPress(event) : null,
-                onDoubleTap: plain && !picture && event.status.isSynced
+                onDoubleTap:
+                    plain &&
+                        !picture &&
+                        event.status.isSynced &&
+                        Prefs.instance.quickReaction.isNotEmpty
                     ? () => onReact(Prefs.instance.quickReaction)
                     : null,
                 onTap: (failed || waiting) && !picture
@@ -2684,26 +2767,33 @@ class _Bubble extends StatelessWidget {
                             width: pictureWidth,
                             child: Padding(
                               padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
-                              child: Wrap(
-                                alignment: caption.isEmpty
-                                    ? WrapAlignment.end
-                                    : WrapAlignment.spaceBetween,
-                                crossAxisAlignment: WrapCrossAlignment.end,
-                                spacing: 10,
-                                children: [
-                                  if (caption.isNotEmpty)
-                                    _Words(
-                                      caption,
-                                      links: true,
-                                      style: TextStyle(
-                                        fontSize: 17,
-                                        height: 1.35,
-                                        color: text,
+                              child: caption.isEmpty
+                                  ? Align(
+                                      alignment: Alignment.centerRight,
+                                      child: meta,
+                                    )
+                                  : SizedBox(
+                                      width: double.infinity,
+                                      child: Stack(
+                                        children: [
+                                          _Words(
+                                            caption,
+                                            links: true,
+                                            style: TextStyle(
+                                              fontSize: 17,
+                                              height: 1.35,
+                                              color: text,
+                                            ),
+                                            tail: meta,
+                                          ),
+                                          Positioned(
+                                            right: 0,
+                                            bottom: 0,
+                                            child: meta,
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  meta,
-                                ],
-                              ),
                             ),
                           ),
                       ] else if (file) ...[
@@ -2823,6 +2913,7 @@ class _Bubble extends StatelessWidget {
               ? Align(
                   alignment: Alignment.centerLeft,
                   child: Avatar(
+                    id: event.senderId,
                     name: sender,
                     photo: event.senderFromMemoryOrFallback.avatarUrl,
                     size: 34,
@@ -2951,7 +3042,9 @@ class _WordsState extends State<_Words> {
                 opacity: 0,
                 child: Padding(
                   padding: const EdgeInsets.only(left: 10),
-                  child: tail,
+                  // Вставку в текст Flutter увеличивает сам, второй раз не
+                  // нужно.
+                  child: MediaQuery.withNoTextScaling(child: tail),
                 ),
               ),
             ),
@@ -2959,6 +3052,8 @@ class _WordsState extends State<_Words> {
       ],
     ),
     style: widget.style,
+    // Пузырь по самой длинной строке, а не на всю доступную ширину.
+    textWidthBasis: TextWidthBasis.longestLine,
     maxLines: folded ? 14 : null,
     overflow: folded ? TextOverflow.fade : null,
   );
@@ -3280,6 +3375,16 @@ class _Composer extends StatelessWidget {
                             onChanged: onChanged,
                             minLines: 1,
                             maxLines: 6,
+                            keyboardType: Prefs.instance.enterSends
+                                ? TextInputType.text
+                                : null,
+                            textInputAction: Prefs.instance.enterSends
+                                ? TextInputAction.send
+                                : null,
+                            // Клавиатура остаётся: переписка идёт дальше.
+                            onEditingComplete: Prefs.instance.enterSends
+                                ? onSend
+                                : null,
                             textCapitalization: TextCapitalization.sentences,
                             style: const TextStyle(fontSize: 17),
                             decoration: const InputDecoration(
@@ -3298,7 +3403,9 @@ class _Composer extends StatelessWidget {
                         ),
                         // Снять и послать: частое дело без лишнего меню. На
                         // узком экране место нужнее тексту.
-                        if (!editing && MediaQuery.sizeOf(context).width >= 360)
+                        if (!editing &&
+                            Prefs.instance.cameraButton &&
+                            MediaQuery.sizeOf(context).width >= 360)
                           ValueListenableBuilder(
                             valueListenable: input,
                             builder: (context, value, _) => value.text.isEmpty
@@ -3468,17 +3575,20 @@ class _EmojiPanelState extends State<_EmojiPanel> {
     ),
   );
 
+  void _type(String emoji) {
+    unawaited(Touch.click());
+    Prefs.instance.usedEmoji(emoji);
+    widget.onEmoji(emoji);
+  }
+
   Widget _emoji(String emoji) => Semantics(
     button: true,
     label: 'Эмодзи $emoji',
     excludeSemantics: true,
+    onTap: () => _type(emoji),
     child: InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: () {
-        unawaited(HapticFeedback.selectionClick());
-        Prefs.instance.usedEmoji(emoji);
-        widget.onEmoji(emoji);
-      },
+      onTap: () => _type(emoji),
       child: Center(
         child: Text(
           emoji,
@@ -3506,7 +3616,9 @@ class _EmojiPanelState extends State<_EmojiPanel> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final height = (MediaQuery.sizeOf(context).height * .4).clamp(230.0, 340.0);
+    final screen = MediaQuery.sizeOf(context).height;
+    // На низком экране доля больше: иначе виден один ряд.
+    final height = (screen * (screen < 640 ? .5 : .4)).clamp(230.0, 340.0);
     // Пока клавиатура уезжает, панель занимает только освободившееся место:
     // поле ввода не прыгает.
     final free = height - MediaQuery.viewInsetsOf(context).bottom;

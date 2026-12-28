@@ -152,6 +152,9 @@ class _SvoiAppState extends State<SvoiApp> {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(
+        boldText: MediaQuery.boldTextOf(context) || Prefs.instance.boldText,
+        disableAnimations:
+            MediaQuery.disableAnimationsOf(context) || Prefs.instance.calm,
         textScaler: _TextSize(
           MediaQuery.textScalerOf(context),
           Prefs.instance.textScale,

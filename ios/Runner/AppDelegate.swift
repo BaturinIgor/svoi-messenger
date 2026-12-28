@@ -56,6 +56,16 @@ import UserNotifications
     super.application(application, didFailToRegisterForRemoteNotificationsWithError: error)
   }
 
+  /// Сообщение будит приложение ненадолго: за это время оно забирает новое и
+  /// отвечает отправителю «дошло до телефона».
+  override func application(
+    _ application: UIApplication,
+    didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+  ) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 20) { completionHandler(.newData) }
+  }
+
   override func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     willPresent notification: UNNotification,

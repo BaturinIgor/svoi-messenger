@@ -315,7 +315,7 @@ class GlassTabs extends StatelessWidget {
     IconData icon,
     String label,
   ) {
-    final color = i == index ? scheme.primary : scheme.onSurface;
+    final color = i == index ? chosenInk(scheme) : scheme.onSurface;
     return Semantics(
       button: true,
       selected: i == index,
@@ -341,6 +341,7 @@ class GlassTabs extends StatelessWidget {
               Badge(
                 isLabelVisible: badges[i] > 0,
                 backgroundColor: coral,
+                textColor: Colors.white,
                 label: Text('${badges[i]}'),
                 child: Icon(icon, size: 25, color: color),
               ),

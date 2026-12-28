@@ -116,13 +116,160 @@ class LookSettingsPage extends StatelessWidget {
         },
         onChanged: (v) => prefs.change(() => prefs.theme = v),
       ),
+      _Pick(
+        title: 'Углы сообщений',
+        value: prefs.corner,
+        options: const {0: 'Круглые', 1: 'Мягкие', 2: 'Строгие'},
+        onChanged: (v) => prefs.change(() => prefs.corner = v),
+      ),
       Panel(
         children: [
+          _Switch(
+            title: 'Жирный текст',
+            value: prefs.boldText,
+            onChanged: (v) => prefs.change(() => prefs.boldText = v),
+          ),
           _Switch(
             title: 'Узор на фоне чата',
             value: prefs.picture,
             onChanged: (v) => prefs.change(() => prefs.picture = v),
           ),
+          _Switch(
+            title: 'Плотный список чатов',
+            value: prefs.denseList,
+            onChanged: (v) => prefs.change(() => prefs.denseList = v),
+          ),
+          _Switch(
+            title: 'Меньше движения',
+            value: prefs.calm,
+            onChanged: (v) => prefs.change(() => prefs.calm = v),
+          ),
+        ],
+      ),
+      _Pick(
+        title: 'Что открывать при запуске',
+        value: prefs.startTab,
+        options: const {0: 'Чаты', 1: 'Звонки', 2: 'Родные'},
+        onChanged: (v) => prefs.change(() => prefs.startTab = v),
+      ),
+    ],
+  );
+}
+
+class ChatSettingsPage extends StatelessWidget {
+  const ChatSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => _Page(
+    'Переписка',
+    (context, prefs) => [
+      Panel(
+        title: 'Сообщения',
+        children: [
+          _Switch(
+            title: 'Отвечать сдвигом влево',
+            value: prefs.swipeReply,
+            onChanged: (v) => prefs.change(() => prefs.swipeReply = v),
+          ),
+          _Switch(
+            title: 'Enter отправляет сообщение',
+            value: prefs.enterSends,
+            onChanged: (v) => prefs.change(() => prefs.enterSends = v),
+          ),
+          _Switch(
+            title: 'Камера рядом с полем ввода',
+            value: prefs.cameraButton,
+            onChanged: (v) => prefs.change(() => prefs.cameraButton = v),
+          ),
+          _Switch(
+            title: 'Писать «Дошло» и «Прочитано» словами',
+            value: prefs.statusWords,
+            onChanged: (v) => prefs.change(() => prefs.statusWords = v),
+          ),
+          _Switch(
+            title: 'Вибрация при касаниях',
+            value: prefs.touch,
+            onChanged: (v) => prefs.change(() => prefs.touch = v),
+          ),
+        ],
+      ),
+      Panel(
+        note:
+            'Если выключить, вместо текста будет слово «Сообщение»: рядом '
+            'сидящие не прочитают.',
+        children: [
+          _Switch(
+            title: 'Текст в списке чатов',
+            value: prefs.listPreview,
+            onChanged: (v) => prefs.change(() => prefs.listPreview = v),
+          ),
+        ],
+      ),
+      _Pick(
+        title: 'Загружать фото',
+        value: prefs.photoLoad,
+        options: const {0: 'Всегда', 1: 'Только по Wi-Fi', 2: 'По касанию'},
+        onChanged: (v) => prefs.change(() => prefs.photoLoad = v),
+      ),
+      _Pick(
+        title: 'Качество моих фото',
+        note: 'Чем выше качество, тем дольше фото уходит на слабой связи.',
+        value: prefs.photoQuality,
+        options: const {0: 'Экономное', 1: 'Обычное', 2: 'Лучшее'},
+        onChanged: (v) => prefs.change(() => prefs.photoQuality = v),
+      ),
+    ],
+  );
+}
+
+class CallSettingsPage extends StatelessWidget {
+  const CallSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => _Page(
+    'Настройки звонков',
+    (context, prefs) => [
+      _Pick(
+        title: 'Спрашивать перед звонком',
+        note: 'Перед звонком всей группе вопрос будет всегда.',
+        value: prefs.askCall,
+        options: const {
+          0: 'Только если у родного ночь',
+          1: 'Каждый раз',
+          2: 'Никогда',
+        },
+        onChanged: (v) => prefs.change(() => prefs.askCall = v),
+      ),
+      if (prefs.askCall != 2)
+        _Pick(
+          title: 'Ночь у родных',
+          value: prefs.night,
+          options: {
+            for (final (i, (from, to)) in Prefs.nights.indexed)
+              i: 'С $from:00 до $to:00',
+          },
+          onChanged: (v) => prefs.change(() => prefs.night = v),
+        ),
+      Panel(
+        note: 'Экономия делает видео проще. Звук остаётся прежним.',
+        children: [
+          _Switch(
+            title: 'Экономить интернет',
+            value: prefs.callSaver,
+            onChanged: (v) => prefs.change(() => prefs.callSaver = v),
+          ),
+          _Switch(
+            title: 'Сразу громкая связь',
+            value: prefs.speakerFirst,
+            onChanged: (v) => prefs.change(() => prefs.speakerFirst = v),
+          ),
+          // На iPhone звонит сама система, выключить её отсюда нельзя.
+          if (!Phone.ios)
+            _Switch(
+              title: 'Мелодия звонка',
+              value: prefs.ringtone,
+              onChanged: (v) => prefs.change(() => prefs.ringtone = v),
+            ),
         ],
       ),
     ],
@@ -134,51 +281,81 @@ class ReactionSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _Page(
-    'Быстрая реакция',
+    'Реакции',
     (context, prefs) => [
       Panel(
-        note: 'Ставится двойным касанием сообщения.',
+        title: 'Двойное касание сообщения',
         children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                for (final e in Prefs.reactions)
-                  Semantics(
-                    button: true,
-                    selected: e == prefs.quickReaction,
-                    label: e,
-                    excludeSemantics: true,
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => prefs.change(() => prefs.quickReaction = e),
-                      child: Ink(
-                        width: 50,
-                        height: 50,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Theme.of(context).colorScheme.primary
-                              .withValues(
-                                alpha: e == prefs.quickReaction ? .2 : 0,
-                              ),
-                        ),
-                        child: Center(
-                          child: Text(
-                            e,
-                            textScaler: TextScaler.noScaling,
-                            style: const TextStyle(fontSize: 28),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+          _Switch(
+            title: 'Ставить реакцию',
+            value: prefs.quickReaction.isNotEmpty,
+            onChanged: (v) => prefs.change(
+              () => prefs.quickReaction = v ? prefs.reactionRow.first : '',
             ),
+          ),
+          if (prefs.quickReaction.isNotEmpty)
+            _EmojiGrid(
+              chosen: {prefs.quickReaction},
+              onTap: (e) => prefs.change(() => prefs.quickReaction = e),
+            ),
+        ],
+      ),
+      Panel(
+        title: 'Ряд в меню сообщения',
+        note:
+            'Выберите от трёх до шести. Сейчас: '
+            '${prefs.reactionRow.join(' ')}',
+        children: [
+          _EmojiGrid(
+            chosen: prefs.reactionRow.toSet(),
+            onTap: prefs.toggleReaction,
           ),
         ],
       ),
     ],
+  );
+}
+
+class _EmojiGrid extends StatelessWidget {
+  final Set<String> chosen;
+  final ValueChanged<String> onTap;
+  const _EmojiGrid({required this.chosen, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(12),
+    child: Wrap(
+      children: [
+        for (final e in Prefs.allReactions)
+          Semantics(
+            button: true,
+            selected: chosen.contains(e),
+            label: e,
+            excludeSemantics: true,
+            onTap: () => onTap(e),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => onTap(e),
+              child: Ink(
+                width: 50,
+                height: 50,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Theme.of(context).colorScheme.primary
+                      .withValues(alpha: chosen.contains(e) ? .2 : 0),
+                ),
+                child: Center(
+                  child: Text(
+                    e,
+                    textScaler: TextScaler.noScaling,
+                    style: const TextStyle(fontSize: 28),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
   );
 }
 
@@ -187,7 +364,7 @@ class SafetySettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _Page(
-    'Защита',
+    'Приватность и защита',
     (context, prefs) => [
       if (AppLock.instance.available)
         Panel(
@@ -218,7 +395,12 @@ class SafetySettingsPage extends StatelessWidget {
         title: 'Что видят родные',
         children: [
           _Switch(
-            title: 'Показывать, что я прочитал',
+            title: 'Показывать, что я в сети',
+            value: prefs.showOnline,
+            onChanged: (v) => prefs.change(() => prefs.showOnline = v),
+          ),
+          _Switch(
+            title: 'Показывать, что сообщения прочитаны',
             value: prefs.showRead,
             onChanged: (v) => prefs.change(() => prefs.showRead = v),
           ),
@@ -263,17 +445,6 @@ class NoticeSettingsPage extends StatelessWidget {
           ],
         ),
       if (Phone.ios || Phone.android) const _TestPanel(),
-      // На iPhone звонит сама система, выключить её отсюда нельзя.
-      if (!Phone.ios)
-        Panel(
-          children: [
-            _Switch(
-              title: 'Мелодия звонка',
-              value: prefs.ringtone,
-              onChanged: (v) => prefs.change(() => prefs.ringtone = v),
-            ),
-          ],
-        ),
       const Panel(
         title: 'Отдельный чат',
         children: [
@@ -302,9 +473,12 @@ class _TestPanel extends StatefulWidget {
 
 class _TestPanelState extends State<_TestPanel> {
   bool _busy = false;
-  String _note =
-      'Нажмите и сразу заблокируйте телефон. Проверка придёт через 5 секунд '
-      'тем же путём, что и настоящие сообщения и звонки.';
+  String _note = Phone.ios
+      ? 'Нажмите и сразу заблокируйте телефон. Проверка придёт через 5 секунд '
+            'тем же путём, что и настоящие сообщения и звонки.'
+      : 'Нажмите и сразу заблокируйте телефон. Через 5 секунд увидите, '
+            'разрешены ли уведомления и слышен ли звонок. Связь с сервером '
+            'эта проверка не трогает.';
 
   @override
   void initState() {
@@ -381,6 +555,34 @@ class _TestPanelState extends State<_TestPanel> {
   );
 }
 
+/// Возвращает вид и поведение к началу. Папки, имена и черновики остаются.
+Future<void> resetSettings(BuildContext context) async {
+  final sure = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: const Text('Вернуть настройки как были?'),
+      content: const Text(
+        'Вид, чаты, звонки, реакции и приватность станут как после установки. '
+        'Переписка, папки и ваши имена для родных останутся.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialog, false),
+          child: const Text('Отмена'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(dialog, true),
+          child: const Text('Вернуть'),
+        ),
+      ],
+    ),
+  );
+  if (sure != true || !context.mounted) return;
+  Prefs.instance.change(Prefs.instance.reset);
+  unawaited(Phone.instance.refresh());
+  showMessage(context, 'Настройки как после установки');
+}
+
 class HelpSettingsPage extends StatelessWidget {
   const HelpSettingsPage({super.key});
 
@@ -430,7 +632,9 @@ class _Sample extends StatelessWidget {
         decoration: BoxDecoration(
           color: mine ? null : colors.theirs,
           gradient: mine ? shine(colors.mine) : null,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(
+            Prefs.corners[Prefs.instance.corner],
+          ),
         ),
         child: Text(
           text,
@@ -490,7 +694,9 @@ class _Pick<T> extends StatelessWidget {
   final T value;
   final Map<T, String> options;
   final ValueChanged<T> onChanged;
+  final String? note;
   const _Pick({
+    this.note,
     required this.title,
     required this.value,
     required this.options,
@@ -500,6 +706,7 @@ class _Pick<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Panel(
     title: title,
+    note: note,
     children: [
       for (final MapEntry(key: option, value: label) in options.entries)
         Semantics(

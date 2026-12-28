@@ -1,4 +1,5 @@
 import 'package:family_messenger/arrivals.dart';
+import 'package:family_messenger/prefs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -49,9 +50,14 @@ void main() {
     expect(a.clockOf('@mama:x', now: now), isNull);
   });
 
-  test('ночь с десяти до восьми', () {
-    expect(Arrivals.isNight(DateTime(2026, 1, 1, 22)), isTrue);
-    expect(Arrivals.isNight(DateTime(2026, 1, 1, 7, 59)), isTrue);
-    expect(Arrivals.isNight(DateTime(2026, 1, 1, 8)), isFalse);
+  test('ночь считается по выбору человека', () {
+    bool night(int hour) => Arrivals.isNight(DateTime(2026, 1, 1, hour));
+    Prefs.instance.night = 1;
+    expect([22, 23, 6, 7].map(night), [false, true, true, false]);
+    Prefs.instance.night = 0;
+    expect([21, 22, 7, 8].map(night), [false, true, true, false]);
+    Prefs.instance.night = 2;
+    expect([23, 0, 5, 6].map(night), [false, true, true, false]);
+    Prefs.instance.night = 1;
   });
 }

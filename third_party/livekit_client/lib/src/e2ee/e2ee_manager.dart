@@ -25,6 +25,7 @@ import '../extensions.dart';
 import '../logger.dart';
 import '../managers/event.dart';
 import '../participant/local.dart';
+import '../track/remote/video.dart';
 import '../track/track.dart';
 import '../utils.dart';
 import 'events.dart';
@@ -98,11 +99,14 @@ class E2EEManager {
           }
         })
         ..on<TrackSubscribedEvent>((event) async {
-          final codec = event.publication.mimeType.split('/')[1];
+          final codec = event.publication.mimeType.split('/').last;
           // СВОИ: пометку «без шифрования» присылает сервер, верить ей нельзя.
           // Расшифровщик ставится всегда, а AV1 он не умеет: такую дорожку
           // не воспроизводим.
-          if (isAV1Codec(codec)) {
+          // Название кодека тоже даёт сервер: звук он так не обойдёт, а у
+          // видео дорожка гасится сама, stop() чужую на телефоне не глушит.
+          if (event.track is RemoteVideoTrack && isAV1Codec(codec)) {
+            event.track.mediaStreamTrack.enabled = false;
             await event.track.stop();
             return;
           }

@@ -247,10 +247,12 @@ class _ProfilePageState extends State<ProfilePage> {
                       button: true,
                       label: 'Сменить фото',
                       excludeSemantics: true,
+                      onTap: () => unawaited(_changePhoto()),
                       child: InkWell(
                         customBorder: const CircleBorder(),
                         onTap: _changePhoto,
                         child: Avatar(
+                          id: _client.userID,
                           name: name,
                           photo: snapshot.data?.avatarUrl,
                           size: 104,
@@ -302,7 +304,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       GroupRow(
                         icon: Icons.lock_rounded,
                         color: const Color(0xFF2FA84F),
-                        title: 'Защита',
+                        title: 'Приватность и защита',
                         value: !AppLock.instance.available
                             ? null
                             : AppLock.instance.enabled
@@ -344,10 +346,24 @@ class _ProfilePageState extends State<ProfilePage> {
                         onTap: () => _open(const LookSettingsPage()),
                       ),
                       GroupRow(
+                        icon: Icons.chat_bubble_rounded,
+                        color: const Color(0xFF2FA84F),
+                        title: 'Переписка',
+                        onTap: () => _open(const ChatSettingsPage()),
+                      ),
+                      GroupRow(
+                        icon: Icons.call_rounded,
+                        color: const Color(0xFF0E8FA8),
+                        title: 'Настройки звонков',
+                        onTap: () => _open(const CallSettingsPage()),
+                      ),
+                      GroupRow(
                         icon: Icons.favorite_rounded,
                         color: const Color(0xFF9A4FE0),
-                        title: 'Быстрая реакция',
-                        value: prefs.quickReaction,
+                        title: 'Реакции',
+                        value: prefs.quickReaction.isEmpty
+                            ? null
+                            : prefs.quickReaction,
                         onTap: () => _open(const ReactionSettingsPage()),
                       ),
                     ],
@@ -359,6 +375,12 @@ class _ProfilePageState extends State<ProfilePage> {
                         color: const Color(0xFF63636B),
                         title: 'Помощь и отчёт',
                         onTap: () => _open(const HelpSettingsPage()),
+                      ),
+                      GroupRow(
+                        icon: Icons.restart_alt_rounded,
+                        color: const Color(0xFF63636B),
+                        title: 'Вернуть настройки как были',
+                        onTap: () => unawaited(resetSettings(context)),
                       ),
                       GroupRow(
                         icon: Icons.logout_rounded,

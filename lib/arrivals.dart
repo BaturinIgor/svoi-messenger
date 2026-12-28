@@ -177,7 +177,12 @@ class Arrivals extends ChangeNotifier {
   }
 
   /// У человека сейчас ночь, хотя здесь часы показывают другое время.
-  static bool isNight(DateTime clock) => clock.hour >= 22 || clock.hour < 8;
+  static bool isNight(DateTime clock) {
+    final (from, to) = Prefs.nights[Prefs.instance.night];
+    return from > to
+        ? clock.hour >= from || clock.hour < to
+        : clock.hour >= from && clock.hour < to;
+  }
 
   void _save() {
     _saving ??= Timer(const Duration(seconds: 2), () {

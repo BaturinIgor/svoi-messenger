@@ -97,7 +97,7 @@ class _Strip extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Flexible(child: _Status(call)),
+                    _Status(call),
                     const SizedBox(width: 10),
                     const Text('Вернуться', maxLines: 1),
                   ],
@@ -765,7 +765,8 @@ class _Title extends StatelessWidget {
             call,
             style: const TextStyle(
               fontSize: 17,
-              color: Color(0xFFD5DBFF),
+              color: Colors.white,
+              fontWeight: FontWeight.w500,
               shadows: shadow,
             ),
           ),
@@ -835,7 +836,18 @@ class _Tile extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (video != null)
-            lk.VideoTrackRenderer(video, fit: lk.VideoViewFit.cover)
+            lk.VideoTrackRenderer(
+              video,
+              fit: lk.VideoViewFit.cover,
+              // Пока нет первого кадра, видно лицо, а не пустой экран.
+              placeholderBuilder: (_) => Center(
+                child: Avatar(
+                  name: name,
+                  photo: Calls.instance.photoOf(person),
+                  size: 88,
+                ),
+              ),
+            )
           else
             Center(
               child: Avatar(

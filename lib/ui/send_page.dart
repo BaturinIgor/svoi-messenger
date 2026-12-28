@@ -113,6 +113,7 @@ class _SendPageState extends State<_SendPage> {
                     selected: i == _at,
                     label: 'Снимок ${i + 1} из ${_files.length}',
                     excludeSemantics: true,
+                    onTap: () => _pages.jumpToPage(i),
                     child: GestureDetector(
                       onTap: () => _pages.animateToPage(
                         i,

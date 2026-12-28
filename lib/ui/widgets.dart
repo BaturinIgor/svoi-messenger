@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart';
 
+import '../arrivals.dart';
 import '../personal.dart';
 import '../calls.dart';
 import '../media.dart';
@@ -36,7 +37,17 @@ class Avatar extends StatelessWidget {
   final String name;
   final Uri? photo;
   final double size;
-  const Avatar({super.key, required this.name, this.photo, this.size = 52});
+
+  /// Кому принадлежит кружок. По нему выбран цвет: он не меняется, если
+  /// человека переименовали.
+  final String? id;
+  const Avatar({
+    super.key,
+    required this.name,
+    this.id,
+    this.photo,
+    this.size = 52,
+  });
 
   static const _tones = [
     (Color(0xFFFF885E), Color(0xFFFF516A)),
@@ -69,7 +80,7 @@ class Avatar extends StatelessWidget {
     final letter = trimmed.isEmpty
         ? '?'
         : trimmed.characters.first.toUpperCase();
-    final tone = toneOf(name);
+    final tone = toneOf(id ?? name);
     final initials = Container(
       width: size,
       height: size,
@@ -331,6 +342,28 @@ class ErrorText extends StatelessWidget {
           ),
         );
 }
+
+/// Кто открыл чат после этого времени.
+Set<String> readersOf(Room room, DateTime sent) => {
+  for (final MapEntry(:key, :value)
+      in room.receiptState.global.otherUsers.entries)
+    if (value.ts >= sent.millisecondsSinceEpoch) key,
+};
+
+/// До чьих телефонов дошло. Прочитавшие получили тем более.
+Set<String> reachedIn(Room room, DateTime sent) => {
+  ...Arrivals.instance.reached(room.id, sent),
+  ...readersOf(room, sent),
+};
+
+/// Сколько людей в чате кроме меня.
+int othersIn(Room room) =>
+    room.personal ? 1 : (room.summary.mJoinedMemberCount ?? 1) - 1;
+
+/// В группе галочка меняется, когда дело дошло до всех: «прочитано» за одного
+/// из десяти обмануло бы.
+bool everyone(Room room, Set<String> who) =>
+    who.isNotEmpty && who.length >= othersIn(room);
 
 /// Название чата. Пока второй человек не вошёл, показываем его, а не
 /// служебное «Empty chat» библиотеки.

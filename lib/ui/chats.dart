@@ -12,6 +12,7 @@ import '../phone.dart';
 import '../prefs.dart';
 import '../quiet.dart';
 import '../session.dart';
+import '../touch.dart';
 import 'attachments.dart' show VoiceLine;
 import 'chat.dart';
 import 'glass.dart';
@@ -30,7 +31,7 @@ class ChatsPage extends StatefulWidget {
 }
 
 class _ChatsPageState extends State<ChatsPage> {
-  int _tab = 0;
+  int _tab = Prefs.instance.startTab;
   String _query = '';
   final _search = TextEditingController();
   final _focus = FocusNode();
@@ -74,7 +75,7 @@ class _ChatsPageState extends State<ChatsPage> {
   void _go(int tab) {
     FocusManager.instance.primaryFocus?.unfocus();
     if (tab == _tab && !_searching) return;
-    unawaited(HapticFeedback.selectionClick());
+    unawaited(Touch.click());
     setState(() {
       _tab = tab;
       _editing = false;
@@ -203,6 +204,36 @@ class _ChatsPageState extends State<ChatsPage> {
     ),
   );
 
+  bool _opening = false;
+
+  /// Родной, с которым чата ещё нет: он заведётся по касанию.
+  Widget _newcomer(Profile person) => ListTile(
+    key: ValueKey(person.userId),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+    leading: Avatar(
+      id: person.userId,
+      name: Session.nameOf(person),
+      photo: person.avatarUrl,
+    ),
+    title: Text(
+      Session.nameOf(person),
+      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+    ),
+    subtitle: const Text('Начать разговор'),
+    onTap: () async {
+      if (_opening) return;
+      _opening = true;
+      try {
+        final room = await Session.instance.openDirectChat(person.userId);
+        if (mounted) openChat(context, room);
+      } catch (_) {
+        if (mounted) showMessage(context, 'Не получилось. Проверьте интернет.');
+      } finally {
+        _opening = false;
+      }
+    },
+  );
+
   Widget _chats(BuildContext context, List<Room> all) {
     final scheme = Theme.of(context).colorScheme;
     final query = _query.trim().toLowerCase();
@@ -214,6 +245,13 @@ class _ChatsPageState extends State<ChatsPage> {
             ? roomTitle(r).toLowerCase().contains(query)
             : folders[folder].has(r))
           r,
+    ];
+    final others = [
+      if (_searching && query.isNotEmpty)
+        for (final p in Session.instance.knownPeople)
+          if (Session.nameOf(p).toLowerCase().contains(query) &&
+              !all.any((r) => r.personal && r.peer == p.userId))
+            p,
     ];
     return SafeArea(
       bottom: false,
@@ -252,14 +290,15 @@ class _ChatsPageState extends State<ChatsPage> {
           Expanded(
             child: all.isEmpty
                 ? const _Empty()
-                : rooms.isEmpty
+                : rooms.isEmpty && others.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.all(32),
                     child: Text(
                       _searching
                           ? 'Никого не нашлось. Проверьте, как написано имя.'
-                          : 'В этой папке пока пусто. Нажмите «Изм.», '
-                                'выберите чат и добавьте его сюда.',
+                          : 'В этой папке пока пусто. Откройте «Все», '
+                                'нажмите «Изм.», выберите чат и «Добавить '
+                                'в папку».',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 16,
@@ -272,12 +311,14 @@ class _ChatsPageState extends State<ChatsPage> {
                     padding: const EdgeInsets.only(top: 2, bottom: 110),
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
-                    itemCount: rooms.length,
-                    itemBuilder: (context, i) => _ChatRow(
-                      rooms[i],
-                      key: ValueKey(rooms[i].id),
-                      editing: _editing,
-                    ),
+                    itemCount: rooms.length + others.length,
+                    itemBuilder: (context, i) => i < rooms.length
+                        ? _ChatRow(
+                            rooms[i],
+                            key: ValueKey(rooms[i].id),
+                            editing: _editing,
+                          )
+                        : _newcomer(others[i - rooms.length]),
                   ),
           ),
         ],
@@ -406,7 +447,7 @@ class _Folders extends StatelessWidget {
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
                                 color: i == index
-                                    ? scheme.primary
+                                    ? chosenInk(scheme)
                                     : scheme.onSurface,
                               ),
                             ),
@@ -679,7 +720,12 @@ class _CallRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
         child: Row(
           children: [
-            Avatar(name: name, photo: room.avatar, size: big ? 40 : 46),
+            Avatar(
+              id: room.peer ?? room.id,
+              name: name,
+              photo: room.avatar,
+              size: big ? 40 : 46,
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -878,7 +924,7 @@ class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
         padding: const EdgeInsets.fromLTRB(14, 7, 4, 7),
         child: Row(
           children: [
-            Avatar(name: kin.name, photo: kin.photo, size: 48),
+            Avatar(id: kin.id, name: kin.name, photo: kin.photo, size: 48),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1135,7 +1181,7 @@ class _Empty extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Нажмите на карандаш вверху, чтобы написать первым.',
+            'Нажмите на карандаш вверху, чтобы начать разговор.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 16,
@@ -1154,16 +1200,16 @@ class _ChatRow extends StatelessWidget {
   final bool editing;
   const _ChatRow(this.room, {super.key, required this.editing});
 
-  /// Прочитал ли кто-нибудь моё последнее сообщение.
-  bool _seen(Event last) => room.receiptState.global.otherUsers.values.any(
-    (r) => r.ts >= last.originServerTs.millisecondsSinceEpoch,
-  );
+  /// Прочитали ли моё последнее сообщение. В группе: все ли.
+  bool _seen(Event last) =>
+      everyone(room, readersOf(room, last.originServerTs));
 
   bool _reached(Event last) =>
-      Arrivals.instance.reached(room.id, last.originServerTs).isNotEmpty;
+      everyone(room, reachedIn(room, last.originServerTs));
 
   @override
   Widget build(BuildContext context) {
+    final dense = Prefs.instance.denseList;
     final scheme = Theme.of(context).colorScheme;
     final dark = scheme.brightness == Brightness.dark;
     final green = dark ? const Color(0xFF4CD471) : const Color(0xFF1D9A3C);
@@ -1176,10 +1222,15 @@ class _ChatRow extends StatelessWidget {
     final missed = call && callMissed(last!);
     final mine = last != null && mineOf(last);
     final said = last == null ? '' : preview(last);
-    final text = said.isEmpty ? 'Сообщений пока нет' : said;
+    final text = said.isEmpty
+        ? 'Сообщений пока нет'
+        : Prefs.instance.listPreview || call
+        ? said
+        : 'Сообщение';
     // В группе имя написавшего стоит своей строкой, как в личном чате стоит
     // сам собеседник.
-    final author = said.isEmpty || call || draft != null || room.personal
+    final author =
+        said.isEmpty || dense || call || draft != null || room.personal
         ? null
         : mine
         ? 'Вы'
@@ -1226,11 +1277,20 @@ class _ChatRow extends StatelessWidget {
         padding: const EdgeInsets.only(left: 14),
         child: Row(
           children: [
-            Avatar(name: name, photo: room.avatar, size: big ? 52 : 60),
+            Avatar(
+              id: room.peer ?? room.id,
+              name: name,
+              photo: room.avatar,
+              size: dense
+                  ? 44
+                  : big
+                  ? 52
+                  : 60,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Container(
-                constraints: const BoxConstraints(minHeight: 78),
+                constraints: BoxConstraints(minHeight: dense ? 58 : 78),
                 padding: const EdgeInsets.fromLTRB(0, 10, 14, 8),
                 decoration: BoxDecoration(
                   border: Border(
@@ -1463,6 +1523,28 @@ class _ChatRow extends StatelessWidget {
               unawaited(toggleQuiet(context, room));
             },
           ),
+          if (room.notificationCount > 0)
+            ListTile(
+              leading: const Icon(Icons.mark_chat_read_outlined),
+              title: const Text('Отметить прочитанным'),
+              onTap: () {
+                Navigator.pop(sheet);
+                final last = room.lastEvent;
+                if (last == null) return;
+                unawaited(Phone.instance.clear(room));
+                unawaited(
+                  room
+                      .setReadMarker(
+                        last.eventId,
+                        mRead: last.eventId,
+                        public: Prefs.instance.showRead,
+                      )
+                      .catchError((Object e) {
+                        Logs().w('Не отметилось прочитанным', e);
+                      }),
+                );
+              },
+            ),
           ListTile(
             leading: const Icon(Icons.folder_outlined),
             title: const Text('Добавить в папку'),
