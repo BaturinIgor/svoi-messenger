@@ -337,37 +337,42 @@ class _InfoPageState extends State<InfoPage> {
                         const SizedBox(height: 18),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              _Action(
-                                Icons.call_rounded,
-                                'Звонок',
-                                () => _call(video: false),
-                              ),
-                              _Action(
-                                Icons.videocam_rounded,
-                                'Видео',
-                                () => _call(video: true),
-                              ),
-                              _Action(
-                                muted
-                                    ? Icons.notifications_off_rounded
-                                    : Icons.notifications_rounded,
-                                // Подпись называет то, что сейчас: выключенный
-                                // звук виден светлой плашкой.
-                                muted ? 'Без звука' : 'Звук есть',
-                                () => unawaited(
-                                  toggleQuiet(context, room).whenComplete(() {
-                                    if (mounted) setState(() {});
-                                  }),
+                          // Плитки одной высоты, даже если подпись одной
+                          // из них ушла на вторую строку.
+                          child: IntrinsicHeight(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _Action(
+                                  Icons.call_rounded,
+                                  'Звонок',
+                                  () => _call(video: false),
                                 ),
-                                on: muted,
-                                hint: muted
-                                    ? 'Включить уведомления этого чата'
-                                    : 'Выключить уведомления этого чата',
-                              ),
-                            ],
+                                _Action(
+                                  Icons.videocam_rounded,
+                                  'Видео',
+                                  () => _call(video: true),
+                                ),
+                                _Action(
+                                  muted
+                                      ? Icons.notifications_off_rounded
+                                      : Icons.notifications_rounded,
+                                  // Подпись называет то, что сейчас: выключенный
+                                  // звук виден светлой плашкой.
+                                  muted ? 'Без звука' : 'Звук есть',
+                                  () => unawaited(
+                                    toggleQuiet(context, room).whenComplete(() {
+                                      if (mounted) setState(() {});
+                                    }),
+                                  ),
+                                  on: muted,
+                                  hint: muted
+                                      ? 'Включить уведомления этого чата'
+                                      : 'Выключить уведомления этого чата',
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(height: 22),
@@ -499,19 +504,23 @@ class _Action extends StatelessWidget {
                   children: [
                     Icon(icon, color: on ? ink : Colors.white, size: 26),
                     const SizedBox(height: 4),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: on ? ink : Colors.white,
-                          ),
+                    // Один размер у всех трёх плиток: своя подгонка у
+                    // каждой делала ряд кривым. Длинная подпись
+                    // переносится на вторую строку.
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textScaler: MediaQuery.textScalerOf(context)
+                            .clamp(maxScaleFactor: 1.25),
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.15,
+                          fontWeight: FontWeight.w500,
+                          color: on ? ink : Colors.white,
                         ),
                       ),
                     ),
@@ -697,6 +706,7 @@ Future<void> startCall(
     final sure = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (sheet) => SheetBody(
         children: [
           Padding(
@@ -761,6 +771,7 @@ Future<void> toggleQuiet(BuildContext context, Room room) async {
   final time = await showModalBottomSheet<Duration>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (sheet) => SheetBody(
       children: [
         Padding(

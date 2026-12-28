@@ -210,7 +210,16 @@ String callSummary(Event event) {
 void showMessage(BuildContext context, String text) =>
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          // Длинную подсказку за четыре секунды не дочитать, особенно
+          // крупным шрифтом.
+          duration: Duration(
+            milliseconds: (text.length * 90).clamp(4000, 10000),
+          ),
+        ),
+      );
 
 /// Почему файл не ушёл, словами для человека.
 String sendProblem(Object e) => switch (e) {

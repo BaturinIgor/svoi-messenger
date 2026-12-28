@@ -173,7 +173,9 @@ class _PeoplePageState extends State<PeoplePage> {
         }
         return ListView(
           children: [
-            search,
+            // Сначала родные, ради которых сюда пришли; поиск по логину
+            // нужен редко и стоит ниже. Пока никого нет, он первый.
+            if (people.isEmpty) search,
             if (people.isEmpty)
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
@@ -231,6 +233,7 @@ class _PeoplePageState extends State<PeoplePage> {
                         () => Session.instance.openDirectChat(person.userId),
                       ),
               ),
+            if (people.isNotEmpty) search,
           ],
         );
       },

@@ -609,14 +609,31 @@ class _Empty extends StatelessWidget {
   Widget build(BuildContext context) => Center(
     child: Padding(
       padding: const EdgeInsets.all(32),
-      child: Text(
-        'Здесь появятся чаты с родными.\nНажмите «Написать», чтобы начать.',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 16,
-          height: 1.5,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.forum_rounded,
+            size: 64,
+            color: Theme.of(context).colorScheme.primary.withValues(alpha: .7),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Пока тихо',
+            textAlign: TextAlign.center,
+            style: headline.copyWith(fontSize: 20),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Здесь появятся чаты с родными.\nНажмите «Написать», чтобы начать.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              height: 1.45,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
     ),
   );

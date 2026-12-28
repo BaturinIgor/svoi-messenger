@@ -406,6 +406,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void>? _history;
 
+  /// Последняя попытка достать старые сообщения сорвалась.
+  bool _historyFailed = false;
+
   Future<void> _loadHistory() =>
       _history ??= _requestHistory().whenComplete(() => _history = null);
 
@@ -415,7 +418,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _loadingHistory = true);
     try {
       await timeline.requestHistory();
+      _historyFailed = false;
     } catch (e) {
+      _historyFailed = true;
       Logs().w('История не загрузилась', e);
       if (mounted) {
         showMessage(
@@ -1456,6 +1461,29 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
             body: _timeline == null
                 ? const Center(child: CircularProgressIndicator())
+                : events.isEmpty && !_loadingHistory && _historyFailed
+                // История есть, но не пришла: звать «напишите первым» в
+                // чате с годом переписки нельзя.
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 32),
+                          child: Text(
+                            'Сообщения пока не загрузились',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 17),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton.tonal(
+                          onPressed: () => unawaited(_loadHistory()),
+                          child: const Text('Загрузить'),
+                        ),
+                      ],
+                    ),
+                  )
                 : events.isEmpty && !_loadingHistory
                 ? _NoMessages(
                     room,
@@ -2250,7 +2278,7 @@ class _Bubble extends StatelessWidget {
         : onBubble
         ? colors.onMine.withValues(alpha: .82)
         : scheme.onSurfaceVariant;
-    final warning = onBubble ? const Color(0xFFFFD9D2) : scheme.error;
+    final warning = onBubble ? Colors.white : scheme.error;
     final meta = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2545,6 +2573,25 @@ class _Bubble extends StatelessWidget {
         ),
       ),
     );
+    // Не ушедшее видно издалека: красный знак рядом с пузырём, а не только
+    // мелкая строка внутри него.
+    if (failed && mine) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Flexible(child: bubble),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Icon(
+              Icons.error_rounded,
+              size: 26,
+              color: scheme.error,
+              semanticLabel: 'Не отправлено',
+            ),
+          ),
+        ],
+      );
+    }
     if (!faces) return bubble;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,

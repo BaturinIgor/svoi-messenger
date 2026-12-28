@@ -903,7 +903,10 @@ class _Round extends StatelessWidget {
                 maxLines: 1,
                 softWrap: false,
                 overflow: TextOverflow.visible,
-                textScaler: TextScaler.noScaling,
+                // Подпись растёт вместе с крупным шрифтом, насколько
+                // пускает ширина кнопки.
+                textScaler: MediaQuery.textScalerOf(context)
+                    .clamp(maxScaleFactor: 1.4),
                 style: const TextStyle(
                   fontSize: 13,
                   shadows: [Shadow(blurRadius: 8, color: Colors.black)],

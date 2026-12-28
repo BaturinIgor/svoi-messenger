@@ -273,6 +273,20 @@ class _LoadingPage extends StatelessWidget {
                     color: Colors.white,
                   ),
                 ),
+                SizedBox(height: 20),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 32),
+                  child: Text(
+                    'Готовим ваши чаты.\nПри слабой связи это может занять '
+                    'минуту.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 16,
+                      height: 1.4,
+                      color: Color(0xD9FFFFFF),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
