@@ -3,6 +3,7 @@ import 'package:matrix/matrix.dart';
 
 import '../personal.dart';
 import '../session.dart';
+import 'theme.dart';
 import 'widgets.dart';
 
 /// От кого переслано. Имя едет внутри зашифрованного сообщения.
@@ -133,10 +134,7 @@ class _Targets extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                title,
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-              ),
+              child: Text(title, style: headline.copyWith(fontSize: 18)),
             ),
             Flexible(
               child: ListView(

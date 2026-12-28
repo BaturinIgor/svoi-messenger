@@ -221,9 +221,10 @@ class _ProfilePageState extends State<ProfilePage> {
                       child: Text(
                         name,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: headline.copyWith(
+                          fontSize: 24,
                           color: Colors.white,
                         ),
                       ),

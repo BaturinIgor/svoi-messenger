@@ -7,6 +7,7 @@ import '../personal.dart';
 import '../session.dart';
 import 'chat.dart';
 import 'info.dart';
+import 'theme.dart';
 import 'widgets.dart';
 
 /// Имя присылает сервер: в вопросе о доверии оно не должно ни растянуть
@@ -268,10 +269,7 @@ class SafetyPage extends StatelessWidget {
       return FormPage(
         appBar: AppBar(title: Text(name)),
         children: [
-          Text(
-            verified ? 'Код сверен' : 'Сверьте код',
-            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
-          ),
+          Text(verified ? 'Код сверен' : 'Сверьте код', style: headline),
           const SizedBox(height: 12),
           Text(
             code == null

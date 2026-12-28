@@ -673,9 +673,8 @@ class _Title extends StatelessWidget {
             textAlign: TextAlign.center,
             maxLines: small ? 1 : 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: small ? 24 : 32,
-              fontWeight: FontWeight.w700,
+            style: headline.copyWith(
+              fontSize: small ? 20 : 26,
               shadows: shadow,
             ),
           ),
@@ -857,7 +856,7 @@ class _Round extends StatelessWidget {
                 overflow: TextOverflow.visible,
                 textScaler: TextScaler.noScaling,
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: 13,
                   shadows: [Shadow(blurRadius: 8, color: Colors.black)],
                 ),
               ),

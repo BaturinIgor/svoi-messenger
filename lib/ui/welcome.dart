@@ -49,10 +49,11 @@ class WelcomePage extends StatelessWidget {
                               'Свои',
                               textScaler: TextScaler.noScaling,
                               style: TextStyle(
-                                fontSize: 72,
+                                fontFamily: displayFont,
+                                fontSize: 60,
                                 height: 1,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -2.6,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -2.4,
                                 color: Colors.white,
                               ),
                             ),
@@ -529,10 +530,7 @@ class _ShowKeyPageState extends State<ShowKeyPage> {
   Widget build(BuildContext context) => FormPage(
     children: _checking
         ? [
-            const Text(
-              'Проверим запись',
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
-            ),
+            const Text('Проверим запись', style: headline),
             const SizedBox(height: 12),
             const Text(
               'Введите последние 4 знака ключа оттуда, куда вы его '
@@ -564,10 +562,7 @@ class _ShowKeyPageState extends State<ShowKeyPage> {
             ),
           ]
         : [
-            const Text(
-              'Сохраните этот ключ',
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
-            ),
+            const Text('Сохраните этот ключ', style: headline),
             const SizedBox(height: 12),
             const Text(
               'Он понадобится, если вы смените телефон. Без ключа старые '
@@ -661,10 +656,7 @@ class _RestoreKeyPageState extends State<RestoreKeyPage> {
   @override
   Widget build(BuildContext context) => FormPage(
     children: [
-      const Text(
-        'Введите свой ключ',
-        style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
-      ),
+      const Text('Введите свой ключ', style: headline),
       const SizedBox(height: 12),
       const Text(
         'Тот, что вы сохранили при регистрации. Он также есть на вашем '

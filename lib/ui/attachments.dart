@@ -158,7 +158,7 @@ class VoiceTile extends StatelessWidget {
                       semanticsLabel:
                           'Осталось ${duration((length - at).inSeconds)}',
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: 13,
                         fontWeight: FontWeight.w400,
                         fontFeatures: [FontFeature.tabularFigures()],
                       ),

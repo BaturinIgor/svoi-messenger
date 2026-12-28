@@ -306,9 +306,8 @@ class _InfoPageState extends State<InfoPage> {
                             textAlign: TextAlign.center,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 27,
-                              fontWeight: FontWeight.w700,
+                            style: headline.copyWith(
+                              fontSize: 24,
                               color: Colors.white,
                             ),
                           ),
@@ -396,7 +395,7 @@ class _InfoPageState extends State<InfoPage> {
                     child: Text(
                       'Фото и видео',
                       style: TextStyle(
-                        fontSize: 19,
+                        fontSize: 20,
                         fontWeight: FontWeight.w700,
                       ),
                     ),

@@ -11,6 +11,43 @@ const coral = Color(0xFFE5484D);
 const mint = Color(0xFF1E9E6A);
 const callNight = Color(0xFF0B1130);
 
+/// Шрифт заголовков: широкий и округлый, только для коротких крупных строк.
+/// Весь остальной текст набран «Голосом»: он спокойнее и легче читается.
+const displayFont = 'Unbounded';
+
+/// Заголовок экрана или формы.
+const headline = TextStyle(
+  fontFamily: displayFont,
+  fontSize: 22,
+  height: 1.2,
+  fontWeight: FontWeight.w700,
+  letterSpacing: -.4,
+);
+
+/// Часы, счётчики и длительности: цифры одной ширины не прыгают.
+const steadyDigits = [FontFeature.tabularFigures()];
+
+/// Стандартная разрядка рассчитана на латиницу в Roboto. Кириллице в
+/// «Голосе» она вредит: слова рассыпаются на буквы.
+const _tight = TextStyle(letterSpacing: 0);
+const _text = TextTheme(
+  displayLarge: _tight,
+  displayMedium: _tight,
+  displaySmall: _tight,
+  headlineLarge: _tight,
+  headlineMedium: _tight,
+  headlineSmall: _tight,
+  titleLarge: _tight,
+  titleMedium: _tight,
+  titleSmall: _tight,
+  bodyLarge: _tight,
+  bodyMedium: _tight,
+  bodySmall: _tight,
+  labelLarge: _tight,
+  labelMedium: _tight,
+  labelSmall: _tight,
+);
+
 /// Цвета, которых нет в стандартной схеме: пузыри сообщений.
 @immutable
 class ChatColors extends ThemeExtension<ChatColors> {
@@ -54,6 +91,7 @@ ThemeData buildTheme(Brightness brightness) {
   return ThemeData(
     colorScheme: scheme,
     fontFamily: 'Golos',
+    textTheme: _text,
     scaffoldBackgroundColor: scheme.surface,
     splashFactory: InkSparkle.splashFactory,
     appBarTheme: AppBarTheme(
@@ -61,10 +99,9 @@ ThemeData buildTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: TextStyle(
-        fontFamily: 'Golos',
-        fontSize: 22,
-        fontWeight: FontWeight.w700,
+      titleTextStyle: headline.copyWith(
+        fontSize: 18,
+        letterSpacing: -.3,
         color: scheme.onSurface,
       ),
     ),

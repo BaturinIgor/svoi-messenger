@@ -133,9 +133,10 @@ class _HeaderState extends State<_Header> {
             'Чаты',
             textScaler: TextScaler.noScaling,
             style: TextStyle(
-              fontSize: 36,
+              fontFamily: displayFont,
+              fontSize: 30,
               height: 1.1,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               letterSpacing: -1,
               color: Colors.white,
             ),
@@ -289,10 +290,9 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
                 Text(
                   name,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: headline,
                 ),
                 const SizedBox(height: 20),
                 Row(
@@ -689,6 +689,10 @@ class _ChatRow extends StatelessWidget {
                           shortTime(last.originServerTs),
                           style: TextStyle(
                             fontSize: 13,
+                            fontFeatures: steadyDigits,
+                            fontWeight: unread > 0
+                                ? FontWeight.w600
+                                : FontWeight.w400,
                             color: unread > 0
                                 ? scheme.primary
                                 : scheme.onSurfaceVariant,

@@ -81,8 +81,10 @@ class _LockPageState extends State<_LockPage> {
                   'Это вы?',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 26,
+                    fontFamily: displayFont,
+                    fontSize: 24,
                     fontWeight: FontWeight.w700,
+                    letterSpacing: -.4,
                     color: Colors.white,
                   ),
                 ),

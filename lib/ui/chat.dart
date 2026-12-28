@@ -1761,10 +1761,7 @@ class _NoMessages extends StatelessWidget {
           children: [
             Avatar(name: name, photo: room.avatar, size: 112),
             const SizedBox(height: 16),
-            const Text(
-              'Напишите первым',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-            ),
+            const Text('Напишите первым', style: headline),
           ],
         ),
       ),
@@ -2140,7 +2137,11 @@ class _Bubble extends StatelessWidget {
         Text(
           '${edit == null ? '' : 'изменено '}'
           '${DateFormat.Hm().format(event.originServerTs)}',
-          style: TextStyle(fontSize: 12, color: muted),
+          style: TextStyle(
+            fontSize: 13,
+            fontFeatures: steadyDigits,
+            color: muted,
+          ),
         ),
         if (mine) ...[
           const SizedBox(width: 4),
