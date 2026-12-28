@@ -329,10 +329,14 @@ object Phone {
         )
     }
 
+    /// Пробный звонок из настроек: разговора за ним нет, поэтому поверх
+    /// блокировки приложение не открываем, хватит уведомления с кнопками.
+    fun isTest(id: String) = id.startsWith("test-")
+
     private fun incoming(id: String, name: String, video: Boolean, loud: Boolean) {
         ringing = id
         // Экран приложения мог остаться открытым под блокировкой.
-        screen.get()?.overLock(true)
+        if (!isTest(id)) screen.get()?.overLock(true)
         if (loud) ring()
         val decline = PendingIntent.getService(
             context,

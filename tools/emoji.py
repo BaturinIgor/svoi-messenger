@@ -17,7 +17,7 @@ import imagequant
 from PIL import Image
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SIDE, PPEM, UPEM = 96, 80, 1000
+SIDE, PPEM, UPEM = 144, 120, 1000
 WIDE = round(UPEM * SIDE / PPEM)
 DROP = -230
 TONES = {f"1f3f{x}" for x in "bcdef"}

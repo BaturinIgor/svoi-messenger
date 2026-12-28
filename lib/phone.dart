@@ -159,6 +159,8 @@ class Phone {
       case 'voip':
         _voip = args['value'] as String?;
         await _registerVoip();
+      case 'news':
+        await Calls.instance.catchUp();
       case 'open':
         wanted.value = args['room'] as String?;
       case 'sound':
@@ -183,6 +185,16 @@ class Phone {
     if (android) return _listenMessages();
     await _register();
     await look();
+  }
+
+  /// Сервер отключил этот телефон: сообщения и звонки сюда больше не придут.
+  Future<void> tellKicked() async {
+    if (!android) return;
+    await _tell('message', {
+      'room': '',
+      'title': 'Этот телефон отключён',
+      'text': 'Сообщения и звонки не приходят. Откройте «Свои» и войдите снова',
+    });
   }
 
   /// Выход из аккаунта: этот телефон больше не будить.

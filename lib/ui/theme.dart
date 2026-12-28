@@ -1,5 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../prefs.dart';
@@ -108,7 +110,10 @@ ThemeData buildTheme(Brightness brightness) {
     fontFamilyFallback: Prefs.instance.emojiFont,
     textTheme: _text,
     scaffoldBackgroundColor: page,
-    splashFactory: InkSparkle.splashFactory,
+    // На iPhone ряби нет: там касание просто подсвечивает строку.
+    splashFactory: defaultTargetPlatform == TargetPlatform.iOS
+        ? NoSplash.splashFactory
+        : InkSparkle.splashFactory,
     actionIconTheme: ActionIconThemeData(
       backButtonIconBuilder: (_) => const Icon(Ic.back, size: 22),
     ),
@@ -265,7 +270,7 @@ ThemeData buildTheme(Brightness brightness) {
       ChatColors(
         mine: Prefs.instance.bubbleColor,
         onMine: Colors.white,
-        theirs: dark ? const Color(0xFF1E2130) : Colors.white,
+        theirs: dark ? const Color(0xFF2A2E40) : Colors.white,
         glass: dark ? const Color(0xB8242736) : const Color(0xC7FFFFFF),
       ),
     ],
@@ -384,6 +389,24 @@ class _InsideBorder extends OutlineInputBorder {
     borderRadius: borderRadius ?? this.borderRadius,
     borderSide: borderSide ?? this.borderSide,
   );
+
+  /// Библиотека рисует рамку по середине линии, и между ней и белым полем
+  /// остаётся щель. Здесь она целиком лежит внутри поля.
+  @override
+  void paint(
+    Canvas canvas,
+    Rect rect, {
+    double? gapStart,
+    double gapExtent = 0,
+    double gapPercentage = 0,
+    TextDirection? textDirection,
+  }) {
+    final wide = borderSide.width;
+    canvas.drawRRect(
+      borderRadius.toRRect(rect).deflate(wide / 2),
+      borderSide.toPaint(),
+    );
+  }
 }
 
 /// Выбранное на голубой подложке: обычный синий на ней бледнее соседей.

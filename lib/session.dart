@@ -157,6 +157,11 @@ class _Client extends Client {
   }
 }
 
+/// Сервер не ответил, и действие не начато.
+class Unreachable implements Exception {
+  const Unreachable();
+}
+
 class Session extends ChangeNotifier {
   Session._();
   static final Session instance = Session._();
@@ -190,8 +195,9 @@ class Session extends ChangeNotifier {
     } catch (e, s) {
       Logs().e('Приложение не запустилось', e, s);
       setupError =
-          'Не получилось открыть переписку. Она цела. Попробуйте ещё раз '
-          'или перезапустите телефон.';
+          'Не получилось открыть переписку. Попробуйте ещё раз или '
+          'перезапустите телефон.';
+      if (!_opened) _failedToOpen++;
       return notifyListeners();
     }
     if (!client.isLogged()) {
@@ -282,7 +288,13 @@ class Session extends ChangeNotifier {
             }),
           );
         }
-        unawaited(_wipe());
+        final own = !_leaving;
+        unawaited(
+          _wipe().then((_) async {
+            // Закрытый телефон молчал бы неделями, а человек ждал бы звонков.
+            if (own) await Phone.instance.tellKicked();
+          }),
+        );
       }
     });
   }
@@ -696,6 +708,24 @@ class Session extends ChangeNotifier {
   /// не хранится. Тогда помогает только новый вход.
   bool get canStartOver => _opened && client.isLogged();
 
+  int _failedToOpen = 0;
+
+  /// База не открылась и со второй попытки: файл испорчен или ключ к нему не
+  /// подходит. Без этого выхода оставалось бы только удалить приложение.
+  bool get canStartFresh => !kIsWeb && !_opened && _failedToOpen > 1;
+
+  /// Прежний файл и ключ остаются на телефоне в стороне, приложение
+  /// начинает с чистой базы и ведёт на вход.
+  Future<void> startFresh() async {
+    final key = await secureStore.read(key: _databaseKey);
+    if (key != null) {
+      await secureStore.write(key: '$_databaseKey-old', value: key);
+      await secureStore.delete(key: _databaseKey);
+    }
+    _failedToOpen = 0;
+    await retrySetup();
+  }
+
   Future<void> retrySetup() async {
     setupError = null;
     notifyListeners();
@@ -838,7 +868,20 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> logout() async {
+  /// Выход стирает переписку с телефона. Без связи с сервером телефон остался
+  /// бы у него в списке, а вернуться было бы нельзя, поэтому сначала
+  /// проверяется связь. [offline]: человек предупреждён и всё равно выходит.
+  Future<void> logout({bool offline = false}) async {
+    if (!offline) {
+      try {
+        await client.getTokenOwner().timeout(const Duration(seconds: 10));
+      } on MatrixException {
+        // Сервер ответил: телефон, который он уже отключил, тоже выходит.
+      } catch (e) {
+        Logs().w('Выход: сервер не ответил', e);
+        throw const Unreachable();
+      }
+    }
     _leaving = true;
     await Phone.instance.leave();
     try {

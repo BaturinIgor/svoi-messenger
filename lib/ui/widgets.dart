@@ -254,6 +254,43 @@ String callSummary(Event event) {
   };
 }
 
+/// Выходит из аккаунта. Без связи ничего не стирает, пока человек не
+/// подтвердит. Возвращает, вышли ли.
+Future<bool> leaveAccount(BuildContext context) async {
+  try {
+    await Session.instance.logout();
+    return true;
+  } on Unreachable {
+    if (!context.mounted) return false;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Нет связи с сервером'),
+        content: const Text(
+          'Переписка пока на месте. Если выйти сейчас, она сотрётся с этого '
+          'телефона, а войти снова получится, только когда сервер ответит.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Остаться'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              'Стереть и выйти',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return false;
+    await Session.instance.logout(offline: true);
+    return true;
+  }
+}
+
 void showMessage(BuildContext context, String text) =>
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()

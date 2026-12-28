@@ -75,7 +75,9 @@ class _Strip extends StatelessWidget {
         fontSize: 15,
         fontWeight: FontWeight.w600,
       ),
+      // Без своей рамки чтец экрана считал бы кнопкой весь экран.
       child: Semantics(
+        container: true,
         button: true,
         child: InkWell(
           onTap: Calls.instance.restore,

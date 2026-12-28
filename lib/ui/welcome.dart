@@ -753,7 +753,7 @@ class _RestoreKeyPageState extends State<RestoreKeyPage> {
         child: const Text('Ключа нет'),
       ),
       TextButton(
-        onPressed: _busy ? null : () => _run(Session.instance.logout),
+        onPressed: _busy ? null : () => _run(() => leaveAccount(context)),
         child: const Text('Выйти из аккаунта'),
       ),
     ],

@@ -207,6 +207,7 @@ class _Targets extends StatelessWidget {
                   for (final room in rooms)
                     ListTile(
                       leading: Avatar(
+                        id: room.peer ?? room.id,
                         name: roomTitle(room),
                         photo: room.avatar,
                         size: 46,

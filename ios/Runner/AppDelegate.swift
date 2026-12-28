@@ -63,6 +63,7 @@ import UserNotifications
     didReceiveRemoteNotification userInfo: [AnyHashable: Any],
     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
   ) {
+    phone.send("news", [:])
     DispatchQueue.main.asyncAfter(deadline: .now() + 20) { completionHandler(.newData) }
   }
 

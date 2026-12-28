@@ -315,7 +315,9 @@ class _InfoPageState extends State<InfoPage> {
     final canEdit =
         peer == null && room.canChangeStateEvent(EventTypes.RoomName);
     return AnnotatedRegion(
-      value: SystemUiOverlayStyle.light,
+      value: Theme.of(context).brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
       child: Scaffold(
         body: StreamBuilder(
           stream: room.client.onSync.stream,
@@ -501,6 +503,8 @@ class _InfoPageState extends State<InfoPage> {
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                  textScaler: MediaQuery.textScalerOf(context)
+                      .clamp(maxScaleFactor: 1.3),
                   style: nameHeadline(name).copyWith(fontSize: 29),
                 ),
                 const SizedBox(height: 3),

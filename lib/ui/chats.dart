@@ -115,7 +115,6 @@ class _ChatsPageState extends State<ChatsPage> {
   @override
   Widget build(BuildContext context) {
     final client = Session.instance.client;
-    final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     return AnnotatedRegion(
@@ -129,7 +128,6 @@ class _ChatsPageState extends State<ChatsPage> {
         },
         child: Scaffold(
           resizeToAvoidBottomInset: false,
-          backgroundColor: _tab == 3 ? null : scheme.surface,
           body: StreamBuilder(
             stream: client.onSync.stream,
             builder: (context, _) {

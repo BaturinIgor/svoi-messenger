@@ -3112,7 +3112,6 @@ class _ReactionRow extends StatelessWidget {
                   child: Container(
                     margin: const EdgeInsets.symmetric(vertical: 7),
                     constraints: const BoxConstraints(minWidth: 44),
-                    alignment: Alignment.center,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 5,
@@ -3125,6 +3124,7 @@ class _ReactionRow extends StatelessWidget {
                     ),
                     child: Text(
                       count == 1 ? emoji : '$emoji $count',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 15,
                         color: light ? Colors.white : null,

@@ -36,7 +36,7 @@ class MainActivity : FlutterFragmentActivity() {
         val call = answer ?: intent.getStringExtra(Phone.CALL) ?: return
         // Старое уведомление не должно открывать приложение поверх блокировки.
         if (Phone.ringing != call) return
-        overLock(true)
+        if (!Phone.isTest(call)) overLock(true)
         if (answer != null) Phone.send("answer", mapOf("id" to answer))
     }
 

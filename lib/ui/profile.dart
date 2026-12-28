@@ -169,7 +169,7 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
     );
     try {
-      await Session.instance.logout();
+      await leaveAccount(context);
     } catch (_) {
       if (mounted) showMessage(context, 'Сервер не ответил');
     }

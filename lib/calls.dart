@@ -238,7 +238,7 @@ class Calls extends ChangeNotifier {
   int _deaf = 0;
   int _mute = 0;
   bool _micKicked = false;
-  bool _cryptoBroken = false;
+  final _undeciphered = <String>{};
   StreamSubscription<Object?>? _netWatch;
 
   /// Кто включил звук разговора на iPhone: система или мы сами.
@@ -313,12 +313,12 @@ class Calls extends ChangeNotifier {
       _woken.remove(id);
       if (current?.id != id) unawaited(Phone.instance.ended(id));
     });
-    unawaited(_catchUp());
+    unawaited(catchUp());
   }
 
   /// После сна телефона прежний запрос новостей висит на мёртвом соединении
   /// до сорока секунд. Вызов столько не ждёт, поэтому спрашиваем заново.
-  Future<void> _catchUp() async {
+  Future<void> catchUp() async {
     try {
       if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
         await _client.abortSync().timeout(const Duration(seconds: 3));
@@ -1578,9 +1578,14 @@ class Calls extends ChangeNotifier {
           lk.E2EEState.kInternalError,
         }.contains(e.state);
         if (e.publication.kind != lk.TrackType.AUDIO) return;
-        if (bad == _cryptoBroken) return;
-        _cryptoBroken = bad;
-        if (bad) Logs().w('Звук собеседника не расшифровался: ${e.state.name}');
+        final sid = e.publication.sid;
+        if (!bad) {
+          _undeciphered.remove(sid);
+          return;
+        }
+        if (_undeciphered.add(sid)) {
+          Logs().w('Звук собеседника не расшифровался: ${e.state.name}');
+        }
       })
       ..on<lk.TrackSubscriptionExceptionEvent>((e) {
         Logs().w('Дорожка собеседника не подключилась: ${e.reason.name}');
@@ -1793,6 +1798,13 @@ class Calls extends ChangeNotifier {
           }.contains(p.connectionQuality) &&
           p.audioTrackPublications.any((t) => t.subscribed && !t.muted),
     );
+    // Уходя, человек напоследок шлёт нерасшифрованную тишину. Считаем только
+    // дорожки тех, кто ещё здесь и с включённым микрофоном.
+    final garbled = media.remoteParticipants.values.any(
+      (p) => p.audioTrackPublications.any(
+        (t) => t.subscribed && !t.muted && _undeciphered.contains(t.sid),
+      ),
+    );
     final micOn =
         !_muted && (media.localParticipant?.isMicrophoneEnabled() ?? false);
     final engine = Phone.ios ? lk.AudioManager.instance.audioEngineState : null;
@@ -1800,7 +1812,7 @@ class Calls extends ChangeNotifier {
     // на то, что дошло до динамика.
     final silent =
         stats.audioIn == 0 ||
-        _cryptoBroken ||
+        garbled ||
         (stats.everPlayed && stats.audioPlayed == 0) ||
         (engine != null && !engine.isPlayoutEnabled);
     _deaf = expected && silent ? _deaf + 1 : 0;
@@ -2067,7 +2079,7 @@ class Calls extends ChangeNotifier {
     _deaf = 0;
     _mute = 0;
     _micKicked = false;
-    _cryptoBroken = false;
+    _undeciphered.clear();
     _stats = null;
     _weakSince = null;
     _weakSeconds = 0;

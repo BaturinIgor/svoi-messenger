@@ -217,43 +217,48 @@ class _LoadingPage extends StatelessWidget {
     final session = Session.instance;
     final key = await session.unsavedKey();
     if (!context.mounted) return;
-    if (key != null) {
-      final sure = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          scrollable: true,
-          title: const Text('Сначала запишите ключ'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Вы ещё не сохранили ключ восстановления. После выхода он '
-                'сотрётся с телефона, и старые сообщения без него не '
-                'открыть. Запишите его сейчас.',
-              ),
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(
+          key == null ? 'Выйти из аккаунта?' : 'Сначала запишите ключ',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              key == null
+                  ? 'Переписка сотрётся с этого телефона. Чтобы вернуть её, '
+                        'понадобятся логин, пароль и ключ восстановления.'
+                  : 'Вы ещё не сохранили ключ восстановления. После выхода он '
+                        'сотрётся с телефона, и старые сообщения без него не '
+                        'открыть. Запишите его сейчас.',
+            ),
+            if (key != null) ...[
               const SizedBox(height: 12),
               SelectableText(
                 key,
                 style: const TextStyle(fontSize: 16, height: 1.5),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Отмена'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Ключ записан, выйти'),
-            ),
           ],
         ),
-      );
-      if (sure != true) return;
-    }
-    await session.logout();
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(key == null ? 'Выйти' : 'Ключ записан, выйти'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    if (context.mounted) await leaveAccount(context);
   }
 
   @override
@@ -313,6 +318,19 @@ class _LoadingPage extends StatelessWidget {
           onPressed: Session.instance.retrySetup,
           child: const Text('Попробовать снова'),
         ),
+        if (Session.instance.canStartFresh) ...[
+          const SizedBox(height: 16),
+          const Text(
+            'Если не помогает, начните на этом телефоне заново. Старые '
+            'сообщения вернутся с сервера после входа, если у вас есть ключ '
+            'восстановления.',
+            textAlign: TextAlign.center,
+          ),
+          TextButton(
+            onPressed: () => unawaited(Session.instance.startFresh()),
+            child: const Text('Начать заново'),
+          ),
+        ],
         if (Session.instance.canStartOver) ...[
           const SizedBox(height: 8),
           TextButton(

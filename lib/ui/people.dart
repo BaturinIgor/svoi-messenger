@@ -219,6 +219,7 @@ class _PeoplePageState extends State<PeoplePage> {
                         vertical: 4,
                       ),
                       leading: Avatar(
+                        id: person.userId,
                         name: Session.nameOf(person),
                         photo: person.avatarUrl,
                         size: 48,

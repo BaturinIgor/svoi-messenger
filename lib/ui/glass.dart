@@ -322,20 +322,28 @@ class GlassTabs extends StatelessWidget {
                 radius: 32,
                 child: Padding(
                   padding: const EdgeInsets.all(4),
-                  child: Row(
-                    children: [
-                      for (final (i, (line, full, label)) in tabs.indexed)
-                        Expanded(
-                          child: _tab(
-                            context,
-                            scheme,
-                            scaler,
-                            i,
-                            i == index ? full : line,
-                            label,
-                          ),
-                        ),
-                    ],
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final size = _labelSize(
+                        context,
+                        scaler,
+                        box.maxWidth / tabs.length - 6,
+                      );
+                      return Row(
+                        children: [
+                          for (final (i, (line, full, label)) in tabs.indexed)
+                            Expanded(
+                              child: _tab(
+                                scheme,
+                                size,
+                                i,
+                                i == index ? full : line,
+                                label,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
@@ -359,10 +367,34 @@ class GlassTabs extends StatelessWidget {
     );
   }
 
+  /// Подписи одного размера: ужиматься должны все вместе, а не самая длинная.
+  double _labelSize(BuildContext context, TextScaler scaler, double room) {
+    final size = scaler.scale(11);
+    var widest = 0.0;
+    for (final (_, _, label) in tabs) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: DefaultTextStyle.of(context).style.merge(_label(size)),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+      painter.dispose();
+    }
+    return widest > room ? size * room / widest : size;
+  }
+
+  static TextStyle _label(double size) => TextStyle(
+    fontSize: size,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -.1,
+  );
+
   Widget _tab(
-    BuildContext context,
     ColorScheme scheme,
-    TextScaler scaler,
+    double size,
     int i,
     IconData icon,
     String label,
@@ -406,13 +438,9 @@ class GlassTabs extends StatelessWidget {
                   child: Text(
                     label,
                     maxLines: 1,
-                    textScaler: scaler,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: i == index
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                      letterSpacing: -.1,
+                    textScaler: TextScaler.noScaling,
+                    style: _label(size).copyWith(
+                      fontWeight: i == index ? null : FontWeight.w500,
                       color: color,
                     ),
                   ),
