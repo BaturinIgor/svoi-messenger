@@ -54,6 +54,9 @@ class TrustBook {
 
   /// Сообщения, которые сервер прислал только что, но с давней датой.
   final Set<String> _backdated;
+
+  /// Чаты, заведённые как личные.
+  final Set<String> _pairs;
   static const _limit = 1500;
 
   TrustBook()
@@ -64,7 +67,8 @@ class TrustBook {
       _former = {},
       _devices = {},
       _received = {},
-      _backdated = {};
+      _backdated = {},
+      _pairs = {};
 
   TrustBook.fromJson(Map<String, Object?> json)
     : _keys = (json['keys'] as Map).cast<String, String>(),
@@ -90,6 +94,17 @@ class TrustBook {
       _backdated = (json['backdated'] as List? ?? const [])
           .cast<String>()
           .toSet(),
+      // До этой отметки личным считался любой чат, где в книге двое.
+      _pairs =
+          (json['pairs'] as List?)?.cast<String>().toSet() ??
+          {
+            for (final MapEntry(key: room, value: people)
+                in (json['rooms'] as Map).entries)
+              if ((people as List).length == 2 &&
+                  (((json['former'] as Map?)?[room] as List?) ?? const [])
+                      .isEmpty)
+                room as String,
+          },
       since = json['since'] is int
           ? DateTime.fromMillisecondsSinceEpoch(json['since'] as int)
           : null;
@@ -103,6 +118,7 @@ class TrustBook {
     'devices': _devices,
     'received': _received,
     'backdated': _backdated.toList(),
+    'pairs': _pairs.toList(),
     'since': ?since?.millisecondsSinceEpoch,
   };
 
@@ -116,9 +132,16 @@ class TrustBook {
 
   bool knows(String roomId) => _rooms.containsKey(roomId);
 
+  /// Чат заведён как личный. Группа, из которой все вышли, личной не
+  /// становится: в ней остались старые сообщения и могут прийти новые люди.
+  void markPair(String roomId) {
+    if ((_former[roomId] ?? const {}).isEmpty) _pairs.add(roomId);
+  }
+
   /// Единственный собеседник, если хозяин телефона принял в чат только его.
   /// Пометку «личный чат» сервер может снять, а эту книгу он не меняет.
   String? soleOther(String roomId, String me) {
+    if (!_pairs.contains(roomId)) return null;
     final others = _rooms[roomId]?.where((p) => p != me).toList();
     return others != null && others.length == 1 ? others.single : null;
   }

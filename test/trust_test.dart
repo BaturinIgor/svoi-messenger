@@ -182,4 +182,37 @@ void main() {
     again.acceptPerson('семья', 'дед');
     expect(again.wasPerson('семья', 'дед'), isFalse);
   });
+
+  test('группа, где остался один человек, личным чатом не становится', () {
+    final book = TrustBook()..expect('семья', ['я', 'мама', 'дед']);
+    book.check(
+      'семья',
+      {'я': 'k0', 'мама': 'k1'},
+      opened: true,
+      me: 'я',
+      gone: ['дед'],
+    );
+    // Сервер пометил остаток группы личным чатом.
+    book.markPair('семья');
+    expect(book.soleOther('семья', 'я'), isNull);
+
+    book
+      ..expect('личный', ['я', 'мама'])
+      ..markPair('личный');
+    expect(book.soleOther('личный', 'я'), 'мама');
+    final again = TrustBook.fromJson(
+      jsonDecode(jsonEncode(book.toJson())) as Map<String, Object?>,
+    );
+    expect(again.soleOther('личный', 'я'), 'мама');
+    expect(again.soleOther('семья', 'я'), isNull);
+  });
+
+  test('книга прежней версии помнит личные чаты', () {
+    final json = (TrustBook()..expect('личный', ['я', 'мама'])).toJson()
+      ..remove('pairs');
+    final book = TrustBook.fromJson(
+      jsonDecode(jsonEncode(json)) as Map<String, Object?>,
+    );
+    expect(book.soleOther('личный', 'я'), 'мама');
+  });
 }

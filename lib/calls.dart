@@ -21,6 +21,7 @@ import 'phone.dart';
 import 'prefs.dart';
 import 'session.dart';
 import 'trouble.dart';
+import 'ui/widgets.dart' show roomTitle;
 import 'voice.dart';
 
 /// События звонка. Идут обычными сообщениями чата, то есть зашифрованными:
@@ -56,6 +57,10 @@ class ActiveCall {
   final bool video;
   final bool outgoing;
   final String callerName;
+
+  /// Кто начал звонок. Конец присылает тот, кто положил трубку, поэтому без
+  /// этой записи в журнале не понять, чей был звонок.
+  final String? callerId;
   CallPhase phase;
   DateTime? talkingSince;
   lk.Room? media;
@@ -77,6 +82,7 @@ class ActiveCall {
     required this.video,
     required this.outgoing,
     required this.callerName,
+    required this.callerId,
     required this.phase,
     DateTime? created,
   }) : speaker = video,
@@ -419,6 +425,7 @@ class Calls extends ChangeNotifier {
       video: call.video,
       outgoing: false,
       callerName: call.callerName,
+      callerId: call.callerId,
       phase: CallPhase.incoming,
       created: call.created,
     );
@@ -457,6 +464,7 @@ class Calls extends ChangeNotifier {
       video: video,
       outgoing: true,
       callerName: '',
+      callerId: _client.userID,
       phase: CallPhase.connecting,
     );
     current = call;
@@ -745,6 +753,7 @@ class Calls extends ChangeNotifier {
         'reason': reason,
         'seconds': seconds,
         'video': call.video,
+        'caller': ?call.callerId,
         'body': 'Звонок завершён',
         // О пропущенном звонке уведомить нужно, об остальных нет.
         ...reason == 'missed' ? CallEvents.missedMark : CallEvents.mark,
@@ -895,6 +904,7 @@ class Calls extends ChangeNotifier {
       video: event.content['video'] == true,
       outgoing: false,
       callerName: event.senderFromMemoryOrFallback.shown,
+      callerId: event.senderId,
       phase: CallPhase.incoming,
       created: DateTime.now().subtract(age.isNegative ? Duration.zero : age),
     );
@@ -994,8 +1004,7 @@ class Calls extends ChangeNotifier {
       if (!theirs.room.personal) {
         _ongoing[theirs.room.id] = theirs;
         _arrivedDuring[theirs.id] = mine.id;
-        notice.value =
-            'Идёт звонок в «${theirs.room.getLocalizedDisplayname()}»';
+        notice.value = 'Идёт звонок в «${roomTitle(theirs.room)}»';
         return _dismiss(theirs.id);
       }
       notice.value = 'Вам звонит ${theirs.callerName}';

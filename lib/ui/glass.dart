@@ -85,7 +85,8 @@ class Pane extends StatelessWidget {
   }
 }
 
-/// Перелив главных кнопок и своих сообщений.
+/// Перелив главных кнопок и своих сообщений. К углу, где стоит время, цвет
+/// темнеет: на светлом конце белые время и галочки терялись.
 LinearGradient shine(Color base) {
   final hsl = HSLColor.fromColor(base);
   return LinearGradient(
@@ -94,8 +95,8 @@ LinearGradient shine(Color base) {
     colors: [
       base,
       hsl
-          .withHue((hsl.hue + 22) % 360)
-          .withLightness((hsl.lightness + .06).clamp(0, 1))
+          .withHue((hsl.hue + 14) % 360)
+          .withLightness((hsl.lightness - .06).clamp(0, 1))
           .toColor(),
     ],
   );

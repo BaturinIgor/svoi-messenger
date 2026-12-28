@@ -199,6 +199,9 @@ class Guard extends ChangeNotifier {
       // мог добавить лишнего. Человек один раз подтверждает список сам.
       _book.expect(room.id, {me});
     }
+    if (partner != null && _book.hasPerson(room.id, partner)) {
+      _book.markPair(room.id);
+    }
     final people = {...members, ?partner, me};
     await _client.updateUserDeviceKeys(additionalUsers: people);
     final before = jsonEncode(_book);

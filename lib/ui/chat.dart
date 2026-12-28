@@ -173,6 +173,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _hadUnread;
     _input.text = Prefs.instance.drafts[room.id] ?? '';
     _recorder.addListener(_onGuard);
+    _focus.addListener(_onFocus);
     VoicePlayer.instance.next = _nextVoice;
     _scroll.addListener(_onScroll);
     unawaited(_load());
@@ -648,6 +649,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  /// Ответ отменяет начатую правку: иначе его текст заменил бы у всех
+  /// старое сообщение.
+  void _startReply(Event event) {
+    setState(() {
+      if (_editing != null) {
+        _input.text = _beforeEdit;
+        _editing = null;
+      }
+      _replyTo = event;
+    });
+    _focus.requestFocus();
+  }
+
   /// Эмодзи встаёт туда, где стоит курсор, а не всегда в конец.
   void _typeEmoji(String emoji) {
     final value = _input.value;
@@ -658,22 +672,38 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       text: value.text.replaceRange(at.start, at.end, emoji),
       selection: TextSelection.collapsed(offset: at.start + emoji.length),
     );
+    _onTyping(_input.text);
   }
 
-  void _pickSticker() {
-    _focus.unfocus();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheet) => _StickerSheet(
-        onEmoji: _typeEmoji,
-        onPick: (id) {
-          Navigator.pop(sheet);
-          unawaited(_sendSticker(id));
-        },
-      ),
+  /// Стирает один знак перед курсором: эмодзи из нескольких частей уходит
+  /// целиком.
+  void _eraseOne() {
+    final value = _input.value;
+    final at = value.selection.isValid
+        ? value.selection
+        : TextSelection.collapsed(offset: value.text.length);
+    final before = value.text.substring(0, at.start);
+    final kept = at.isCollapsed
+        ? before.characters.skipLast(1).toString()
+        : before;
+    _input.value = TextEditingValue(
+      text: kept + value.text.substring(at.end),
+      selection: TextSelection.collapsed(offset: kept.length),
     );
+    _onTyping(_input.text);
+  }
+
+  /// Панель эмодзи стоит на месте клавиатуры: поле ввода видно всё время.
+  bool _panel = false;
+
+  void _togglePanel() {
+    if (_panel) return _focus.requestFocus();
+    _focus.unfocus();
+    setState(() => _panel = true);
+  }
+
+  void _onFocus() {
+    if (_focus.hasFocus && _panel) setState(() => _panel = false);
   }
 
   Future<void> _react(Event event, String emoji) async {
@@ -950,6 +980,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return showMessage(context, 'Сначала завершите звонок');
     }
     _focus.unfocus();
+    if (_panel) setState(() => _panel = false);
     await VoicePlayer.instance.stop();
     try {
       if (await _recorder.start()) {
@@ -1256,8 +1287,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           title: const Text('Ответить'),
           onTap: () {
             Navigator.pop(sheet);
-            setState(() => _replyTo = event);
-            _focus.requestFocus();
+            _startReply(event);
           },
         ),
         if (event.messageType == MessageTypes.Text &&
@@ -1406,9 +1436,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final reactions = _reactions();
     final readFrom = _readFrom(events);
     return PopScope(
-      canPop: !_recorder.active,
+      canPop: !_recorder.active && !_panel,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) unawaited(_leaveRecording());
+        if (popped) return;
+        if (_recorder.active) {
+          unawaited(_leaveRecording());
+        } else {
+          setState(() => _panel = false);
+        }
       },
       child: Stack(
         fit: StackFit.expand,
@@ -1426,48 +1461,65 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
               child: !_recorder.active && _guard.of(room)?.ok == false
                   ? TrustBanner(room, waiting: _held[room.id]?.length ?? 0)
-                  : Stack(
-                      alignment: Alignment.bottomCenter,
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        // Поле остаётся на месте и под записью: иначе палец,
-                        // который держит микрофон, потерял бы свою кнопку.
-                        Opacity(
-                          opacity: _recorder.active ? 0 : 1,
-                          child: IgnorePointer(
-                            ignoring: _recorder.active,
-                            child: ExcludeSemantics(
-                              excluding: _recorder.active,
-                              child: _Composer(
-                                input: _input,
-                                focus: _focus,
-                                replyTo: _replyTo,
-                                editOf: _editOf,
-                                editing: _editing != null,
-                                onCancelReply: () => setState(() {
-                                  if (_editing != null) {
-                                    _input.text = _beforeEdit;
-                                  }
-                                  _replyTo = _editing = null;
-                                }),
-                                onChanged: _onTyping,
-                                onPhoto: _attach,
-                                onVoice: () => unawaited(_record()),
-                                onHold: () => unawaited(_hold()),
-                                onRelease: _release,
-                                onSticker: Stickers.instance.packs.isEmpty
-                                    ? null
-                                    : _pickSticker,
-                                onSend: _send,
+                        MediaQuery.removePadding(
+                          context: context,
+                          removeBottom: _panel,
+                          child: Stack(
+                            alignment: Alignment.bottomCenter,
+                            children: [
+                              // Поле остаётся на месте и под записью: иначе палец,
+                              // который держит микрофон, потерял бы свою кнопку.
+                              Opacity(
+                                opacity: _recorder.active ? 0 : 1,
+                                child: IgnorePointer(
+                                  ignoring: _recorder.active,
+                                  child: ExcludeSemantics(
+                                    excluding: _recorder.active,
+                                    child: _Composer(
+                                      input: _input,
+                                      focus: _focus,
+                                      replyTo: _replyTo,
+                                      editOf: _editOf,
+                                      editing: _editing != null,
+                                      onCancelReply: () => setState(() {
+                                        if (_editing != null) {
+                                          _input.text = _beforeEdit;
+                                        }
+                                        _replyTo = _editing = null;
+                                      }),
+                                      onChanged: _onTyping,
+                                      onPhoto: _attach,
+                                      onVoice: () => unawaited(_record()),
+                                      onHold: () => unawaited(_hold()),
+                                      onRelease: _release,
+                                      panel: _panel,
+                                      onPanel: _togglePanel,
+                                      onCamera: () => unawaited(
+                                        _pickMedia(ImageSource.camera),
+                                      ),
+                                      onSend: _send,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (_recorder.active)
+                                RecordingBar(
+                                  recorder: _recorder,
+                                  holding: _holding,
+                                  onCancel: () => unawaited(_dropRecording()),
+                                  onSend: () => unawaited(_sendVoice()),
+                                ),
+                            ],
                           ),
                         ),
-                        if (_recorder.active)
-                          RecordingBar(
-                            recorder: _recorder,
-                            holding: _holding,
-                            onCancel: () => unawaited(_dropRecording()),
-                            onSend: () => unawaited(_sendVoice()),
+                        if (_panel)
+                          _EmojiPanel(
+                            onEmoji: _typeEmoji,
+                            onErase: _eraseOne,
+                            onPick: (id) => unawaited(_sendSticker(id)),
                           ),
                       ],
                     ),
@@ -1625,10 +1677,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           child: event.type == CallEvents.end
               ? _CallRow(event, onCall: _callAgain)
               : _SwipeToReply(
-                  onReply: () {
-                    setState(() => _replyTo = event);
-                    _focus.requestFocus();
-                  },
+                  onReply: () => _startReply(event),
                   child: _Bubble(
                     event: event,
                     edit: _editOf(event),
@@ -2148,9 +2197,7 @@ class _CallRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final missed =
-        event.content['reason'] == 'missed' &&
-        event.senderId != event.room.client.userID;
+    final missed = callMissed(event);
     final color = missed ? scheme.error : scheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -2289,7 +2336,7 @@ class _Bubble extends StatelessWidget {
     final muted = onPhoto
         ? Colors.white
         : onBubble
-        ? colors.onMine.withValues(alpha: .82)
+        ? colors.onMine.withValues(alpha: .94)
         : scheme.onSurfaceVariant;
     final warning = onBubble ? Colors.white : scheme.error;
     final meta = Row(
@@ -2953,7 +3000,11 @@ class _Composer extends StatelessWidget {
   final VoidCallback onVoice;
   final VoidCallback onHold;
   final void Function({required bool send}) onRelease;
-  final VoidCallback? onSticker;
+
+  /// Открыта ли панель эмодзи вместо клавиатуры.
+  final bool panel;
+  final VoidCallback onPanel;
+  final VoidCallback onCamera;
   final VoidCallback onSend;
   final String? Function(Event event) editOf;
   const _Composer({
@@ -2968,7 +3019,9 @@ class _Composer extends StatelessWidget {
     required this.onVoice,
     required this.onHold,
     required this.onRelease,
-    required this.onSticker,
+    required this.panel,
+    required this.onPanel,
+    required this.onCamera,
     required this.onSend,
   });
 
@@ -3077,12 +3130,28 @@ class _Composer extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (onSticker != null)
-                      IconButton(
-                        tooltip: 'Эмодзи и стикеры',
-                        onPressed: onSticker,
-                        icon: const Icon(Icons.emoji_emotions_rounded),
+                    // Снять и послать: частое дело без лишнего меню. На
+                    // узком экране место нужнее тексту.
+                    if (!editing && MediaQuery.sizeOf(context).width >= 360)
+                      ValueListenableBuilder(
+                        valueListenable: input,
+                        builder: (context, value, _) => value.text.isEmpty
+                            ? IconButton(
+                                tooltip: 'Снять фото',
+                                onPressed: onCamera,
+                                icon: const Icon(Icons.photo_camera_outlined),
+                              )
+                            : const SizedBox.shrink(),
                       ),
+                    IconButton(
+                      tooltip: panel ? 'Клавиатура' : 'Эмодзи и стикеры',
+                      onPressed: onPanel,
+                      icon: Icon(
+                        panel
+                            ? Icons.keyboard_rounded
+                            : Icons.emoji_emotions_outlined,
+                      ),
+                    ),
                     ValueListenableBuilder(
                       valueListenable: input,
                       builder: (context, value, _) {
@@ -3162,16 +3231,21 @@ class _Composer extends StatelessWidget {
 
 /// Панель эмодзи и стикеров. Эмодзи вставляются в сообщение, и панель
 /// остаётся открытой; стикер уходит сразу.
-class _StickerSheet extends StatefulWidget {
+class _EmojiPanel extends StatefulWidget {
   final ValueChanged<String> onPick;
   final ValueChanged<String> onEmoji;
-  const _StickerSheet({required this.onPick, required this.onEmoji});
+  final VoidCallback onErase;
+  const _EmojiPanel({
+    required this.onPick,
+    required this.onEmoji,
+    required this.onErase,
+  });
 
   @override
-  State<_StickerSheet> createState() => _StickerSheetState();
+  State<_EmojiPanel> createState() => _EmojiPanelState();
 }
 
-class _StickerSheetState extends State<_StickerSheet> {
+class _EmojiPanelState extends State<_EmojiPanel> {
   static bool _stickersLast = false;
   bool _stickers = _stickersLast;
   final _scroll = ScrollController();
@@ -3228,143 +3302,199 @@ class _StickerSheetState extends State<_StickerSheet> {
         Prefs.instance.usedEmoji(emoji);
         widget.onEmoji(emoji);
       },
-      child: SizedBox(
-        width: 46,
-        height: 46,
-        child: Center(
-          child: Text(
-            emoji,
-            textScaler: TextScaler.noScaling,
-            style: const TextStyle(fontSize: 29),
-          ),
+      child: Center(
+        child: Text(
+          emoji,
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(fontSize: 29 * _zoom),
         ),
       ),
     ),
   );
 
+  /// Кому нужен крупный текст, тому и лица нужны крупнее.
+  double get _zoom =>
+      (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.4);
+
+  Widget _grid(Iterable<String> all) => GridView.count(
+    shrinkWrap: true,
+    padding: EdgeInsets.zero,
+    physics: const NeverScrollableScrollPhysics(),
+    crossAxisCount: ((MediaQuery.sizeOf(context).width - 24) / (44 * _zoom))
+        .floor(),
+    children: all.map(_emoji).toList(),
+  );
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return SafeArea(
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final height = (MediaQuery.sizeOf(context).height * .4).clamp(230.0, 340.0);
+    // Пока клавиатура уезжает, панель занимает только освободившееся место:
+    // поле ввода не прыгает.
+    final free = height - MediaQuery.viewInsetsOf(context).bottom;
+    return Material(
+      color: dark ? const Color(0xF2161D3D) : const Color(0xF7F6F7FE),
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * .52,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Эмодзи')),
-                  ButtonSegment(value: true, label: Text('Стикеры')),
-                ],
-                selected: {_stickers},
-                onSelectionChanged: (pick) => setState(() {
-                  _stickers = _stickersLast = pick.first;
-                  _recent = Prefs.instance.recentEmoji;
-                }),
-              ),
-            ),
-            // Быстрый переход к разделу.
-            SizedBox(
-              height: 52,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                children: [
-                  if (_stickers)
-                    for (final pack in _packs)
-                      IconButton(
-                        tooltip: pack.title,
-                        onPressed: () => _jump(pack.id),
-                        icon: pack.id == 'recent'
-                            ? const Icon(Icons.schedule_rounded)
-                            : Image.asset(
-                                Stickers.path(pack.stickers.first),
-                                width: 34,
-                                height: 34,
-                                cacheWidth: 102,
-                              ),
-                      )
-                  else ...[
-                    if (_recent.isNotEmpty)
-                      IconButton(
-                        tooltip: 'Недавние',
-                        onPressed: () => _jump('e-recent'),
-                        icon: const Icon(Icons.schedule_rounded),
-                      ),
-                    for (final (icon, title, _) in emojiGroups)
-                      IconButton(
-                        tooltip: title,
-                        onPressed: () => _jump('e-$title'),
-                        icon: Text(
-                          icon,
-                          textScaler: TextScaler.noScaling,
-                          style: const TextStyle(fontSize: 24),
+        height: free < 0 ? 0 : free,
+        child: ClipRect(
+          child: OverflowBox(
+            alignment: Alignment.topCenter,
+            minHeight: height,
+            maxHeight: height,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SegmentedButton<bool>(
+                          style: SegmentedButton.styleFrom(
+                            side: BorderSide.none,
+                            backgroundColor: scheme.onSurface.withValues(
+                              alpha: .06,
+                            ),
+                            selectedBackgroundColor: dark
+                                ? const Color(0xFF3F5CFF)
+                                : cobalt,
+                            selectedForegroundColor: Colors.white,
+                            foregroundColor: scheme.onSurface,
+                            textStyle: const TextStyle(
+                              fontFamily: 'Golos',
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(value: false, label: Text('Эмодзи')),
+                            ButtonSegment(value: true, label: Text('Стикеры')),
+                          ],
+                          selected: {_stickers},
+                          onSelectionChanged: (pick) => setState(() {
+                            _stickers = _stickersLast = pick.first;
+                            _recent = Prefs.instance.recentEmoji;
+                          }),
                         ),
                       ),
-                  ],
-                ],
-              ),
-            ),
-            Divider(height: 1, color: scheme.outlineVariant),
-            Expanded(
-              child: SingleChildScrollView(
-                key: ValueKey(_stickers),
-                controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _stickers
-                      ? [
-                          for (final pack in _packs) ...[
-                            _head(pack.id, pack.title),
-                            GridView.count(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              crossAxisCount:
-                                  (MediaQuery.sizeOf(context).width / 96)
-                                      .floor()
-                                      .clamp(3, 8),
-                              mainAxisSpacing: 4,
-                              crossAxisSpacing: 4,
-                              children: [
-                                for (final (i, id) in pack.stickers.indexed)
-                                  Semantics(
-                                    button: true,
-                                    label: '${pack.title}, стикер ${i + 1}',
-                                    excludeSemantics: true,
-                                    onTap: () => widget.onPick(id),
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(18),
-                                      onTap: () => widget.onPick(id),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(5),
-                                        child: Image.asset(
-                                          Stickers.path(id),
-                                          cacheWidth: 300,
+                      IconButton(
+                        tooltip: 'Стереть',
+                        onPressed: widget.onErase,
+                        icon: const Icon(Icons.backspace_outlined),
+                      ),
+                    ],
+                  ),
+                ),
+                // Быстрый переход к разделу.
+                SizedBox(
+                  height: 52,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    children: [
+                      if (_stickers)
+                        for (final pack in _packs)
+                          IconButton(
+                            tooltip: pack.title,
+                            onPressed: () => _jump(pack.id),
+                            icon: pack.id == 'recent'
+                                ? const Icon(Icons.schedule_rounded)
+                                : Image.asset(
+                                    Stickers.path(pack.stickers.first),
+                                    width: 34,
+                                    height: 34,
+                                    cacheWidth: 102,
+                                  ),
+                          )
+                      else ...[
+                        if (_recent.isNotEmpty)
+                          IconButton(
+                            tooltip: 'Недавние',
+                            onPressed: () => _jump('e-recent'),
+                            icon: const Icon(Icons.schedule_rounded),
+                          ),
+                        for (final (icon, title, _) in emojiGroups)
+                          IconButton(
+                            tooltip: title,
+                            onPressed: () => _jump('e-$title'),
+                            icon: Text(
+                              icon,
+                              textScaler: TextScaler.noScaling,
+                              style: const TextStyle(fontSize: 24),
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: scheme.outlineVariant),
+                Expanded(
+                  child: SingleChildScrollView(
+                    key: ValueKey(_stickers),
+                    controller: _scroll,
+                    padding: EdgeInsets.fromLTRB(
+                      12,
+                      0,
+                      12,
+                      20 + MediaQuery.paddingOf(context).bottom,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: _stickers
+                          ? [
+                              for (final pack in _packs) ...[
+                                _head(pack.id, pack.title),
+                                GridView.count(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  crossAxisCount:
+                                      (MediaQuery.sizeOf(context).width / 96)
+                                          .floor()
+                                          .clamp(3, 8),
+                                  mainAxisSpacing: 4,
+                                  crossAxisSpacing: 4,
+                                  children: [
+                                    for (final (i, id) in pack.stickers.indexed)
+                                      Semantics(
+                                        button: true,
+                                        label: '${pack.title}, стикер ${i + 1}',
+                                        excludeSemantics: true,
+                                        onTap: () => widget.onPick(id),
+                                        child: InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
+                                          onTap: () => widget.onPick(id),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(5),
+                                            child: Image.asset(
+                                              Stickers.path(id),
+                                              cacheWidth: 300,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ),
+                                  ],
+                                ),
                               ],
-                            ),
-                          ],
-                        ]
-                      : [
-                          if (_recent.isNotEmpty) ...[
-                            _head('e-recent', 'Недавние'),
-                            Wrap(children: _recent.map(_emoji).toList()),
-                          ],
-                          for (final (_, title, all) in emojiGroups) ...[
-                            _head('e-$title', title),
-                            Wrap(children: all.split(' ').map(_emoji).toList()),
-                          ],
-                        ],
+                            ]
+                          : [
+                              if (_recent.isNotEmpty) ...[
+                                _head('e-recent', 'Недавние'),
+                                _grid(_recent),
+                              ],
+                              for (final (_, title, all) in emojiGroups) ...[
+                                _head('e-$title', title),
+                                _grid(all.split(' ')),
+                              ],
+                            ],
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

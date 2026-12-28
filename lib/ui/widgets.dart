@@ -194,12 +194,31 @@ const _namesDark = [
   Color(0xFF7CCBF5),
 ];
 
+/// Мой ли это был звонок. Конец присылает тот, кто положил трубку, поэтому
+/// верим записи о звонившем, а в старых звонках судим по причине. null:
+/// по старому звонку уже не узнать.
+bool? callIsMine(Event event) {
+  final me = event.room.client.userID;
+  if (event.content.tryGet<String>('caller') case final caller?) {
+    return caller == me;
+  }
+  return switch (event.content['reason']) {
+    'missed' => event.senderId == me,
+    'declined' || 'busy' when event.room.personal => event.senderId != me,
+    _ => null,
+  };
+}
+
+/// Звонили мне, а я не ответил.
+bool callMissed(Event event) =>
+    callIsMine(event) == false &&
+    const ['missed', 'busy'].contains(event.content['reason']);
+
 String callSummary(Event event) {
   final what = event.content['video'] == true ? 'Видеозвонок' : 'Звонок';
   final seconds = event.content.tryGet<int>('seconds') ?? 0;
-  final mine = event.senderId == event.room.client.userID;
   return switch (event.content['reason']) {
-    'missed' when mine => '$what, нет ответа',
+    'missed' when callIsMine(event) ?? true => '$what, нет ответа',
     'missed' => 'Пропущенный ${what.toLowerCase()}',
     'declined' => '$what отклонён',
     'busy' => '$what: было занято',

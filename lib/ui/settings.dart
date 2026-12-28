@@ -8,6 +8,7 @@ import '../phone.dart';
 import '../prefs.dart';
 import '../trouble.dart';
 import 'forward.dart';
+import 'glass.dart';
 import 'scene.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -182,7 +183,8 @@ class _Sample extends StatelessWidget {
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: mine ? colors.mine : colors.theirs,
+          color: mine ? null : colors.theirs,
+          gradient: mine ? shine(colors.mine) : null,
           borderRadius: BorderRadius.circular(22),
         ),
         child: Text(

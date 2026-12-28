@@ -375,6 +375,17 @@ class _InfoPageState extends State<InfoPage> {
                           ),
                         ),
                         const SizedBox(height: 4),
+                        if (peer != null &&
+                            Prefs.instance.nicknames[peer] != null)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+                            child: Text(
+                              'Для остальных: '
+                              '${room.unsafeGetUserFromMemoryOrFallback(UserId(peer)).calcDisplayname()}',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: scheme.onSurfaceVariant),
+                            ),
+                          ),
                         if (peer != null)
                           PresenceText(peer, color: scheme.onSurfaceVariant)
                         else

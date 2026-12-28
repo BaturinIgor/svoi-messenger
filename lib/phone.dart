@@ -10,6 +10,7 @@ import 'package:matrix/matrix.dart';
 import 'personal.dart';
 import 'calls.dart';
 import 'lock.dart';
+import 'ui/widgets.dart' show roomTitle;
 import 'prefs.dart';
 import 'session.dart';
 
@@ -344,7 +345,7 @@ class Phone {
 
   Map<String, Object?> _about(ActiveCall call) => {
     'id': call.id,
-    'name': call.room.getLocalizedDisplayname(),
+    'name': roomTitle(call.room),
     'video': call.video,
   };
 

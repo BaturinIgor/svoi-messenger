@@ -130,6 +130,29 @@ class Pictures extends StatelessWidget {
                     tag: photoTag(event),
                     child: Photo(event, preview: true),
                   ),
+            // Одна галочка на весь альбом не говорит, какие снимки дошли.
+            if (!failed && !event.status.isSent)
+              const Align(
+                alignment: Alignment.bottomRight,
+                child: Padding(
+                  padding: EdgeInsets.all(6),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0x99000000),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.schedule_rounded,
+                        size: 16,
+                        color: Colors.white,
+                        semanticLabel: 'Ещё отправляется',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (failed)
               const ColoredBox(
                 color: Color(0x66000000),

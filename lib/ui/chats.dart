@@ -6,6 +6,7 @@ import 'package:matrix/matrix.dart';
 
 import '../personal.dart';
 import '../calls.dart';
+import '../guard.dart' show Origin;
 import '../phone.dart';
 import '../prefs.dart';
 import '../quiet.dart';
@@ -40,6 +41,8 @@ class _ChatsPageState extends State<ChatsPage> {
 
   void _go(int tab) {
     FocusManager.instance.primaryFocus?.unfocus();
+    if (tab == _tab) return;
+    unawaited(HapticFeedback.selectionClick());
     setState(() => _tab = tab);
   }
 
@@ -50,55 +53,67 @@ class _ChatsPageState extends State<ChatsPage> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     return AnnotatedRegion(
       value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-      child: Scaffold(
-        resizeToAvoidBottomInset: false,
-        body: Glow(
-          child: StreamBuilder(
-            stream: client.onSync.stream,
-            builder: (context, _) {
-              final rooms = Session.instance.chats;
-              final unread = rooms
-                  .where((r) => r.notificationCount > 0 && !Quiet.isMuted(r))
-                  .length;
-              return Stack(
-                children: [
-                  IndexedStack(
-                    index: _tab,
-                    children: [
-                      _chats(context, rooms),
-                      _CallsTab(rooms, shown: _tab == 1),
-                      const ProfilePage(),
-                    ],
-                  ),
-                  if (_tab == 0 && !keyboard)
-                    Positioned(
-                      right: 16,
-                      bottom: 96,
-                      child: SafeArea(child: _write(context)),
+      // «Назад» из «Звонков» и «Профиля» ведёт в «Чаты», а не прочь из
+      // приложения.
+      child: PopScope(
+        canPop: _tab == 0,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) _go(0);
+        },
+        child: Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: Glow(
+            child: StreamBuilder(
+              stream: client.onSync.stream,
+              builder: (context, _) {
+                final rooms = Session.instance.chats;
+                final unread = rooms
+                    .where((r) => r.notificationCount > 0 && !Quiet.isMuted(r))
+                    .length;
+                return Stack(
+                  children: [
+                    IndexedStack(
+                      index: _tab,
+                      children: [
+                        _chats(context, rooms),
+                        _CallsTab(
+                          rooms,
+                          shown: _tab == 1,
+                          onProfile: () => _go(2),
+                        ),
+                        const ProfilePage(),
+                      ],
                     ),
-                  if (!keyboard)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 12,
-                      child: SafeArea(
-                        child: Center(
-                          child: GlassTabs(
-                            index: _tab,
-                            onChanged: _go,
-                            badges: [unread, 0, 0],
-                            tabs: const [
-                              (Icons.chat_bubble_rounded, 'Чаты'),
-                              (Icons.call_rounded, 'Звонки'),
-                              (Icons.person_rounded, 'Профиль'),
-                            ],
+                    if (_tab == 0 && !keyboard)
+                      Positioned(
+                        right: 16,
+                        bottom: 96,
+                        child: SafeArea(child: _write(context)),
+                      ),
+                    if (!keyboard)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 12,
+                        child: SafeArea(
+                          child: Center(
+                            child: GlassTabs(
+                              index: _tab,
+                              onChanged: _go,
+                              badges: [unread, 0, 0],
+                              tabs: const [
+                                (Icons.chat_bubble_rounded, 'Чаты'),
+                                (Icons.call_rounded, 'Звонки'),
+                                (Icons.person_rounded, 'Профиль'),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -310,14 +325,15 @@ class _TitleState extends State<_Title> {
 class _CallsTab extends StatefulWidget {
   final List<Room> rooms;
   final bool shown;
-  const _CallsTab(this.rooms, {required this.shown});
+  final VoidCallback onProfile;
+  const _CallsTab(this.rooms, {required this.shown, required this.onProfile});
 
   @override
   State<_CallsTab> createState() => _CallsTabState();
 }
 
 class _CallsTabState extends State<_CallsTab> {
-  List<Event>? _calls;
+  List<({Event call, bool without})>? _calls;
   bool _loading = false;
   DateTime _loaded = DateTime(2000);
 
@@ -335,14 +351,41 @@ class _CallsTabState extends State<_CallsTab> {
     _loading = true;
     try {
       final client = Session.instance.client;
+      final guard = Session.instance.guard;
       final found = <Event>[];
+      // Звонки, начало которых ещё в памяти, и те, в которые я входил.
+      final started = <Object?>{};
+      final joined = <Object?>{};
       for (final room in widget.rooms) {
         final events = await client.database.getEventList(room, limit: 80);
-        found.addAll(events.where((e) => e.type == CallEvents.end));
+        for (final event in events) {
+          final id = event.content['call_id'];
+          if (event.type == CallEvents.end) found.add(event);
+          if (event.type == CallEvents.start) started.add(id);
+          if (event.type == CallEvents.join &&
+              event.senderId == client.userID) {
+            joined.add(id);
+          }
+        }
       }
       found.sort((a, b) => b.originServerTs.compareTo(a.originServerTs));
+      final calls = <({Event call, bool without})>[];
+      for (final call in found.take(40)) {
+        // Поддельный звонок в чате скрыт, в журнале ему тоже не место.
+        if (await guard.origin(call) == Origin.fake) continue;
+        final id = call.content['call_id'];
+        calls.add((
+          call: call,
+          without:
+              !call.room.personal &&
+              callIsMine(call) == false &&
+              (call.content.tryGet<int>('seconds') ?? 0) > 0 &&
+              started.contains(id) &&
+              !joined.contains(id),
+        ));
+      }
       _loaded = DateTime.now();
-      if (mounted) setState(() => _calls = found.take(40).toList());
+      if (mounted) setState(() => _calls = calls);
     } catch (e) {
       Logs().w('Журнал звонков не прочитан', e);
       if (mounted) setState(() => _calls ??= const []);
@@ -355,13 +398,13 @@ class _CallsTabState extends State<_CallsTab> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final calls = _calls;
-    final me = Session.instance.client.userID;
     return SafeArea(
       bottom: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Title('Звонки', onProfile: () {}),
+          _Title('Звонки', onProfile: widget.onProfile),
+          const ConnectionLine(),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.only(bottom: 130),
@@ -399,8 +442,8 @@ class _CallsTabState extends State<_CallsTab> {
                               )
                             : Column(
                                 children: [
-                                  for (final call in calls)
-                                    _CallRow(call, mine: call.senderId == me),
+                                  for (final (:call, :without) in calls)
+                                    _CallRow(call, without: without),
                                 ],
                               ),
                       ),
@@ -418,8 +461,10 @@ class _CallsTabState extends State<_CallsTab> {
 
 class _CallRow extends StatelessWidget {
   final Event call;
-  final bool mine;
-  const _CallRow(this.call, {required this.mine});
+
+  /// Группа поговорила, а я в звонок не входил.
+  final bool without;
+  const _CallRow(this.call, {required this.without});
 
   @override
   Widget build(BuildContext context) {
@@ -427,47 +472,76 @@ class _CallRow extends StatelessWidget {
     final room = call.room;
     final name = roomTitle(room);
     final video = call.content['video'] == true;
-    final missed = !mine && call.content['reason'] == 'missed';
+    final mine = callIsMine(call);
+    final missed = without || callMissed(call);
+    // При крупном шрифте строка в одну линию обрезалась бы на полуслове.
+    final big = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final time = Text(
+      shortTime(call.originServerTs),
+      style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+    );
+    final seconds = call.content.tryGet<int>('seconds') ?? 0;
     return InkWell(
       onTap: () => openChat(context, room),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
         child: Row(
           children: [
-            Avatar(name: name, photo: room.avatar, size: 52),
+            Avatar(name: name, photo: room.avatar, size: big ? 44 : 52),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                      color: missed ? scheme.error : scheme.onSurface,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          name,
+                          maxLines: big ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            color: missed ? scheme.error : scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                      if (!big) ...[const SizedBox(width: 8), time],
+                    ],
                   ),
                   const SizedBox(height: 3),
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        mine
-                            ? Icons.call_made_rounded
-                            : missed
-                            ? Icons.call_missed_rounded
-                            : Icons.call_received_rounded,
-                        size: 16,
-                        color: missed ? scheme.error : scheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 4),
+                      if (missed || mine != null) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(
+                            missed
+                                ? Icons.call_missed_rounded
+                                : mine!
+                                ? Icons.call_made_rounded
+                                : Icons.call_received_rounded,
+                            size: 16,
+                            semanticLabel: missed
+                                ? null
+                                : mine!
+                                ? 'Исходящий'
+                                : 'Входящий',
+                            color: missed
+                                ? scheme.error
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       Expanded(
                         child: Text(
-                          '${callSummary(call)} · '
-                          '${shortTime(call.originServerTs)}',
-                          maxLines: 1,
+                          without
+                              ? 'Поговорили без вас, ${duration(seconds)}'
+                              : callSummary(call),
+                          maxLines: big ? 3 : 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 14,
@@ -477,6 +551,7 @@ class _CallRow extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (big) time,
                 ],
               ),
             ),
@@ -703,20 +778,27 @@ class _Face extends StatelessWidget {
                 child: Avatar(name: name, photo: photo, size: 66),
               ),
               const SizedBox(height: 6),
-              Text(
-                name,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                textScaler: MediaQuery.textScalerOf(context)
-                    .clamp(maxScaleFactor: 1.3),
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.2,
-                  fontWeight: FontWeight.w500,
-                  color: Theme.of(context).colorScheme.onSurface,
+              // Каждое слово на своей строке и целиком: длинное чуть
+              // уменьшается, а не рвётся посередине.
+              for (final word in name.trim().split(RegExp(r'\s+')).take(2))
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      word,
+                      maxLines: 1,
+                      textScaler: MediaQuery.textScalerOf(context)
+                          .clamp(maxScaleFactor: 1.3),
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.2,
+                        fontWeight: FontWeight.w500,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -929,14 +1011,16 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
+    // Снизу место для кнопки «Написать» и панели разделов: на маленьком
+    // экране с крупным шрифтом они закрывали подсказку.
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(32, 8, 32, 190),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
             Icons.forum_rounded,
-            size: 64,
+            size: MediaQuery.textScalerOf(context).scale(10) > 13 ? 40 : 64,
             color: Theme.of(context).colorScheme.primary.withValues(alpha: .7),
           ),
           const SizedBox(height: 16),
@@ -947,7 +1031,7 @@ class _Empty extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Здесь появятся чаты с родными.\nНажмите «Написать», чтобы начать.',
+            'Нажмите «Написать», чтобы начать.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 16,

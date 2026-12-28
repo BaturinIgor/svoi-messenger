@@ -211,9 +211,11 @@ ThemeData buildTheme(Brightness brightness) {
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: dark ? const Color(0xFF1B2244) : const Color(0xFFF0F2FC),
+      backgroundColor: dark ? const Color(0xFF1B2244) : Colors.white,
       selectedColor: dark ? const Color(0xFF3F5CFF) : cobalt,
-      side: BorderSide.none,
+      side: BorderSide(
+        color: dark ? const Color(0xFF3A447A) : const Color(0xFFC9CEE6),
+      ),
       shape: const StadiumBorder(),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       labelStyle: TextStyle(

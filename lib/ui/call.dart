@@ -711,7 +711,8 @@ class _Title extends StatelessWidget {
   Widget build(BuildContext context) {
     const shadow = [Shadow(blurRadius: 12, color: Colors.black54)];
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      // Слева стрелка «свернуть»: длинное имя не должно на неё ложиться.
+      padding: const EdgeInsets.symmetric(horizontal: 60),
       child: Column(
         children: [
           Text(
@@ -944,25 +945,34 @@ class _Night extends StatelessWidget {
   const _Night();
 
   @override
-  Widget build(BuildContext context) => const DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0xFF4A66FF), Color(0xFF6548D8), Color(0xFF2A1F73)],
-        stops: [0, .5, 1],
-      ),
-    ),
-    child: DecoratedBox(
+  Widget build(BuildContext context) {
+    // Ночью в тёмной теме яркий экран слепит.
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0, -.25),
-          radius: .8,
-          colors: [Color(0x66FFB995), Color(0x00FFB995)],
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: dark
+              ? const [Color(0xFF17205F), Color(0xFF1D1850), Color(0xFF0B0A22)]
+              : const [Color(0xFF3449CF), Color(0xFF4632A6), Color(0xFF1E1759)],
+          stops: const [0, .5, 1],
         ),
       ),
-    ),
-  );
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -.25),
+            radius: .8,
+            colors: [
+              Color(dark ? 0x1FFFB995 : 0x2EFFB995),
+              const Color(0x00FFB995),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Круги расходятся, пока ждём ответа.
