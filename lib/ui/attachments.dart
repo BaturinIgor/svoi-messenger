@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
+import '../personal.dart';
 import '../media.dart';
 import '../net.dart';
 import '../photos.dart';
@@ -629,7 +630,7 @@ class VoiceLine extends StatelessWidget {
                     Expanded(
                       child: Text(
                         'Голосовое: '
-                        '${event.senderFromMemoryOrFallback.calcDisplayname()}',
+                        '${event.senderFromMemoryOrFallback.shown}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: scheme.onSecondaryContainer),

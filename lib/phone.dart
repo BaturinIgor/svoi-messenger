@@ -298,7 +298,7 @@ class Phone {
     }
     final settings = Prefs.instance;
     final names = settings.pushNames;
-    final sender = event.senderFromMemoryOrFallback.calcDisplayname();
+    final sender = event.senderFromMemoryOrFallback.shown;
     unawaited(
       _tell('message', {
         'room': event.room.id,

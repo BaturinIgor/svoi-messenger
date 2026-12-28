@@ -1113,7 +1113,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       for (final MapEntry(:key, :value)
           in room.receiptState.global.otherUsers.entries)
         if (value.ts >= sent)
-          room.unsafeGetUserFromMemoryOrFallback(UserId(key)).calcDisplayname(),
+          room.unsafeGetUserFromMemoryOrFallback(UserId(key)).shown,
     ].join(', ');
   }
 
@@ -1130,9 +1130,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               title: Text(
                 key == room.client.userID
                     ? 'Вы'
-                    : room
-                          .unsafeGetUserFromMemoryOrFallback(UserId(key))
-                          .calcDisplayname(),
+                    : room.unsafeGetUserFromMemoryOrFallback(UserId(key)).shown,
               ),
             ),
         ],
@@ -1191,7 +1189,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 Text(
                   event.senderId == room.client.userID
                       ? 'Вы'
-                      : event.senderFromMemoryOrFallback.calcDisplayname(),
+                      : event.senderFromMemoryOrFallback.shown,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -2075,7 +2073,7 @@ class _Status extends StatelessWidget {
                 : 'Не зашифрован')
           : room.personal
           ? 'печатает…'
-          : '${typing.first.calcDisplayname()} печатает…';
+          : '${typing.first.shown} печатает…';
       return Text(
         text,
         maxLines: 1,
@@ -2320,7 +2318,7 @@ class _Bubble extends StatelessWidget {
         ],
       ],
     );
-    final sender = event.senderFromMemoryOrFallback.calcDisplayname();
+    final sender = event.senderFromMemoryOrFallback.shown;
     final faces = showName && !mine;
     final screen = MediaQuery.sizeOf(context);
     final widest = screen.width.clamp(0, 640) * .8 - (faces ? 20 : 0);
@@ -2900,7 +2898,7 @@ class _Quote extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  original.senderFromMemoryOrFallback.calcDisplayname(),
+                  original.senderFromMemoryOrFallback.shown,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -2995,7 +2993,7 @@ class _Composer extends StatelessWidget {
                             Text(
                               reply == null
                                   ? 'Изменить сообщение'
-                                  : 'Ответ: ${reply.senderId == reply.room.client.userID ? 'себе' : reply.senderFromMemoryOrFallback.calcDisplayname()}',
+                                  : 'Ответ: ${reply.senderId == reply.room.client.userID ? 'себе' : reply.senderFromMemoryOrFallback.shown}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

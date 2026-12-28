@@ -1004,7 +1004,8 @@ class Session extends ChangeNotifier {
   List<Profile> _people = const [];
   List<Profile> get knownPeople => _people;
 
-  static String nameOf(Profile p) => p.displayName ?? p.userId.localpart;
+  static String nameOf(Profile p) =>
+      Prefs.instance.nicknames[p.userId] ?? p.displayName ?? p.userId.localpart;
 
   Future<Room> openDirectChat(String userId) async {
     final id = await client.startDirectChat(

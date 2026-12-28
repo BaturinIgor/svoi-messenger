@@ -661,7 +661,7 @@ class _ChatRow extends StatelessWidget {
         ? 'Вы: '
         : room.personal || last == null
         ? ''
-        : '${last.senderFromMemoryOrFallback.calcDisplayname()}: ';
+        : '${last.senderFromMemoryOrFallback.shown}: ';
     return InkWell(
       onTap: () => openChat(context, room),
       onLongPress: () => _menu(context),

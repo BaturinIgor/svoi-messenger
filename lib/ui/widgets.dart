@@ -304,9 +304,7 @@ class ErrorText extends StatelessWidget {
 String roomTitle(Room room) {
   final peer = room.peer;
   if (peer != null) {
-    return room
-        .unsafeGetUserFromMemoryOrFallback(UserId(peer))
-        .calcDisplayname();
+    return room.unsafeGetUserFromMemoryOrFallback(UserId(peer)).shown;
   }
   final name = room.name.trim();
   return name.isEmpty ? 'Группа' : name;

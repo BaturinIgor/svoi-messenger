@@ -13,9 +13,7 @@ import 'widgets.dart';
 /// Имя присылает сервер: в вопросе о доверии оно не должно ни растянуть
 /// строку, ни изобразить чужой логин переводом строки или невидимым знаком.
 String _name(Room room, String person) {
-  final raw = room
-      .unsafeGetUserFromMemoryOrFallback(UserId(person))
-      .calcDisplayname();
+  final raw = room.unsafeGetUserFromMemoryOrFallback(UserId(person)).shown;
   final clean = raw
       .replaceAll(
         RegExp(
@@ -45,7 +43,7 @@ class _MembersListState extends State<MembersList> {
 
   Future<List<User>> _load() async =>
       (await room.requestParticipants([Membership.join, Membership.invite]))
-        ..sort((a, b) => a.calcDisplayname().compareTo(b.calcDisplayname()));
+        ..sort((a, b) => a.shown.compareTo(b.shown));
 
   Future<void> _add(List<User> inside) async {
     final ids = {for (final user in inside) user.id};
@@ -92,7 +90,7 @@ class _MembersListState extends State<MembersList> {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: Text('Убрать из группы: ${user.calcDisplayname()}?'),
+        title: Text('Убрать из группы: ${user.shown}?'),
         content: const Text('Новые сообщения группы этот человек не увидит.'),
         actions: [
           TextButton(
@@ -158,11 +156,11 @@ class _MembersListState extends State<MembersList> {
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 20),
                   leading: Avatar(
-                    name: user.calcDisplayname(),
+                    name: user.shown,
                     photo: user.avatarUrl,
                     size: 46,
                   ),
-                  title: Text(user.calcDisplayname()),
+                  title: Text(user.shown),
                   // Обычное состояние не подписываем, чтобы тревога была видна.
                   subtitle: switch (user.membership == Membership.invite
                       ? 'Приглашён'
@@ -198,7 +196,7 @@ class _MembersListState extends State<MembersList> {
     final chat = id == null ? null : room.client.getRoomById(id);
     if (chat != null) return openRoomInfo(context, chat);
     // Чат ради одного взгляда на карточку не заводим: человек выбирает сам.
-    final name = user.calcDisplayname();
+    final name = user.shown;
     unawaited(
       showModalBottomSheet<void>(
         context: context,

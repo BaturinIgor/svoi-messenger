@@ -432,9 +432,7 @@ class Calls extends ChangeNotifier {
     final userId = _names[participant.identity];
     final room = current?.room;
     if (userId == null || room == null) return 'Подключается';
-    return room
-        .unsafeGetUserFromMemoryOrFallback(UserId(userId))
-        .calcDisplayname();
+    return room.unsafeGetUserFromMemoryOrFallback(UserId(userId)).shown;
   }
 
   /// Кто это в чате: нужен, чтобы показать его фото.
@@ -868,7 +866,7 @@ class Calls extends ChangeNotifier {
         _dismiss(callId);
         // Родной вошёл на новом телефоне, и его ключ ещё не подтвердили.
         if (origin == Origin.unsure && !late) {
-          final name = event.senderFromMemoryOrFallback.calcDisplayname();
+          final name = event.senderFromMemoryOrFallback.shown;
           notice.value =
               '$name звонит с нового телефона. Ответьте на вопрос внизу чата';
         }
@@ -880,7 +878,7 @@ class Calls extends ChangeNotifier {
         // начал бы второй разговор рядом с первым.
         if (!event.room.personal) _askedFirst.add(event.room.id);
         if (late) return;
-        final name = event.senderFromMemoryOrFallback.calcDisplayname();
+        final name = event.senderFromMemoryOrFallback.shown;
         notice.value =
             'Вам звонит $name. Сначала ответьте на вопрос внизу чата';
         return;
@@ -896,7 +894,7 @@ class Calls extends ChangeNotifier {
       key: key,
       video: event.content['video'] == true,
       outgoing: false,
-      callerName: event.senderFromMemoryOrFallback.calcDisplayname(),
+      callerName: event.senderFromMemoryOrFallback.shown,
       phase: CallPhase.incoming,
       created: DateTime.now().subtract(age.isNegative ? Duration.zero : age),
     );

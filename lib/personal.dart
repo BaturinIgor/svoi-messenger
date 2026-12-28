@@ -1,5 +1,7 @@
 import 'package:matrix/matrix.dart';
 
+import 'prefs.dart';
+
 /// Пометку «личный чат» хранит сервер, и он может поставить её на группу,
 /// чтобы лишний человек сошёл за собеседника. Личным считаем только чат,
 /// где не больше двоих.
@@ -20,4 +22,10 @@ extension Personal on Room {
   }
 
   bool get personal => peer != null;
+}
+
+/// Имя человека на экране: своё, если хозяин телефона его дал («Мама»),
+/// иначе то, которым человек назвался сам.
+extension Shown on User {
+  String get shown => Prefs.instance.nicknames[id] ?? calcDisplayname();
 }

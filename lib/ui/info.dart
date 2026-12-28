@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../personal.dart';
+import '../prefs.dart';
 import '../quiet.dart';
 import '../lock.dart';
 import '../media.dart';
@@ -86,6 +87,49 @@ class _InfoPageState extends State<InfoPage> {
       if (mounted) showMessage(context, problem);
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  /// Своё имя для родного: Ольга для одного «Мама», для другого «Тётя Оля».
+  Future<void> _nickname(String peer) async {
+    final own = room
+        .unsafeGetUserFromMemoryOrFallback(UserId(peer))
+        .calcDisplayname();
+    final field = TextEditingController(
+      text: Prefs.instance.nicknames[peer] ?? '',
+    );
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Как вы зовёте этого человека?'),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          maxLength: 30,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+            hintText: 'Например, Мама',
+            helperText:
+                'Видите только вы. Сам человек назвался: $own. Пустое '
+                'поле вернёт это имя.',
+            helperMaxLines: 6,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, field.text.trim()),
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || !mounted) return;
+    Prefs.instance.setNickname(peer, name);
+    setState(() {});
   }
 
   Future<void> _rename() async {
@@ -284,6 +328,13 @@ class _InfoPageState extends State<InfoPage> {
                               child: BackButton(color: Colors.white),
                             ),
                             const Spacer(),
+                            if (peer != null)
+                              IconButton(
+                                tooltip: 'Назвать по-своему',
+                                color: Colors.white,
+                                onPressed: () => _nickname(peer),
+                                icon: const Icon(Icons.edit_rounded),
+                              ),
                             if (canEdit)
                               IconButton(
                                 tooltip: 'Изменить название',

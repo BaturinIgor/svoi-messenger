@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../personal.dart';
 import '../net.dart';
 import '../photos.dart';
 import '../session.dart';
@@ -189,8 +190,7 @@ class _PhotoPageState extends State<PhotoPage> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    event.senderFromMemoryOrFallback
-                                        .calcDisplayname(),
+                                    event.senderFromMemoryOrFallback.shown,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
