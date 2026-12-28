@@ -40,44 +40,47 @@ Future<void> forwardMessage(
       }
       return;
     }
-    String? sent;
-    var done = 0;
     // Пересланный альбом получает свой номер: с прежним два одинаковых
     // альбома в одном чате слиплись бы в одну плитку.
     final album = 'f${DateTime.now().microsecondsSinceEpoch}';
-    if (all.length > 1 && context.mounted) {
-      showMessage(context, 'Пересылаем: ${all.length}');
-    }
-    for (final event in all) {
-      try {
-        sent = await room.sendEvent({
-          for (final MapEntry(:key, :value) in event.content.entries)
-            if (!const {'m.relates_to', 'm.new_content'}.contains(key))
-              key: key == albumKey ? album : value,
-          if (event.messageType == MessageTypes.Text)
-            'body': edited ?? event.body,
-          forwardedKey:
-              event.content[forwardedKey] ??
-              event.senderFromMemoryOrFallback.calcDisplayname(),
-        });
-        done++;
-      } catch (e) {
-        if (done == 0) rethrow;
-        Logs().w('Альбом переслался не весь', e);
-        if (context.mounted) {
-          showMessage(context, 'Переслано не всё: $done из ${all.length}');
-        }
-        return;
-      }
-    }
-    if (context.mounted) {
-      showMessage(
-        context,
-        sent == null
-            ? 'Нет связи. Отправим, когда она появится'
-            : 'Переслано: ${roomTitle(room)}',
-      );
-    }
+    // Все сразу ложатся в очередь чата и уходят по порядку. Ждать каждое по
+    // минуте без связи нельзя: закрытое приложение потеряло бы остальные.
+    final sending = Future.wait([
+      for (final event in all)
+        room
+            .sendEvent({
+              for (final MapEntry(:key, :value) in event.content.entries)
+                if (!const {'m.relates_to', 'm.new_content'}.contains(key))
+                  key: key == albumKey ? album : value,
+              if (event.messageType == MessageTypes.Text)
+                'body': edited ?? event.body,
+              forwardedKey:
+                  event.content[forwardedKey] ??
+                  event.senderFromMemoryOrFallback.calcDisplayname(),
+            })
+            .then<bool?>((id) => id != null)
+            .catchError((Object e) {
+              Logs().w('Не переслалось', e);
+              return null;
+            }),
+    ]);
+    // true: ушло, false: ждёт связи, null: сервер не принял.
+    final results = await sending.timeout(
+      const Duration(seconds: 6),
+      onTimeout: () => [for (final _ in all) false],
+    );
+    if (!context.mounted) return;
+    final refused = results.where((ok) => ok == null).length;
+    showMessage(
+      context,
+      refused == all.length
+          ? 'Не получилось переслать'
+          : refused > 0
+          ? 'Переслано не всё: ${all.length - refused} из ${all.length}'
+          : results.contains(false)
+          ? 'Связь слабая. Уйдёт само: ${roomTitle(room)}'
+          : 'Переслано: ${roomTitle(room)}',
+    );
   } catch (e) {
     Logs().w('Не переслалось', e);
     if (context.mounted) showMessage(context, 'Не получилось переслать');

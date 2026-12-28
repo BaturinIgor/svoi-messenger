@@ -265,11 +265,12 @@ class _LoadingPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final error = Session.instance.setupError;
     if (error == null) {
-      // Тот же кобальт и то же слово, что на заставке запуска: первый
-      // экран не мигает белым и не выглядит зависшим.
-      return const Scaffold(
-        body: SkyField(
-          child: Center(
+      // Фон тот же, что у заставки запуска и списка чатов: ничего не мигает.
+      final scheme = Theme.of(context).colorScheme;
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -280,29 +281,26 @@ class _LoadingPage extends StatelessWidget {
                     fontSize: 44,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -1,
-                    color: Colors.white,
+                    color: scheme.onSurface,
                   ),
                 ),
-                SizedBox(height: 28),
+                const SizedBox(height: 28),
                 SizedBox.square(
                   dimension: 26,
                   child: CircularProgressIndicator(
                     strokeWidth: 3,
-                    color: Colors.white,
+                    color: scheme.primary,
                   ),
                 ),
-                SizedBox(height: 20),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 32),
-                  child: Text(
-                    'Готовим ваши чаты.\nПри слабой связи это может занять '
-                    'минуту.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 16,
-                      height: 1.4,
-                      color: Color(0xD9FFFFFF),
-                    ),
+                const SizedBox(height: 20),
+                Text(
+                  'Готовим ваши чаты.\nПри слабой связи это может занять '
+                  'минуту.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16,
+                    height: 1.4,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
               ],

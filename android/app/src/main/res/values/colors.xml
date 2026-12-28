@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#0338A5</color>
-    <!-- Цвет первого экрана: тот же кобальт, что у шапки приложения. -->
-    <color name="launch">#2745EE</color>
+    <!-- Цвет первого экрана: тот же, что у списка чатов, без вспышки. -->
+    <color name="launch">#F4F4FA</color>
 </resources>

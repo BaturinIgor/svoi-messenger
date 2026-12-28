@@ -121,10 +121,19 @@ jobs:
           </dict></plist>
           PLIST
           set -o pipefail
-          xcodebuild -exportArchive -archivePath build/ios/archive/Runner.xcarchive \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
-            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" 2>&1 | tee out/upload.log
+          send() {
+            xcodebuild -exportArchive -archivePath build/ios/archive/Runner.xcarchive \
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+              -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
+              -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" 2>&1 | tee out/upload.log
+          }
+          # Сервер Apple иногда не отвечает. Собирать заново из-за этого незачем.
+          for n in 1 2 3; do
+            send && exit 0
+            grep -qE 'timed out|did not receive a response|Try again later' out/upload.log || exit 1
+            [ "$n" = 3 ] || { echo "Попытка $n не удалась, ждём."; sleep $((n * 60)); }
+          done
+          exit 1
       - name: Убрать ключ
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"

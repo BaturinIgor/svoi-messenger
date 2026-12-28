@@ -277,48 +277,6 @@ ThemeData buildTheme(Brightness brightness) {
   );
 }
 
-/// Кобальтовое поле с тёплым светом: шапка главных экранов.
-class SkyField extends StatelessWidget {
-  final Widget child;
-
-  /// Откуда идёт тёплый свет. Он не должен прятаться под соседним листом.
-  final Alignment light;
-  const SkyField({
-    super.key,
-    required this.child,
-    this.light = const Alignment(1.1, 1.1),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: dark
-              ? const [Color(0xFF14386F), Color(0xFF2A1E66)]
-              : const [Color(0xFF2A8CFF), Color(0xFF5B62E8)],
-        ),
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: light,
-            radius: 1.1,
-            colors: [
-              peach.withValues(alpha: dark ? .26 : .4),
-              peach.withValues(alpha: 0),
-            ],
-          ),
-        ),
-        child: child,
-      ),
-    );
-  }
-}
-
 /// Стеклянная кнопка или панель поверх содержимого: размытие, светлый край
 /// и мягкая тень.
 class Glass extends StatelessWidget {

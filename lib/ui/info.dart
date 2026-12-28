@@ -246,11 +246,16 @@ class _InfoPageState extends State<InfoPage> {
                   letterSpacing: 1,
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                'Передайте его лично или по телефону: больше он нигде не '
-                'записан. После входа пусть $name сменит пароль: «Настройки», '
-                '«Мои телефоны».',
+              const SizedBox(height: 16),
+              // Для входа нужны все три строки, а логин люди забывают первым.
+              SelectableText('Логин: ${person.localpart}'),
+              const SizedBox(height: 4),
+              SelectableText('Адрес сервера: ${person.domain}'),
+              const SizedBox(height: 16),
+              const Text(
+                'Передайте лично или по телефону: пароль больше нигде не '
+                'записан. После входа его нужно сменить: «Настройки», «Мои '
+                'телефоны».',
               ),
             ],
           ),
@@ -539,7 +544,7 @@ class _InfoPageState extends State<InfoPage> {
                         muted ? Ic.bellOff : Ic.bell,
                         // Подпись называет то, что сейчас: выключенный звук
                         // виден светлой плашкой.
-                        muted ? 'Без звука' : 'Звук есть',
+                        !muted ? 'Звук есть' : quietShort(room) ?? 'Без звука',
                         () => unawaited(
                           toggleQuiet(context, room).whenComplete(() {
                             if (mounted) setState(() {});
@@ -547,7 +552,7 @@ class _InfoPageState extends State<InfoPage> {
                         ),
                         on: muted,
                         hint: muted
-                            ? 'Включить уведомления этого чата'
+                            ? 'Уведомления выключены. Включить'
                             : 'Выключить уведомления этого чата',
                       ),
                     ],
@@ -1086,6 +1091,17 @@ Future<void> toggleQuiet(BuildContext context, Room room) async {
       'Звук сам не включится: когда срок выйдет, откройте «Свои».',
     );
   }
+}
+
+/// На плитке карточки: «До 21:30» или «До 30.12».
+String? quietShort(Room room) {
+  final until = Quiet.until(room);
+  if (until == null) return null;
+  String two(int n) => n.toString().padLeft(2, '0');
+  // «До 00:30» ночью понятнее, чем завтрашнее число.
+  return until.difference(DateTime.now()) < const Duration(hours: 20)
+      ? 'До ${two(until.hour)}:${two(until.minute)}'
+      : 'До ${two(until.day)}.${two(until.month)}';
 }
 
 /// «Без звука до 21:30» или «до 30 декабря».
