@@ -64,6 +64,9 @@ class ActiveCall {
   /// Ушёл ли вызов собеседнику: пока нет, отменять у него нечего.
   bool announced;
 
+  /// Когда вызов начался: пока идёт его срок, он ещё звонит у остальных.
+  final DateTime created;
+
   ActiveCall({
     required this.id,
     required this.room,
@@ -72,8 +75,10 @@ class ActiveCall {
     required this.outgoing,
     required this.callerName,
     required this.phase,
+    DateTime? created,
   }) : speaker = video,
-       announced = !outgoing;
+       announced = !outgoing,
+       created = created ?? DateTime.now();
 }
 
 /// Один звонок за раз: начать, принять, отклонить, завершить.
@@ -402,6 +407,7 @@ class Calls extends ChangeNotifier {
       outgoing: false,
       callerName: call.callerName,
       phase: CallPhase.incoming,
+      created: call.created,
     );
     unawaited(Phone.instance.outgoing(joining));
     // Все уже разговаривают: показывать себя сразу человек не просил.
@@ -537,10 +543,29 @@ class Calls extends ChangeNotifier {
       );
       if (call.phase == CallPhase.connecting) {
         // Звонивший мог уже уйти. Одного в пустом звонке не оставляем.
-        _ringTimer = Timer(lostTime, () {
-          if (current == call && call.phase == CallPhase.connecting) {
-            unawaited(_close('Звонок уже закончился'));
+        final group = !call.room.personal;
+        _ringTimer = Timer(group ? const Duration(seconds: 8) : lostTime, () {
+          if (current != call || call.phase != CallPhase.connecting) return;
+          if (group) {
+            final here =
+                call.media?.connectionState == lk.ConnectionState.connected;
+            final old = DateTime.now().difference(call.created) > ringTime;
+            if (here && old) {
+              // Все вышли, не попрощавшись. Без этого «Идёт звонок» висел
+              // бы у всей семьи часами и вёл в пустую комнату.
+              _ended.add(call.id);
+              unawaited(
+                _sendEnd(call, 'ended').catchError((Object e) {
+                  Logs().w('Конец звонка не отправился', e);
+                  return null;
+                }),
+              );
+            } else {
+              // Вызов свежий или подвела своя сеть: войти можно ещё раз.
+              _ongoing[call.room.id] = call;
+            }
           }
+          unawaited(_close('Звонок уже закончился'));
         });
       }
     } catch (e, s) {
@@ -640,7 +665,9 @@ class Calls extends ChangeNotifier {
           Logs().w('Конец звонка не отправился', e);
         }),
       );
-    } else if (!call.room.personal && !alone) {
+    } else if (!call.room.personal && (!alone || !talked && !call.outgoing)) {
+      // Передумал входить ещё до соединения: звонок у остальных идёт, и
+      // кнопка «Войти» должна остаться.
       _ongoing[call.room.id] = call;
     }
     await _close(reason == 'missed' ? 'Не отвечает' : null);
@@ -785,6 +812,7 @@ class Calls extends ChangeNotifier {
         // После ответа на вопрос звонок найдётся снова: иначе человек
         // начал бы второй разговор рядом с первым.
         if (!event.room.personal) _askedFirst.add(event.room.id);
+        if (late) return;
         final name = event.senderFromMemoryOrFallback.calcDisplayname();
         notice.value =
             'Вам звонит $name. Сначала ответьте на вопрос внизу чата';
@@ -803,6 +831,7 @@ class Calls extends ChangeNotifier {
       outgoing: false,
       callerName: event.senderFromMemoryOrFallback.calcDisplayname(),
       phase: CallPhase.incoming,
+      created: DateTime.now().subtract(age.isNegative ? Duration.zero : age),
     );
     if (refused) {
       unawaited(
@@ -917,8 +946,9 @@ class Calls extends ChangeNotifier {
       _ended.add(theirs.id);
       return _dismiss(theirs.id);
     }
-    // В группе проигравший вызов мог зазвонить у остальных.
-    if (!mine.room.personal && mine.announced) {
+    // Проигравший вызов мог зазвонить у остальных в группе и на втором
+    // телефоне собеседника.
+    if (mine.announced) {
       unawaited(
         _sendEnd(
           mine,
@@ -1018,7 +1048,12 @@ class Calls extends ChangeNotifier {
     call.media = media;
     media.addListener(notifyListeners);
     _listener = media.createListener()
-      ..on<lk.ParticipantConnectedEvent>((_) => _introduce(media))
+      ..on<lk.ParticipantConnectedEvent>((_) {
+        unawaited(_introduce(media));
+        // Собеседник вернулся: срок ожидания больше не идёт, даже если он
+        // без микрофона и камеры.
+        if (call.talkingSince != null) _onTalking(call);
+      })
       ..on<lk.ParticipantDisconnectedEvent>((_) => _onSomeoneLeft(call))
       ..on<lk.DataReceivedEvent>((e) {
         if (e.topic != 'who') return;
@@ -1082,6 +1117,8 @@ class Calls extends ChangeNotifier {
     _watchScreen();
     _cameraAway = false;
     await _waitForSound();
+    // Сбросили, пока ждали звук: комната уже закрыта.
+    if (current != call) return;
     await media.connect(access.url, access.token);
     if (current != call) return;
     if (!kIsWeb) await _setSpeaker(call.speaker);
@@ -1241,7 +1278,10 @@ class Calls extends ChangeNotifier {
     // У собеседника пропала сеть: звук вернётся сам, чинить у себя нечего.
     final expected = media.remoteParticipants.values.any(
       (p) =>
-          p.connectionQuality != lk.ConnectionQuality.lost &&
+          !const {
+            lk.ConnectionQuality.lost,
+            lk.ConnectionQuality.poor,
+          }.contains(p.connectionQuality) &&
           p.audioTrackPublications.any((t) => t.subscribed && !t.muted),
     );
     final micOn =
@@ -1573,12 +1613,26 @@ class Calls extends ChangeNotifier {
     notifyListeners();
     if (call.media?.remoteParticipants.isNotEmpty ?? false) return;
     bool here() => call.media?.connectionState == lk.ConnectionState.connected;
+    final group = !call.room.personal;
+    // Первый ответил и вышел, а вызов у остальных ещё звонит: кто-то идёт к
+    // телефону. Ждём до конца срока и «конец» не шлём.
+    final left = ringTime - DateTime.now().difference(call.created);
+    if (group && call.outgoing && here() && left > const Duration(seconds: 3)) {
+      _phase(call, CallPhase.ringing);
+      _lostTimer?.cancel();
+      _ringTimer?.cancel();
+      _ringTimer = Timer(left, () {
+        if (current == call && call.phase == CallPhase.ringing) {
+          unawaited(hangUp());
+        }
+      });
+      return;
+    }
     _phase(call, CallPhase.reconnecting);
     // Наша связь цела, ушёл собеседник: «восстанавливаем связь» тут неправда.
     partnerGone = here();
     notifyListeners();
     _lostTimer?.cancel();
-    final group = !call.room.personal;
     // Из группы все просто вышли: долго ждать их незачем.
     final wait = group && here() ? const Duration(seconds: 5) : lostTime;
     _lostTimer = Timer(wait, () {
@@ -1604,9 +1658,20 @@ class Calls extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Выключен ли микрофон. До соединения это только намерение.
+  bool get muted => _muted;
+
   Future<void> toggleMic() async {
-    final me = current?.media?.localParticipant;
-    await me?.setMicrophoneEnabled(!me.isMicrophoneEnabled());
+    final media = current?.media;
+    final me = media?.localParticipant;
+    if (me == null || media?.connectionState != lk.ConnectionState.connected) {
+      // Выключил ещё на «Соединяемся»: разговор начнётся с выключенным.
+      _muted = !_muted;
+      return notifyListeners();
+    }
+    _muted = me.isMicrophoneEnabled();
+    notifyListeners();
+    await me.setMicrophoneEnabled(!_muted);
     notifyListeners();
   }
 

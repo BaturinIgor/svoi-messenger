@@ -115,12 +115,17 @@ class TrustBook {
     Map<String, String?> members, {
     required bool opened,
     String? me,
+    Iterable<String> gone = const [],
   }) {
     final known = _rooms[roomId] ??= members.keys.toSet();
     // Кто вышел из чата, тот забыт: вернувшись, он снова будет новым. Иначе
     // сервер мог бы один раз показать человека в чате вдвоём, а потом молча
     // вернуть его в семейную группу уже «знакомым».
-    known.retainWhere((p) => p == me || members.containsKey(p));
+    // Забываем только тех, про кого известно, что они вышли: у только что
+    // созданной группы список бывает неполным, и приглашённые пропали бы.
+    known.removeWhere(
+      (p) => p != me && !members.containsKey(p) && gone.contains(p),
+    );
     final changed = <String>{};
     final newcomers = <String>{};
     for (final MapEntry(key: person, value: key) in members.entries) {

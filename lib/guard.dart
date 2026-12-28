@@ -207,6 +207,13 @@ class Guard extends ChangeNotifier {
       {for (final person in people) person: keyOf(person)},
       opened: opened,
       me: _client.userID,
+      gone: [
+        for (final user in room.getParticipants(const [
+          Membership.leave,
+          Membership.ban,
+        ]))
+          user.id,
+      ],
     );
     // Второй заслон: на заблокированный ключ библиотека не шифрует вовсе.
     for (final person in trust.changed) {

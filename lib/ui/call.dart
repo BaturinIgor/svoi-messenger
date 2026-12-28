@@ -187,7 +187,12 @@ class _CallScreenState extends State<_CallScreen> {
         !MediaQuery.accessibleNavigationOf(context);
     // На маленьком экране кнопка «Завершить» важнее крупного портрета.
     final small = MediaQuery.sizeOf(context).height < 720;
-    final micOn = me?.isMicrophoneEnabled() ?? true;
+    // До соединения микрофон ещё не включён: показываем намерение.
+    final connected =
+        call.media?.connectionState == lk.ConnectionState.connected;
+    final micOn = connected
+        ? (me?.isMicrophoneEnabled() ?? true) && !Calls.instance.muted
+        : !Calls.instance.muted;
     final silent =
         !group &&
         others.length == 1 &&

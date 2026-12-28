@@ -143,4 +143,21 @@ void main() {
     book.check('!a', {'@я': 'M', '@мама': 'K'}, opened: true, me: '@я');
     expect(book.isOpened('!a'), isTrue);
   });
+
+  test('вышедший из чата по возвращении снова новый', () {
+    final book = TrustBook()..expect('!g', {'@я', '@мама', '@гость'});
+    final all = {'@я': 'M', '@мама': 'K', '@гость': 'G'};
+    expect(book.check('!g', all, opened: true, me: '@я').ok, isTrue);
+    final without = {'@я': 'M', '@мама': 'K'};
+    book.check('!g', without, opened: true, me: '@я', gone: ['@гость']);
+    expect(book.check('!g', all, opened: true, me: '@я').newcomers, {'@гость'});
+  });
+
+  test('неполный список сразу после создания группы никого не забывает', () {
+    final book = TrustBook()..expect('!g', {'@я', '@мама', '@аня'});
+    // Приглашения ещё не дошли до телефона: в списке только хозяин.
+    expect(book.check('!g', {'@я': 'M'}, opened: true, me: '@я').ok, isTrue);
+    final all = {'@я': 'M', '@мама': 'K', '@аня': 'A'};
+    expect(book.check('!g', all, opened: true, me: '@я').ok, isTrue);
+  });
 }
