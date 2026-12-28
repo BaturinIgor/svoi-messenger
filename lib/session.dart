@@ -429,9 +429,58 @@ class Session extends ChangeNotifier {
       if (!_isNetwork(e)) rethrow;
       throw const UserError('Нет связи с сервером. Попробуйте ещё раз.');
     }
+    // Кто вошёл, решает сервер. Если он ответил за другого человека, дальше
+    // идти нельзя: чужому аккаунту достались бы место хозяина на телефоне, а
+    // книга ключей родных и несохранённый ключ были бы стёрты.
+    final typed = login
+        .trim()
+        .toLowerCase()
+        .replaceFirst('@', '')
+        .split(':')
+        .first;
+    if (UserId(client.userID!).localpart.toLowerCase() != typed) {
+      Logs().e('Сервер ответил за другой аккаунт');
+      final was = kicked;
+      kicked = true;
+      try {
+        await client.logout().timeout(const Duration(seconds: 10));
+      } catch (_) {
+        if (client.isLogged()) await client.clear();
+      }
+      await _wiping;
+      kicked = was;
+      notifyListeners();
+      throw const UserError(
+        'Сервер ответил за другой аккаунт. Вход отменён. Проверьте логин, а '
+        'если он верный, спросите того, кто следит за сервером.',
+      );
+    }
     _password = password;
     outbox.listen();
     await _afterLogin(fresh: true);
+  }
+
+  /// Ключ восстановления, который лежит на телефоне, а человек его ещё не
+  /// записал. Читается из хранилища: в памяти его нет, если настройка после
+  /// входа оборвалась.
+  Future<String?> unsavedKey() async {
+    try {
+      final key = await secureStore.read(key: _recoveryKey);
+      if (key == null) return null;
+      return await secureStore.read(key: _keyConfirmed) == '1' ? null : key;
+    } catch (e) {
+      Logs().w('Ключ не прочитался', e);
+      return keyPending ? recoveryKey : null;
+    }
+  }
+
+  /// Чей это телефон: чтобы после отключения не набирать логин заново.
+  Future<String?> lastOwner() async {
+    try {
+      return await secureStore.read(key: _owner);
+    } catch (_) {
+      return null;
+    }
   }
 
   String get _deviceName => kIsWeb

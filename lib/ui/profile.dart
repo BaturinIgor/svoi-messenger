@@ -104,17 +104,26 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _logout() async {
+    final unsaved = await Session.instance.unsavedKey();
+    if (!mounted) return;
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Выйти из аккаунта?'),
-        content: const Text(
-          'Чтобы вернуться и прочитать старые сообщения, понадобятся логин, '
-          'пароль и ключ восстановления. Проверьте, что они сохранены.',
+        title: Text(
+          unsaved == null ? 'Выйти из аккаунта?' : 'Сначала запишите ключ',
+        ),
+        content: Text(
+          unsaved == null
+              ? 'Чтобы вернуться и прочитать старые сообщения, понадобятся '
+                    'логин, пароль и ключ восстановления. Проверьте, что они '
+                    'сохранены.'
+              : 'Вы ещё не сохранили ключ восстановления. После выхода он '
+                    'сотрётся с телефона, и старые сообщения без него не '
+                    'открыть. Нажмите «Показать ключ» и запишите его.',
         ),
         actions: [
-          if (Session.instance.recoveryKey case final key?)
+          if (unsaved ?? Session.instance.recoveryKey case final key?)
             TextButton(
               onPressed: () {
                 Navigator.pop(context, false);
@@ -129,7 +138,7 @@ class _ProfilePageState extends State<ProfilePage> {
           TextButton(
             onPressed: () => Navigator.pop(context, true),
             child: Text(
-              'Выйти',
+              unsaved == null ? 'Выйти' : 'Ключ записан, выйти',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),

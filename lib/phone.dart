@@ -74,6 +74,16 @@ class Phone {
   /// Куда iPhone направил звук последнего звонка. Только для отчёта.
   String? soundRoute;
 
+  /// Путь звука прямо сейчас: в начале звонка он ещё не тот, что при беде.
+  Future<String?> routeNow() async {
+    if (!ios) return null;
+    try {
+      return await _channel.invokeMethod<String>('route');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> unstickLock() async {
     if (!android) return false;
     try {

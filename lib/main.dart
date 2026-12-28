@@ -202,8 +202,9 @@ class _LoadingPage extends StatelessWidget {
   /// записал, старые сообщения после этого не открыть.
   Future<void> _startOver(BuildContext context) async {
     final session = Session.instance;
-    final key = session.recoveryKey;
-    if (key != null && session.keyPending) {
+    final key = await session.unsavedKey();
+    if (!context.mounted) return;
+    if (key != null) {
       final sure = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(

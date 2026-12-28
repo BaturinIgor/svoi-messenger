@@ -46,6 +46,7 @@ final class Phone: NSObject {
     channel.setMethodCallHandler { [weak self] request, result in
       switch request.method {
       case "trouble": return Phone.trouble(result)
+      case "route": return result(Phone.route(AVAudioSession.sharedInstance()))
       case "fix": Phone.openSettings()
       default: break
       }
@@ -311,9 +312,17 @@ extension Phone: CXProviderDelegate {
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
     // Куда пошёл звук и в каком режиме: без этого жалобу «не слышно» не
     // разобрать. Названий устройств здесь нет, только их вид.
-    let outputs = audioSession.currentRoute.outputs.map { $0.portType.rawValue }
-    let route = outputs.isEmpty ? "нет выхода" : outputs.joined(separator: "+")
-    send("sound", ["on": true, "route": "\(route), \(audioSession.category.rawValue)"])
+    send("sound", ["on": true, "route": Phone.route(audioSession)])
+  }
+
+  /// Выход, вход, категория и режим звука одной строкой. Названий устройств
+  /// здесь нет, только их вид.
+  static func route(_ session: AVAudioSession) -> String {
+    let outputs = session.currentRoute.outputs.map { $0.portType.rawValue }
+    let inputs = session.currentRoute.inputs.map { $0.portType.rawValue }
+    let out = outputs.isEmpty ? "нет выхода" : outputs.joined(separator: "+")
+    let inp = inputs.isEmpty ? "нет входа" : inputs.joined(separator: "+")
+    return "\(out) / \(inp), \(session.category.rawValue), \(session.mode.rawValue)"
   }
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {

@@ -298,6 +298,22 @@ class _LoginPageState extends State<LoginPage> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    // Телефон отключили, но чей он, известно: человеку остаётся пароль.
+    if (Session.instance.kicked) unawaited(_recall());
+  }
+
+  Future<void> _recall() async {
+    final owner = await Session.instance.lastOwner();
+    if (owner == null || !mounted) return;
+    final at = owner.indexOf(':');
+    if (!owner.startsWith('@') || at < 2) return;
+    if (_server.text.isEmpty) _server.text = owner.substring(at + 1);
+    if (_login.text.isEmpty) _login.text = owner.substring(1, at);
+  }
+
+  @override
   void dispose() {
     for (final field in [_server, _login, _password]) {
       field.dispose();
@@ -701,9 +717,9 @@ class _Kicked extends StatelessWidget {
           const Expanded(
             child: Text(
               'Этот телефон отключили от «Своих», поэтому переписка с него '
-              'убрана. Войдите снова со своим логином и паролем: сообщения '
-              'вернутся. Если приложение спросит ключ восстановления, '
-              'введите его или подтвердите вход со второго телефона.',
+              'убрана. Войдите снова со своим паролем. Если приложение '
+              'спросит ключ восстановления, введите его: тогда старые '
+              'сообщения вернутся.',
               style: TextStyle(
                 fontSize: 15,
                 height: 1.35,

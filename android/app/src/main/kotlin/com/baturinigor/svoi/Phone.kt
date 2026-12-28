@@ -146,6 +146,10 @@ object Phone {
             )
             "fix" -> fix()
             "answered" -> hush(id)
+            // Свой звонок тоже остаётся поверх блокировки: иначе после
+            // «Перезвонить» с заблокированного экрана вместо разговора виден
+            // экран с кодом.
+            "outgoing" -> screen.get()?.overLock(true)
             "minimized" -> screen.get()?.overLock(false)
             "ended" -> {
                 hush(id)

@@ -871,12 +871,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   /// Снятое камерой есть только здесь. Копия стирается, когда снимок точно лёг
-  /// в чат, иначе он уходит в галерею.
+  /// в чат, иначе он уходит в галерею. Отменённая отправка тоже: отменить
+  /// можно одним случайным касанием, а второго экземпляра снимка нет.
   Future<void> _keepShot(String id, Picked file) async {
     final kept =
-        Net.isCancelled(id) ||
-        await room.client.database.getEventById(EventId(id), room) != null ||
-        (_timeline?.events.any((e) => e.transactionId == id) ?? false);
+        !Net.isCancelled(id) &&
+        (await room.client.database.getEventById(EventId(id), room) != null ||
+            (_timeline?.events.any((e) => e.transactionId == id) ?? false));
     if (!kept) await _rescue([file]);
     await Media.forget(file.path);
   }

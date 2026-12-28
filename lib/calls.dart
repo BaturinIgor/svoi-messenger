@@ -167,6 +167,9 @@ class Calls extends ChangeNotifier {
 
   /// Кто включил звук разговора на iPhone: система или мы сами.
   String _soundNote = '';
+
+  /// Путь звука iPhone в миг, когда звук пропал. Только для отчёта.
+  String? _routeAtTrouble;
   Future<void> Function(String why)? _takeSound;
 
   /// Групповые звонки, которые идут без нас: к ним можно присоединиться.
@@ -575,11 +578,19 @@ class Calls extends ChangeNotifier {
     final room = call.room;
     final video = call.video;
     Logs().w('Перезвон из-за звука');
-    await hangUp();
-    // Собеседнику нужно мгновение, чтобы его экран звонка закрылся.
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    if (current != null) return;
-    await start(room, video: video);
+    // Между старым и новым звонком экран звонка закрыт. Без знака человек
+    // решит, что разговор просто оборвался.
+    notice.value = 'Перезваниваем…';
+    try {
+      await hangUp();
+      // Собеседнику нужно мгновение, чтобы его экран звонка закрылся.
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      if (current != null) return;
+      await start(room, video: video);
+    } catch (e, s) {
+      Logs().e('Перезвон не начался', e, s);
+      notice.value = 'Не получилось перезвонить. Позвоните ещё раз сами.';
+    }
   }
 
   Future<void> hangUp({String reason = 'ended'}) async {
@@ -1264,6 +1275,11 @@ class Calls extends ChangeNotifier {
     if (now == soundTrouble) return;
     soundTrouble = now;
     if (now != SoundTrouble.none) {
+      unawaited(
+        Phone.instance.routeNow().then((route) {
+          if (route != null) _routeAtTrouble ??= route;
+        }),
+      );
       Logs().w(
         now == SoundTrouble.cantHear
             ? 'В звонке не слышно собеседника'
@@ -1406,8 +1422,8 @@ class Calls extends ChangeNotifier {
           'звук ${_soundNote.isEmpty ? '-' : _soundNote}, '
           'динамик ${call.speaker ? 'да' : 'нет'}, '
           '${Phone.instance.soundRoute == null ? '' : 'путь звука ${Phone.instance.soundRoute}, '}'
+          '${_routeAtTrouble == null ? '' : 'при беде $_routeAtTrouble, '}'
           'слабая связь $_weakSeconds с';
-      Phone.instance.soundRoute = null;
       Logs().w(line);
       CallNotes.add(line);
     }
@@ -1419,6 +1435,8 @@ class Calls extends ChangeNotifier {
     _soundCheck?.cancel();
     unawaited(_netWatch?.cancel());
     _netWatch = null;
+    Phone.instance.soundRoute = null;
+    _routeAtTrouble = null;
     soundTrouble = SoundTrouble.none;
     _deaf = 0;
     _mute = 0;

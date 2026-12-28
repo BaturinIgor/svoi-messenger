@@ -9,8 +9,25 @@ import 'chat.dart';
 import 'info.dart';
 import 'widgets.dart';
 
-String _name(Room room, String person) =>
-    room.unsafeGetUserFromMemoryOrFallback(UserId(person)).calcDisplayname();
+/// Имя присылает сервер: в вопросе о доверии оно не должно ни растянуть
+/// строку, ни изобразить чужой логин переводом строки или невидимым знаком.
+String _name(Room room, String person) {
+  final raw = room
+      .unsafeGetUserFromMemoryOrFallback(UserId(person))
+      .calcDisplayname();
+  final clean = raw
+      .replaceAll(
+        RegExp(
+          r'[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]',
+        ),
+        ' ',
+      )
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll('·', ' ')
+      .trim();
+  if (clean.isEmpty) return UserId(person).localpart;
+  return clean.length > 40 ? '${clean.substring(0, 40)}…' : clean;
+}
 
 /// Люди группы и добавление новых.
 class MembersList extends StatefulWidget {
@@ -380,8 +397,13 @@ class TrustBanner extends StatelessWidget {
     final mine = person == room.client.userID;
     final name = _name(room, person);
     final scheme = Theme.of(context).colorScheme;
-    return ColoredBox(
-      color: scheme.surface,
+    return DecoratedBox(
+      // В тёмной теме панель того же цвета, что и чат: без черты вопрос о
+      // безопасности выглядит частью переписки.
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        border: Border(top: BorderSide(color: scheme.outline, width: 1.5)),
+      ),
       child: SafeArea(
         top: false,
         // Крупный шрифт на маленьком экране: до кнопок можно долистать.
@@ -492,10 +514,14 @@ class _WhoIsHere extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final sorted = people.toList()
-      ..sort((a, b) => _name(room, a).compareTo(_name(room, b)));
     // Помечать новых есть смысл, только когда рядом есть уже знакомые.
     final mark = fresh.length < people.length;
+    // Новые идут первыми: в большой семье они не должны уйти под край.
+    final sorted = people.toList()
+      ..sort((a, b) {
+        final first = (fresh.contains(a) ? 0 : 1) - (fresh.contains(b) ? 0 : 1);
+        return first != 0 ? first : _name(room, a).compareTo(_name(room, b));
+      });
     return DecoratedBox(
       // В тёмной теме панель того же цвета, что и чат: без черты она
       // выглядит частью переписки.
@@ -513,50 +539,92 @@ class _WhoIsHere extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Листается только список. Кнопка ответа видна всегда, сколько
-              // бы людей ни было в группе.
+              // Листается только список. Заголовок и кнопка ответа видны
+              // всегда, сколько бы людей ни было в группе.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      mark
+                          ? 'Проверьте, кто в этом чате. Новых: ${fresh.length}'
+                          : 'Проверьте, кто в этом чате: ${people.length}',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Эти люди будут читать ваши сообщения здесь. Если '
+                      'кого-то не знаете, ничего не пишите и спросите '
+                      'родных.',
+                      style: TextStyle(
+                        fontSize: 15,
+                        height: 1.4,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                ),
+              ),
               Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text(
-                        'Проверьте, кто в этом чате',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Эти люди будут читать ваши сообщения здесь. Если '
-                        'кого-то не знаете, ничего не пишите и спросите '
-                        'родных.',
-                        style: TextStyle(
-                          fontSize: 15,
-                          height: 1.4,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      for (final person in sorted)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Text(
-                            '${_name(room, person)} · '
-                            '${UserId(person).localpart}'
-                            '${mark && fresh.contains(person) ? ' · новый' : ''}',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: mark && fresh.contains(person)
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
+                child: Scrollbar(
+                  thumbVisibility: true,
+                  child: SingleChildScrollView(
+                    primary: true,
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final person in sorted)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${_name(room, person)} · '
+                                    '${UserId(person).localpart}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: mark && fresh.contains(person)
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                                  ),
+                                ),
+                                if (mark && fresh.contains(person))
+                                  Container(
+                                    margin: const EdgeInsets.only(left: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFC9A8),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Text(
+                                      'новый',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF0B1130),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -596,8 +664,16 @@ class _OpenRoom extends StatelessWidget {
   const _OpenRoom();
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: Theme.of(context).colorScheme.surface,
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      border: Border(
+        top: BorderSide(
+          color: Theme.of(context).colorScheme.outline,
+          width: 1.5,
+        ),
+      ),
+    ),
     child: const SafeArea(
       top: false,
       child: Padding(

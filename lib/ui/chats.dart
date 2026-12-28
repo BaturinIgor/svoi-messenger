@@ -513,79 +513,91 @@ class _NoticeLineState extends State<NoticeLine> with WidgetsBindingObserver {
     listenable: Listenable.merge([Phone.instance.trouble, Session.instance]),
     builder: (context, _) {
       final session = Session.instance;
-      // Без ключа восстановления пропадёт вся история, поэтому о нём
-      // напоминаем раньше всего остального.
       final phone = Phone.instance.trouble.value;
-      final trouble = session.keyPending ? 'key' : phone;
-      final scheme = Theme.of(context).colorScheme;
-      final text = switch (trouble) {
-        'off' => 'Уведомления выключены: вы не узнаете о сообщениях',
-        'screen' => 'Звонок не покажется на заблокированном экране',
-        'key' => 'Ключ восстановления ещё не сохранён',
-        'server' => 'Закрытый телефон пока не зазвонит: сервер не ответил',
-        'battery' => 'Телефон экономит заряд: звонки могут опаздывать',
-        _ => null,
-      };
+      // Телефон, который молчит, и ключ, без которого пропадёт история, не
+      // заслоняют друг друга: показываем обе строки. Беды помягче уступают
+      // ключу, чтобы строк не стало три.
+      final loud = phone == 'off' || phone == 'screen';
+      final troubles = [
+        if (loud) phone,
+        if (session.keyPending) 'key' else if (!loud) phone,
+      ];
       return AnimatedSize(
         duration: const Duration(milliseconds: 200),
-        child: text == null
-            ? const SizedBox(width: double.infinity)
-            : Material(
-                color: scheme.secondaryContainer,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 20, right: 8),
-                  child: Builder(
-                    builder: (context) {
-                      final words = Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: Text(
-                          text,
-                          style: TextStyle(color: scheme.onSecondaryContainer),
-                        ),
-                      );
-                      final button = TextButton(
-                        onPressed: () => trouble == 'key'
-                            ? session.showKeyAgain()
-                            : unawaited(Phone.instance.fix()),
-                        child: Text(switch (trouble) {
-                          'server' => 'Повторить',
-                          'key' => 'Сохранить',
-                          _ => 'Исправить',
-                        }),
-                      );
-                      // Рядом с кнопкой крупному тексту остаётся узкий
-                      // столбик: тогда кнопка встаёт под ним.
-                      final tight =
-                          MediaQuery.textScalerOf(context).scale(10) > 13 ||
-                          MediaQuery.sizeOf(context).width < 340;
-                      if (tight) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: words,
-                            ),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: button,
-                            ),
-                          ],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(child: words),
-                          button,
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(width: double.infinity),
+            for (final trouble in troubles) _line(context, trouble),
+          ],
+        ),
       );
     },
   );
+
+  Widget _line(BuildContext context, String? trouble) {
+    final session = Session.instance;
+    final scheme = Theme.of(context).colorScheme;
+    final text = switch (trouble) {
+      'off' => 'Уведомления выключены: вы не узнаете о сообщениях',
+      'screen' => 'Звонок не покажется на заблокированном экране',
+      'key' => 'Ключ восстановления ещё не сохранён',
+      'server' => 'Закрытый телефон пока не зазвонит: сервер не ответил',
+      'battery' => 'Телефон экономит заряд: звонки могут опаздывать',
+      _ => null,
+    };
+    if (text == null) return const SizedBox.shrink();
+    return Material(
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 20, right: 8),
+        child: Builder(
+          builder: (context) {
+            final words = Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                text,
+                style: TextStyle(color: scheme.onSecondaryContainer),
+              ),
+            );
+            final button = TextButton(
+              onPressed: () => trouble == 'key'
+                  ? session.showKeyAgain()
+                  : unawaited(Phone.instance.fix()),
+              child: Text(switch (trouble) {
+                'server' => 'Повторить',
+                'key' => 'Сохранить',
+                _ => 'Исправить',
+              }),
+            );
+            // Рядом с кнопкой крупному тексту остаётся узкий
+            // столбик: тогда кнопка встаёт под ним.
+            final tight =
+                MediaQuery.textScalerOf(context).scale(10) > 13 ||
+                MediaQuery.sizeOf(context).width < 340;
+            if (tight) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: words,
+                  ),
+                  Align(alignment: Alignment.centerRight, child: button),
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: words),
+                button,
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
 
 class _Empty extends StatelessWidget {
