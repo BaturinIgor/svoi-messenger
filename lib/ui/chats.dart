@@ -11,6 +11,7 @@ import '../prefs.dart';
 import '../session.dart';
 import 'attachments.dart' show VoiceLine;
 import 'chat.dart';
+import 'info.dart' show toggleQuiet, quietLine;
 import 'people.dart';
 import 'profile.dart';
 import 'theme.dart';
@@ -839,11 +840,14 @@ class _ChatRow extends StatelessWidget {
                   : Icons.notifications_off_rounded,
             ),
             title: Text(muted ? 'Включить звук' : 'Без звука'),
-            onTap: () => run(
-              () => room.setPushRuleState(
-                muted ? PushRuleState.notify : PushRuleState.dontNotify,
-              ),
-            ),
+            subtitle: switch (quietLine(room)) {
+              final line? => Text(line),
+              null => null,
+            },
+            onTap: () {
+              Navigator.pop(sheet);
+              unawaited(toggleQuiet(context, room));
+            },
           ),
         ],
       );

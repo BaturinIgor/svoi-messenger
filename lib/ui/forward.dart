@@ -15,12 +15,21 @@ Future<void> forwardMessage(
   BuildContext context,
   Event event, {
   String? edited,
+
+  /// Снимки одного альбома: пересылаются все разом, по порядку.
+  List<Event>? album,
 }) async {
+  final all = album != null && album.length > 1 ? album : [event];
   final room = await showModalBottomSheet<Room>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (sheet) => const _Targets(),
+    builder: (sheet) => _Targets(
+      // В листе видно, что именно уйдёт: промах по строке отправляет сразу.
+      what: all.length > 1
+          ? 'Фото и видео: ${all.length}'
+          : edited ?? preview(event),
+    ),
   );
   if (room == null || !context.mounted) return;
   try {
@@ -30,14 +39,19 @@ Future<void> forwardMessage(
       }
       return;
     }
-    final sent = await room.sendEvent({
-      for (final MapEntry(:key, :value) in event.content.entries)
-        if (!const {'m.relates_to', 'm.new_content'}.contains(key)) key: value,
-      if (event.messageType == MessageTypes.Text) 'body': edited ?? event.body,
-      forwardedKey:
-          event.content[forwardedKey] ??
-          event.senderFromMemoryOrFallback.calcDisplayname(),
-    });
+    String? sent;
+    for (final event in all) {
+      sent = await room.sendEvent({
+        for (final MapEntry(:key, :value) in event.content.entries)
+          if (!const {'m.relates_to', 'm.new_content'}.contains(key))
+            key: value,
+        if (event.messageType == MessageTypes.Text)
+          'body': edited ?? event.body,
+        forwardedKey:
+            event.content[forwardedKey] ??
+            event.senderFromMemoryOrFallback.calcDisplayname(),
+      });
+    }
     if (context.mounted) {
       showMessage(
         context,
@@ -113,10 +127,17 @@ Future<void> sendReport(BuildContext context, String report) async {
 }
 
 class _Targets extends StatelessWidget {
-  const _Targets({this.title = 'Кому переслать', this.personalOnly = false});
+  const _Targets({
+    this.title = 'Кому переслать',
+    this.personalOnly = false,
+    this.what,
+  });
 
   final String title;
   final bool personalOnly;
+
+  /// Что пересылается, коротко.
+  final String? what;
 
   @override
   Widget build(BuildContext context) {
@@ -136,6 +157,26 @@ class _Targets extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(title, style: headline.copyWith(fontSize: 18)),
             ),
+            if (what case final what?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    what,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, height: 1.3),
+                  ),
+                ),
+              ),
             Flexible(
               child: ListView(
                 shrinkWrap: true,

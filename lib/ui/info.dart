@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
 import '../personal.dart';
+import '../quiet.dart';
 import '../lock.dart';
 import '../media.dart';
 import '../calls.dart';
@@ -123,7 +124,8 @@ class _InfoPageState extends State<InfoPage> {
   }, 'Фото не сохранилось');
 
   Future<void> _resetPassword(String person, String name) async {
-    final sure = await showDialog<bool>(
+    // null: передумал; true: телефон потерян, отключить и его.
+    final signOut = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
@@ -131,21 +133,29 @@ class _InfoPageState extends State<InfoPage> {
         content: const Text(
           'Появится новый временный пароль, старый перестанет '
           'подходить. Сообщения он не откроет: для них нужен ключ '
-          'восстановления.',
+          'восстановления.\n\n'
+          'Если телефон потерян или украден, отключите и его: он выйдет '
+          'из аккаунта, как только окажется в сети. Чтобы прочитать старые '
+          'сообщения на новом телефоне, понадобится ключ восстановления.',
         ),
+        actionsOverflowAlignment: OverflowBarAlignment.end,
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(context),
             child: const Text('Отмена'),
           ),
           TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Только пароль'),
+          ),
+          TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Сбросить'),
+            child: const Text('Пароль и отключить телефоны'),
           ),
         ],
       ),
     );
-    if (sure != true || !mounted) return;
+    if (signOut == null || !mounted) return;
     // Открытый на минуту телефон администратора не должен выдавать чужие
     // пароли: спрашиваем хозяина так же, как перед показом ключа.
     if (!await AppLock.instance.confirmIfEnabled(
@@ -158,7 +168,10 @@ class _InfoPageState extends State<InfoPage> {
     }
     if (!mounted) return;
     await _do(() async {
-      final fresh = await Session.instance.resetPassword(person);
+      final fresh = await Session.instance.resetPassword(
+        person,
+        signOut: signOut,
+      );
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -341,13 +354,10 @@ class _InfoPageState extends State<InfoPage> {
                                 // Подпись называет то, что сейчас: выключенный
                                 // звук виден светлой плашкой.
                                 muted ? 'Без звука' : 'Звук есть',
-                                () => _do(
-                                  () => room.setPushRuleState(
-                                    muted
-                                        ? PushRuleState.notify
-                                        : PushRuleState.dontNotify,
-                                  ),
-                                  'Не получилось сохранить',
+                                () => unawaited(
+                                  toggleQuiet(context, room).whenComplete(() {
+                                    if (mounted) setState(() {});
+                                  }),
                                 ),
                                 on: muted,
                                 hint: muted
@@ -729,4 +739,86 @@ String _ringCount(int n) {
   if (last == 1 && tens != 11) return '$n человек';
   if (last >= 2 && last <= 4 && (tens < 12 || tens > 14)) return '$n человека';
   return '$n человек';
+}
+
+/// «Без звука»: на вечер, на пару дней или пока человек сам не включит.
+/// Если чат уже без звука, одним касанием возвращает звук.
+Future<void> toggleQuiet(BuildContext context, Room room) async {
+  Future<void> run(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (_) {
+      if (context.mounted) showMessage(context, 'Не получилось сохранить');
+    }
+  }
+
+  if (Quiet.isMuted(room)) return run(() => Quiet.unmute(room));
+  const forever = Duration(days: 36500);
+  final time = await showModalBottomSheet<Duration>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SheetBody(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+          child: Text(
+            'Без звука',
+            textAlign: TextAlign.center,
+            style: headline.copyWith(fontSize: 20),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+          child: Text(
+            'Уведомлений о сообщениях этого чата не будет. Звонки '
+            'по-прежнему зазвонят.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, height: 1.35),
+          ),
+        ),
+        for (final (title, time) in const [
+          ('На 8 часов', Duration(hours: 8)),
+          ('На 2 дня', Duration(days: 2)),
+          ('Пока не включу', forever),
+        ])
+          ListTile(
+            leading: Icon(
+              time == forever
+                  ? Icons.notifications_off_rounded
+                  : Icons.schedule_rounded,
+            ),
+            title: Text(title),
+            onTap: () => Navigator.pop(sheet, time),
+          ),
+      ],
+    ),
+  );
+  if (time == null) return;
+  await run(() => Quiet.mute(room, time == forever ? null : time));
+}
+
+/// «Без звука до 21:30» или «до 30 декабря».
+String? quietLine(Room room) {
+  final until = Quiet.until(room);
+  if (until == null) return null;
+  final sameDay = DateUtils.isSameDay(until, DateTime.now());
+  final hh = until.hour.toString().padLeft(2, '0');
+  final mm = until.minute.toString().padLeft(2, '0');
+  const months = [
+    'января',
+    'февраля',
+    'марта',
+    'апреля',
+    'мая',
+    'июня',
+    'июля',
+    'августа',
+    'сентября',
+    'октября',
+    'ноября',
+    'декабря',
+  ];
+  return sameDay
+      ? 'Без звука до $hh:$mm'
+      : 'Без звука до ${until.day} ${months[until.month - 1]}, $hh:$mm';
 }

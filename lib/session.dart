@@ -24,6 +24,7 @@ import 'outbox.dart';
 import 'phone.dart';
 import 'photos.dart';
 import 'prefs.dart';
+import 'quiet.dart';
 import 'store.dart';
 import 'trouble.dart';
 import 'trust.dart';
@@ -190,6 +191,7 @@ class Session extends ChangeNotifier {
       return _go(Stage.welcome);
     }
     outbox.listen();
+    Quiet.listen(client);
     await _afterLogin(fresh: false);
   }
 
@@ -400,6 +402,7 @@ class Session extends ChangeNotifier {
       Logs().w('Имя не сохранилось', e);
     }
     outbox.listen();
+    Quiet.listen(client);
     await _afterLogin(fresh: true);
     if (invite.from case final from?) unawaited(_meetInviter(from));
   }
@@ -489,6 +492,7 @@ class Session extends ChangeNotifier {
     }
     _password = password;
     outbox.listen();
+    Quiet.listen(client);
     await _afterLogin(fresh: true);
   }
 
@@ -1083,7 +1087,10 @@ class Session extends ChangeNotifier {
   /// Забытый пароль. Новый временный видит только тот, кто следит за
   /// сервером, и передаёт его лично. Переписку пароль не открывает: для неё
   /// нужен ключ восстановления.
-  Future<String> resetPassword(String userId) async {
+  ///
+  /// [signOut]: телефон потерян. Все телефоны человека выходят из аккаунта,
+  /// как только окажутся в сети; войти снова можно только с новым паролем.
+  Future<String> resetPassword(String userId, {bool signOut = false}) async {
     const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
     final random = Random.secure();
     final fresh = [
@@ -1091,7 +1098,7 @@ class Session extends ChangeNotifier {
     ].join();
     await _admin('POST', 'reset_password/${Uri.encodeComponent(userId)}', {
       'new_password': fresh,
-      'logout_devices': false,
+      'logout_devices': signOut,
     });
     return fresh;
   }

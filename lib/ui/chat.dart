@@ -1249,7 +1249,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             title: const Text('Переслать'),
             onTap: () {
               Navigator.pop(sheet);
-              unawaited(forwardMessage(context, event, edited: _editOf(event)));
+              unawaited(
+                forwardMessage(
+                  context,
+                  event,
+                  edited: _editOf(event),
+                  album: _together(event),
+                ),
+              );
             },
           ),
         if (event.hasAttachment &&

@@ -1,7 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../prefs.dart';
 import '../session.dart';
 import 'widgets.dart';
 
@@ -40,21 +45,86 @@ class _InvitesPageState extends State<InvitesPage> {
     }
   }
 
+  /// Приглашение сразу уходит туда, где человек переписывается с родным.
+  Future<void> _send(IssuedInvite invite) async {
+    if (kIsWeb) return _copy(invite);
+    try {
+      await SharePlus.instance.share(ShareParams(text: invite.letter));
+    } catch (_) {
+      await _copy(invite);
+    }
+  }
+
+  /// Спрашивает, для кого приглашение: потом в списке видно, чьё какое.
+  Future<void> _create() async {
+    final field = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: const Text('Для кого приглашение?'),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          maxLength: 40,
+          decoration: const InputDecoration(
+            hintText: 'Например, бабушка Айгуль',
+            helperText: 'Имя увидите только вы, в этом списке',
+            counterText: '',
+          ),
+          onSubmitted: (text) => Navigator.pop(dialog, text),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, field.text),
+            child: const Text('Создать'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || !mounted) return;
+    setState(() => _busy = true);
+    IssuedInvite? fresh;
+    try {
+      final before = {for (final i in await Session.instance.invites()) i.code};
+      await Session.instance.createInvite();
+      final after = await Session.instance.invites();
+      fresh = after.where((i) => !before.contains(i.code)).firstOrNull;
+      if (fresh != null && name.trim().isNotEmpty) {
+        Prefs.instance.change(
+          () => Prefs.instance.inviteNames[fresh!.code] = name.trim(),
+        );
+      }
+    } catch (_) {
+      if (mounted) showMessage(context, 'Не получилось. Проверьте интернет.');
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _invites = Session.instance.invites();
+    });
+    if (fresh != null) await _send(fresh);
+  }
+
   @override
   Widget build(BuildContext context) => FormPage(
     appBar: AppBar(title: const BarTitle('Приглашения')),
     children: [
       const Text(
         'Каждое приглашение подходит одному человеку и действует 7 дней. '
-        'Скопируйте его и отправьте лично. Подсказка, что делать дальше, '
-        'добавится сама.',
+        'Отправьте его лично. Подсказка, что делать дальше, добавится сама.',
         style: TextStyle(fontSize: 16, height: 1.45),
       ),
       const SizedBox(height: 20),
       BusyButton(
         label: 'Создать приглашение',
         busy: _busy,
-        onPressed: () => _change(Session.instance.createInvite),
+        onPressed: () => unawaited(_create()),
       ),
       const SizedBox(height: 16),
       FutureBuilder(
@@ -68,13 +138,19 @@ class _InvitesPageState extends State<InvitesPage> {
               for (final invite in snapshot.data ?? const <IssuedInvite>[])
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(invite.text),
-                  subtitle: invite.until == null
-                      ? null
-                      : Text(
-                          'До ${DateFormat('d MMMM', 'ru').format(invite.until!)}',
-                        ),
-                  onTap: () => _copy(invite),
+                  title: Text(
+                    Prefs.instance.inviteNames[invite.code] ?? 'Приглашение',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    [
+                      if (invite.until != null)
+                        'до ${DateFormat('d MMMM', 'ru').format(invite.until!)}',
+                      'код кончается на ${invite.code.substring(invite.code.length > 4 ? invite.code.length - 4 : 0)}',
+                    ].join(', '),
+                  ),
+                  onTap: () => unawaited(_send(invite)),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
