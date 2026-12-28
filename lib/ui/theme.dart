@@ -105,10 +105,13 @@ ThemeData buildTheme(Brightness brightness) {
     colorScheme: scheme,
     fontFamily: 'Golos',
     textTheme: _text,
-    scaffoldBackgroundColor: scheme.surface,
+    // Тот же холодный свет, что на главных экранах, только ровный.
+    scaffoldBackgroundColor: dark
+        ? const Color(0xFF0D1230)
+        : const Color(0xFFF1F3FD),
     splashFactory: InkSparkle.splashFactory,
     appBarTheme: AppBarTheme(
-      backgroundColor: scheme.surface,
+      backgroundColor: dark ? const Color(0xFF0D1230) : const Color(0xFFF1F3FD),
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       centerTitle: false,
@@ -147,7 +150,7 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: dark ? const Color(0xFF1B2244) : const Color(0xFFF0F2FC),
+      fillColor: dark ? const Color(0xFF1B2244) : Colors.white,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(18),

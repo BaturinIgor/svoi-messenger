@@ -13,6 +13,7 @@ import '../session.dart';
 import 'attachments.dart';
 import 'crop.dart';
 import 'photo.dart';
+import 'glass.dart';
 import 'theme.dart';
 import 'trust.dart';
 import 'widgets.dart';
@@ -308,15 +309,15 @@ class _InfoPageState extends State<InfoPage> {
     final canEdit =
         peer == null && room.canChangeStateEvent(EventTypes.RoomName);
     return Scaffold(
-      body: StreamBuilder(
-        stream: room.client.onSync.stream,
-        builder: (context, _) {
-          final name = roomTitle(room);
-          final pictures = _pictures();
-          return CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: SkyField(
+      body: Glow(
+        child: StreamBuilder(
+          stream: room.client.onSync.stream,
+          builder: (context, _) {
+            final name = roomTitle(room);
+            final pictures = _pictures();
+            return CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
                   child: SafeArea(
                     bottom: false,
                     child: Column(
@@ -325,20 +326,18 @@ class _InfoPageState extends State<InfoPage> {
                           children: [
                             const Padding(
                               padding: EdgeInsets.all(4),
-                              child: BackButton(color: Colors.white),
+                              child: BackButton(),
                             ),
                             const Spacer(),
                             if (peer != null)
                               IconButton(
                                 tooltip: 'Назвать по-своему',
-                                color: Colors.white,
                                 onPressed: () => _nickname(peer),
                                 icon: const Icon(Icons.edit_rounded),
                               ),
                             if (canEdit)
                               IconButton(
                                 tooltip: 'Изменить название',
-                                color: Colors.white,
                                 onPressed: _rename,
                                 icon: const Icon(Icons.edit_rounded),
                               ),
@@ -354,7 +353,6 @@ class _InfoPageState extends State<InfoPage> {
                             child: Container(
                               padding: const EdgeInsets.all(4),
                               decoration: const BoxDecoration(
-                                color: Colors.white,
                                 shape: BoxShape.circle,
                               ),
                               child: Avatar(
@@ -373,17 +371,16 @@ class _InfoPageState extends State<InfoPage> {
                             textAlign: TextAlign.center,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: nameHeadline(name)
-                                .copyWith(fontSize: 24, color: Colors.white),
+                            style: nameHeadline(name).copyWith(fontSize: 24),
                           ),
                         ),
                         const SizedBox(height: 4),
                         if (peer != null)
-                          PresenceText(peer, color: Colors.white)
+                          PresenceText(peer, color: scheme.onSurfaceVariant)
                         else
                           Text(
                             _count(room.summary.mJoinedMemberCount ?? 1),
-                            style: const TextStyle(color: Colors.white),
+                            style: TextStyle(color: scheme.onSurfaceVariant),
                           ),
                         const SizedBox(height: 18),
                         Padding(
@@ -431,74 +428,76 @@ class _InfoPageState extends State<InfoPage> {
                     ),
                   ),
                 ),
-              ),
-              if (_busy)
-                const SliverToBoxAdapter(
-                  child: LinearProgressIndicator(minHeight: 3),
-                ),
-              if (peer != null) ...[
-                SliverToBoxAdapter(child: _SafetyRow(peer, name)),
-                if (Session.instance.isAdmin)
+                if (_busy)
+                  const SliverToBoxAdapter(
+                    child: LinearProgressIndicator(minHeight: 3),
+                  ),
+                if (peer != null) ...[
+                  SliverToBoxAdapter(child: _SafetyRow(peer, name)),
+                  if (Session.instance.isAdmin)
+                    SliverToBoxAdapter(
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                        ),
+                        leading: const Icon(Icons.lock_reset_rounded),
+                        title: const Text('Сбросить пароль'),
+                        subtitle: const Text('Если человек его забыл'),
+                        onTap: () => _resetPassword(peer, name),
+                      ),
+                    ),
+                ] else ...[
+                  SliverToBoxAdapter(child: MembersList(room)),
                   SliverToBoxAdapter(
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 20,
                       ),
-                      leading: const Icon(Icons.lock_reset_rounded),
-                      title: const Text('Сбросить пароль'),
-                      subtitle: const Text('Если человек его забыл'),
-                      onTap: () => _resetPassword(peer, name),
+                      leading: Icon(Icons.logout_rounded, color: scheme.error),
+                      title: Text(
+                        'Выйти из группы',
+                        style: TextStyle(color: scheme.error),
+                      ),
+                      onTap: _leave,
                     ),
                   ),
-              ] else ...[
-                SliverToBoxAdapter(child: MembersList(room)),
-                SliverToBoxAdapter(
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                    leading: Icon(Icons.logout_rounded, color: scheme.error),
-                    title: Text(
-                      'Выйти из группы',
-                      style: TextStyle(color: scheme.error),
-                    ),
-                    onTap: _leave,
-                  ),
-                ),
-              ],
-              if (pictures.isNotEmpty) ...[
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(20, 20, 20, 10),
-                    child: Text(
-                      'Фото и видео',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
+                ],
+                if (pictures.isNotEmpty) ...[
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(20, 20, 20, 10),
+                      child: Text(
+                        'Фото и видео',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  sliver: SliverGrid.builder(
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 150,
-                          mainAxisSpacing: 4,
-                          crossAxisSpacing: 4,
-                        ),
-                    itemCount: pictures.length,
-                    itemBuilder: (context, i) => ClipRRect(
-                      key: ValueKey(pictures[i].eventId),
-                      borderRadius: BorderRadius.circular(10),
-                      child: _Cell(pictures[i], photos: pictures),
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    sliver: SliverGrid.builder(
+                      gridDelegate:
+                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 150,
+                            mainAxisSpacing: 4,
+                            crossAxisSpacing: 4,
+                          ),
+                      itemCount: pictures.length,
+                      itemBuilder: (context, i) => ClipRRect(
+                        key: ValueKey(pictures[i].eventId),
+                        borderRadius: BorderRadius.circular(10),
+                        child: _Cell(pictures[i], photos: pictures),
+                      ),
                     ),
                   ),
-                ),
+                ],
+                const SliverToBoxAdapter(child: SizedBox(height: 40)),
               ],
-              const SliverToBoxAdapter(child: SizedBox(height: 40)),
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -540,42 +539,50 @@ class _Action extends StatelessWidget {
       child: Semantics(
         button: true,
         hint: hint,
-        child: Material(
-          // Тёмная плашка: белая подпись на светлой не читалась на солнце.
-          color: on ? Colors.white : const Color(0x590B1130),
-          borderRadius: BorderRadius.circular(20),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: SizedBox(
-              width: double.infinity,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Column(
-                  children: [
-                    Icon(icon, color: on ? ink : Colors.white, size: 26),
-                    const SizedBox(height: 4),
-                    // Один размер у всех трёх плиток: своя подгонка у
-                    // каждой делала ряд кривым. Длинная подпись
-                    // переносится на вторую строку.
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textScaler: MediaQuery.textScalerOf(context)
-                            .clamp(maxScaleFactor: 1.25),
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 1.15,
-                          fontWeight: FontWeight.w500,
-                          color: on ? ink : Colors.white,
+        child: Pane(
+          radius: BorderRadius.circular(22),
+          strength: on ? .95 : .72,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(22),
+              onTap: onTap,
+              child: SizedBox(
+                width: double.infinity,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Column(
+                    children: [
+                      Icon(
+                        icon,
+                        size: 26,
+                        color: on
+                            ? Theme.of(context).colorScheme.error
+                            : Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(height: 4),
+                      // Один размер у всех трёх плиток: своя подгонка у
+                      // каждой делала ряд кривым. Длинная подпись
+                      // переносится на вторую строку.
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textScaler: MediaQuery.textScalerOf(context)
+                              .clamp(maxScaleFactor: 1.25),
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.15,
+                            fontWeight: FontWeight.w600,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
