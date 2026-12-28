@@ -213,26 +213,37 @@ class _Strip extends StatelessWidget {
           onTap: Calls.instance.restore,
           child: SafeArea(
             bottom: false,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 44),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    const Icon(Ic.call, size: 20, color: Colors.white),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        call.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+            // Полоска в одну строку: дальше имя теряло бы буквы.
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.2,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      const Icon(Ic.call, size: 20, color: Colors.white),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          call.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    _Status(call, short: true),
-                    const SizedBox(width: 10),
-                    const Text('Вернуться', maxLines: 1),
-                  ],
+                      const SizedBox(width: 10),
+                      _Status(call, short: true),
+                      const SizedBox(width: 10),
+                      MediaQuery.sizeOf(context).width < 360
+                          ? const Icon(
+                              Ic.forward,
+                              size: 18,
+                              color: Colors.white,
+                              semanticLabel: 'Вернуться',
+                            )
+                          : const Text('Вернуться', maxLines: 1),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -310,6 +321,7 @@ class _CallScreenState extends State<_CallScreen> {
         for (final room in call.guests)
           if (!here.contains(room.peer) &&
               (call.pending.contains(room.id) ||
+                  call.joining.contains(room.id) ||
                   call.talkingSince == null && call.came.contains(room.id)))
             room,
     ];
@@ -339,6 +351,13 @@ class _CallScreenState extends State<_CallScreen> {
         !MediaQuery.accessibleNavigationOf(context);
     // На маленьком экране кнопка «Завершить» важнее крупного портрета.
     final small = MediaQuery.sizeOf(context).height < 720;
+    // С кнопкой подсказка выше: иначе она легла бы на верхний ряд лиц.
+    final tall =
+        calls.weak &&
+        calls.weakMine &&
+        cameraOn &&
+        !small &&
+        calls.soundTrouble == SoundTrouble.none;
     // До соединения микрофон ещё не включён: показываем намерение.
     final connected =
         call.media?.connectionState == lk.ConnectionState.connected;
@@ -375,7 +394,7 @@ class _CallScreenState extends State<_CallScreen> {
                       right: group ? 6 : 0,
                       top: group
                           ? MediaQuery.paddingOf(context).top +
-                                (hinted ? 154 : 92)
+                                (hinted ? (tall ? 208 : 154) : 92)
                           : 0,
                       bottom: group
                           ? math.max(12, MediaQuery.paddingOf(context).bottom) +
@@ -404,7 +423,7 @@ class _CallScreenState extends State<_CallScreen> {
                               name: call.title,
                               photo: call.guests.length > 1
                                   ? null
-                                  : call.room.avatar,
+                                  : roomPhoto(call.room),
                               size: small ? 92 : 160,
                             ),
                           ),
@@ -894,6 +913,7 @@ class _StatusState extends State<_Status> {
             : call.hall != null
             ? (call.video ? 'Групповой видеозвонок' : 'Групповой звонок')
             : 'Звонит ${call.callerName}',
+      CallPhase.connecting when widget.short => 'Ждём',
       CallPhase.connecting => 'Соединяемся',
       CallPhase.ringing when widget.short => 'Ждём',
       CallPhase.ringing =>
@@ -907,6 +927,9 @@ class _StatusState extends State<_Status> {
             : !call.group
             ? 'Собеседник отключился. Ждём'
             : 'Все вышли. Ждём',
+      // Прежний разговор уже молчит, новый ещё не начался.
+      CallPhase.talking when Calls.instance.moving =>
+        widget.short ? 'Ждём' : 'Переходим в общий разговор',
       CallPhase.talking =>
         since == null
             ? ''
@@ -914,7 +937,7 @@ class _StatusState extends State<_Status> {
     };
     return Semantics(
       // Ответили, соединяемся, связь пропала: это надо услышать. Секунды нет.
-      liveRegion: call.phase != CallPhase.talking,
+      liveRegion: call.phase != CallPhase.talking || Calls.instance.moving,
       child: Text(
         status,
         style: (widget.style ?? const TextStyle()).copyWith(
@@ -1081,7 +1104,7 @@ class _Waiting extends StatelessWidget {
                   child: Avatar(
                     id: room.peer ?? room.id,
                     name: roomTitle(room),
-                    photo: room.avatar,
+                    photo: roomPhoto(room),
                     size: (box.maxHeight * .46).clamp(36.0, 104.0) - 12,
                   ),
                 ),
@@ -1285,18 +1308,33 @@ class _Round extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Material(
-            color: color ?? (active ? Colors.white : const Color(0x33FFFFFF)),
-            shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
+          TweenAnimationBuilder<Color?>(
+            tween: ColorTween(
+              end: color ?? (active ? Colors.white : const Color(0x33FFFFFF)),
+            ),
+            duration: const Duration(milliseconds: 160),
+            builder: (context, fill, face) => Material(
+              color: fill,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: face,
+            ),
             child: InkWell(
               onTap: press,
               child: SizedBox.square(
                 dimension: size,
-                child: Icon(
-                  icon,
-                  size: big ? 32 : (wide ? 32 : 28),
-                  color: color == null && active ? callNight : Colors.white,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 140),
+                  transitionBuilder: (child, turn) => ScaleTransition(
+                    scale: Tween(begin: .7, end: 1.0).animate(turn),
+                    child: FadeTransition(opacity: turn, child: child),
+                  ),
+                  child: Icon(
+                    icon,
+                    key: ValueKey((icon, active)),
+                    size: big ? 32 : (wide ? 32 : 28),
+                    color: color == null && active ? callNight : Colors.white,
+                  ),
                 ),
               ),
             ),

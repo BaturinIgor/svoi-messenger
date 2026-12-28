@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -97,7 +98,12 @@ class VoiceTile extends StatelessWidget {
           : (at.inMilliseconds / length.inMilliseconds).clamp(0.0, 1.0);
       final busy = _waiting(event) || (current && player.loading);
       // Длинное голосовое шире короткого: длину видно с первого взгляда.
-      final width = 184 + 64 * (length.inSeconds.clamp(0, 60) / 60);
+      // С крупным шрифтом время длиннее, и волне нужно место.
+      final width = min(
+        (184 + 64 * (length.inSeconds.clamp(0, 60) / 60)) *
+            (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.5),
+        MediaQuery.sizeOf(context).width * .66,
+      );
       return SizedBox(
         width: width,
         child: Row(

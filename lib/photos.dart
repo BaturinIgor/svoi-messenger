@@ -11,25 +11,27 @@ typedef ReadyPhoto = ({MatrixImageFile full, MatrixImageFile? small});
 
 /// Готовит фото и помнит уже расшифрованные, чтобы лента не мигала.
 abstract class Photos {
-  /// Сторона маленькой копии. Её хватает на ширину пузыря.
-  static const _smallSide = 640;
-
   /// Размеры и копию считает сам телефон. Библиотека Matrix разбирает фото
   /// кодом на Dart: на снимке с камеры это секунды, пока человек ничего не
   /// видит.
-  static Future<ReadyPhoto> prepare(Uint8List original, String name) async {
+  /// [side]: сторона маленькой копии, её должно хватать на ширину пузыря.
+  static Future<ReadyPhoto> prepare(
+    Uint8List original,
+    String name, {
+    int side = 1080,
+  }) async {
     final bytes = withoutTraces(original);
     try {
       final source = await decode(bytes);
       final (width, height) = (source.width, source.height);
       source.dispose();
       MatrixImageFile? small;
-      if (width > _smallSide || height > _smallSide) {
+      if (width > side || height > side) {
         final wide = width >= height;
         final image = await decode(
           bytes,
-          width: wide ? _smallSide : null,
-          height: wide ? null : _smallSide,
+          width: wide ? side : null,
+          height: wide ? null : side,
         );
         small = MatrixImageFile(
           bytes: await jpeg(image),

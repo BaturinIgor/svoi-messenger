@@ -39,6 +39,15 @@ abstract final class Ic {
   static const flip = IconData(0xe7a4, fontFamily: 'PhosphorFill');
   static const folder = IconData(0xe24a, fontFamily: 'Phosphor');
   static const folderAdd = IconData(0xe258, fontFamily: 'Phosphor');
+  static const emSmile = IconData(0xe436, fontFamily: 'Phosphor');
+  static const emPaw = IconData(0xe648, fontFamily: 'Phosphor');
+  static const emFood = IconData(0xe790, fontFamily: 'Phosphor');
+  static const emBall = IconData(0xe716, fontFamily: 'Phosphor');
+  static const emCar = IconData(0xe112, fontFamily: 'Phosphor');
+  static const emLamp = IconData(0xe2dc, fontFamily: 'Phosphor');
+  static const emHeart = IconData(0xe2a8, fontFamily: 'Phosphor');
+  static const emFlag = IconData(0xe244, fontFamily: 'Phosphor');
+  static const emClock = IconData(0xe19a, fontFamily: 'Phosphor');
   static const forward = IconData(0xe026, fontFamily: 'PhosphorBold');
   static const gallery = IconData(0xe836, fontFamily: 'PhosphorFill');
   static const groupAdd = IconData(0xe68e, fontFamily: 'PhosphorFill');

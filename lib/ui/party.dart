@@ -47,12 +47,26 @@ class _PartyPageState extends State<PartyPage> {
 
   List<_Guest> get _guests {
     final here = widget.adding ? Calls.instance.present : const <String>{};
-    final known = [
-      for (final room in Session.instance.chats)
-        if (room.personal && !here.contains(room.peer))
-          if (room.peer case final peer?)
-            (id: peer, name: roomTitle(room), photo: room.avatar, room: room),
-    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final known =
+        [
+          for (final room in Session.instance.chats)
+            if (room.personal && !here.contains(room.peer))
+              if (room.peer case final peer?)
+                (
+                  id: peer,
+                  name: roomTitle(room),
+                  photo: roomPhoto(room),
+                  room: room,
+                ),
+        ]..sort((a, b) {
+          // Кого позвали заранее, видно сразу, без прокрутки.
+          final (first, second) = (
+            widget.chosen.contains(a.id),
+            widget.chosen.contains(b.id),
+          );
+          if (first != second) return first ? -1 : 1;
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
     return [
       for (final guest in _found)
         if (!here.contains(guest.id) && !known.any((k) => k.id == guest.id))
@@ -175,9 +189,23 @@ class _PartyPageState extends State<PartyPage> {
               )
             : Row(
                 children: [
-                  Expanded(child: _button(Ic.call, 'Звонок', video: false)),
+                  Expanded(
+                    child: _button(
+                      Ic.call,
+                      _chosen.length > 1
+                          ? 'Звонок: ${_chosen.length}'
+                          : 'Звонок',
+                      video: false,
+                    ),
+                  ),
                   const SizedBox(width: 10),
-                  Expanded(child: _button(Ic.video, 'Видео', video: true)),
+                  Expanded(
+                    child: _button(
+                      Ic.video,
+                      _chosen.length > 1 ? 'Видео: ${_chosen.length}' : 'Видео',
+                      video: true,
+                    ),
+                  ),
                 ],
               ),
       ),

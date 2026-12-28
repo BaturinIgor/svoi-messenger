@@ -60,7 +60,7 @@ class Prefs extends ChangeNotifier {
   int wall = 0;
 
   /// Объёмные эмодзи вместо тех, что в телефоне.
-  bool richEmoji = true;
+  bool richEmoji = false;
   List<String>? get emojiFont => richEmoji ? const ['SvoiEmoji'] : null;
   double textScale = 1;
 
@@ -154,7 +154,7 @@ class Prefs extends ChangeNotifier {
     theme = ThemeMode.values[take('theme', 0, (int i) => i >= 0 && i < 3)];
     bubble = take('bubble', 0, (int i) => i >= 0 && i < bubbles.length);
     picture = take('picture', true);
-    richEmoji = take('richEmoji', true);
+    richEmoji = take('emoji3d', false);
     wall = take('wall', 0, (int i) => i >= 0 && i < walls.length);
     textScale = take<num>('text', 1, (v) => v >= .8 && v <= 1.6).toDouble();
     quickReaction = take(
@@ -246,7 +246,7 @@ class Prefs extends ChangeNotifier {
     'bubble': bubble,
     'picture': picture,
     'wall': wall,
-    'richEmoji': richEmoji,
+    'emoji3d': richEmoji,
     'text': textScale,
     'reaction': quickReaction,
     'row': reactionRow,
@@ -362,7 +362,7 @@ class Prefs extends ChangeNotifier {
     () => recentEmoji = [
       emoji,
       ...recentEmoji.where((e) => e != emoji),
-    ].take(24).toList(),
+    ].take(32).toList(),
   );
 
   void usedSticker(String id) => change(

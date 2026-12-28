@@ -366,7 +366,7 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
 
     Future<lk_models.TrackInfo> negotiate(VideoPublishOptions options) async {
       track.transceiver = await room.engine.createTransceiverRTCRtpSender(track, options, encodings);
-      await room.e2eeManager?.protectSender(this, track);
+      await _protectOrDrop(track);
 
       await track.setDegradationPreference(
         options.degradationPreference ?? getDefaultDegradationPreference(track.source),
@@ -456,7 +456,7 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
       logger.fine('publishVideoTrack publisher: ${room.engine.publisher}');
 
       track.transceiver = await room.engine.createTransceiverRTCRtpSender(track, publishOptions, encodings);
-      await room.e2eeManager?.protectSender(this, track);
+      await _protectOrDrop(track);
 
       await track.setDegradationPreference(
         publishOptions.degradationPreference ?? getDefaultDegradationPreference(track.source),
@@ -516,6 +516,25 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
     );
 
     return pub;
+  }
+
+  /// Without the encryptor the camera must not stay in the connection: the next
+  /// negotiation would send it to the server in the clear.
+  Future<void> _protectOrDrop(LocalVideoTrack track) async {
+    try {
+      await room.e2eeManager?.protectSender(this, track);
+    } catch (_) {
+      final sender = track.transceiver?.sender;
+      await track.stop();
+      if (sender != null) {
+        try {
+          await room.engine.publisher?.pc.removeTrack(sender);
+        } catch (e) {
+          logger.warning('[$objectId] rtc.removeTrack() did throw $e');
+        }
+      }
+      rethrow;
+    }
   }
 
   /// Applies the FlexFEC protection of [options] to the senders of [track], or disables it in a room without

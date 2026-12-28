@@ -13,7 +13,6 @@ import 'package:matrix/matrix.dart';
 import 'package:mime/mime.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../emoji.dart';
 import '../personal.dart';
 import '../arrivals.dart';
 import '../calls.dart';
@@ -38,11 +37,17 @@ import 'info.dart';
 import 'pictures.dart';
 import 'scene.dart';
 import 'send_page.dart';
+import 'emoji.dart';
 import 'glass.dart';
 import 'theme.dart';
 import 'trust.dart';
 import 'widgets.dart';
 import 'icons.dart';
+
+/// Значки внутри поля стоят на одной линии со скрепкой и кнопкой отправки.
+final _low = IconButton.styleFrom(
+  padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+);
 
 void openChat(BuildContext context, Room room) =>
     Navigator.of(context)
@@ -193,6 +198,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _scroll.addListener(_onScroll);
     unawaited(_load());
     unawaited(_restoreHeld());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_offerPicked());
+      unawaited(
+        room.markUnread(false).catchError((Object e) {
+          Logs().w('Пометка «не прочитано» не снялась', e);
+        }),
+      );
+    });
   }
 
   (bool, bool) _recorderWas = (false, false);
@@ -332,10 +345,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _settled = false;
 
   /// Ключ строки: по нему видно, где она сейчас на экране.
-  GlobalKey _rowKey(Event event) => _rowKeys.putIfAbsent(
-    event.transactionId ?? event.eventId.toString(),
-    GlobalKey.new,
-  );
+  GlobalKey _rowKey(Event event) =>
+      _rowKeys.putIfAbsent(_nameOf(event), GlobalKey.new);
   final _rowKeys = <String, GlobalKey>{};
 
   bool _shifting = false;
@@ -433,7 +444,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _markRead();
       if (!far && _reloadWaiting) unawaited(_reload());
     }
-    if (_scroll.position.extentAfter < 600) unawaited(_loadHistory());
+    if (_scroll.position.extentAfter < 600) {
+      _filling = false;
+      unawaited(_loadHistory());
+    }
   }
 
   Future<void>? _history;
@@ -450,10 +464,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     for (var tries = 0; tries < 8; tries++) {
       if (!mounted || _visible().length >= 20) return;
       if (!(_timeline?.canRequestHistory ?? false)) return;
+      _filling = true;
       await _loadHistory();
+      _filling = false;
       if (_historyFailed) return;
     }
   }
+
+  /// Чат догружает историю сам: человек ничего не листал, и советовать ему
+  /// нечего.
+  bool _filling = false;
 
   Future<void> _requestHistory() async {
     final timeline = _timeline;
@@ -466,7 +486,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _historyFailed = true;
       Logs().w('История не загрузилась', e);
       // В пустом чате об этом говорит сам экран.
-      if (mounted && _visible().isNotEmpty) {
+      if (mounted && !_filling && _visible().isNotEmpty) {
         showMessage(
           context,
           'Старые сообщения не загрузились. Проверьте интернет и '
@@ -765,12 +785,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _reactOther(Event event) async {
-    final emoji = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => const _EveryEmoji(),
-    );
+    final emoji = await chooseEmoji(context);
     if (emoji != null && mounted) await _react(event, emoji);
   }
 
@@ -780,15 +795,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final together = _collapse(_visible()).albums.values
         .where((group) => group.any((e) => e.eventId == event.eventId))
         .firstOrNull;
-    final mine = _reactionsTo(
-      together ?? [event],
-      _reactions(),
-    )[room.client.userID];
+    final all = _reactions();
+    final me = room.client.userID;
+    final mine = _reactionsTo(together ?? [event], all)[me];
+    // Прежняя реакция могла достаться другому снимку альбома: меняется она.
+    final put = together?.where((e) => all[e.eventId]?[me] != null).lastOrNull;
     unawaited(Touch.light());
     _ReactionRow.justPut = (emoji, DateTime.now());
     await Reactions.send(
       room,
-      (together?.last ?? event).eventId,
+      (put ?? together?.last ?? event).eventId,
       mine == emoji ? '' : emoji,
     );
   }
@@ -855,6 +871,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (source == ImageSource.camera && Calls.instance.current != null) {
       return showMessage(context, 'Сначала завершите звонок');
     }
+    // Снимки из облака качаются долго, а второй раз галерея не откроется.
+    if (_picking) return showMessage(context, 'Снимки ещё загружаются');
+    _picking = true;
     final picker = ImagePicker();
     final (side, quality) = const [
       (1280.0, 75),
@@ -899,18 +918,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             size: file.length,
           ),
       ];
-      if (files.isEmpty || !mounted) return;
-      final chosen = await reviewPictures(context, files, roomTitle(room));
+      _picking = false;
+      if (files.isEmpty) return;
       final shot = source == ImageSource.camera;
-      if (chosen == null) {
-        if (shot) await _rescue(files);
+      if (!mounted) {
+        _picked[room.id] = (files, shot);
         return;
       }
-      await _sendFiles(chosen.files, caption: chosen.caption, shot: shot);
+      await _offer(files, shot: shot);
     } on PlatformException catch (e) {
       Logs().w('Камера или галерея не открылись', e);
       if (before == 0) waiting(0);
-      if (!mounted) return;
+      if (!mounted ||
+          const {'multiple_request', 'already_active'}.contains(e.code)) {
+        return;
+      }
       showMessage(
         context,
         e.code == 'invalid_image'
@@ -920,7 +942,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ? 'Разрешите доступ к камере в настройках телефона'
             : 'Не получилось открыть галерею',
       );
+    } finally {
+      _picking = false;
     }
+  }
+
+  static bool _picking = false;
+
+  /// Выбранное, пока человек успел уйти из чата: ждёт его возвращения.
+  static final _picked = <String, (List<Picked>, bool)>{};
+
+  Future<void> _offerPicked() async {
+    if (!mounted) return;
+    if (_picked.remove(room.id) case (final files, final shot)?) {
+      await _offer(files, shot: shot);
+    }
+  }
+
+  Future<void> _offer(List<Picked> files, {required bool shot}) async {
+    final chosen = await reviewPictures(context, files, roomTitle(room));
+    if (chosen == null) {
+      if (shot) await _rescue(files);
+      return;
+    }
+    await _sendFiles(chosen.files, caption: chosen.caption, shot: shot);
   }
 
   Future<void> _pickFiles() async {
@@ -997,7 +1042,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           (full, small) = (ready.full, ready.small);
           if (small != null) Photos.rememberSmall(id, small.bytes);
         } else if (!asIs) {
-          final photo = await Photos.prepare(bytes, 'photo.jpg');
+          final photo = await Photos.prepare(
+            bytes,
+            'photo.jpg',
+            side: album == null ? 1080 : 640,
+          );
           (full, small) = (photo.full, photo.small);
           Photos.remember(id, photo);
         } else {
@@ -1809,8 +1858,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// Кто уже всплыл: после прокрутки туда и обратно повторять незачем.
   final _arrived = <String>{};
 
-  static ValueKey<String> _keyOf(Event event) =>
-      ValueKey(event.transactionId ?? event.eventId.toString());
+  /// Имя строки. У альбома оно общее: иначе с каждым новым снимком он всплывал
+  /// бы заново.
+  String _nameOf(Event event) {
+    final album = albumOf(event);
+    return album != null && _guard.looksGenuine(event)
+        ? '${event.senderId} $album'
+        : event.transactionId ?? event.eventId;
+  }
+
+  ValueKey<String> _keyOf(Event event) => ValueKey(_nameOf(event));
 
   Widget _message(
     List<Event> events,
@@ -1844,7 +1901,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           key: _rowKey(event),
           animate:
               event.originServerTs.isAfter(_opened) &&
-              _arrived.add(event.transactionId ?? event.eventId),
+              _arrived.add(_nameOf(event)),
           glow: _glow && event.eventId == _target,
           child: event.type == CallEvents.end
               ? _CallRow(event, onCall: _callAgain)
@@ -2177,7 +2234,7 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                                     child: Avatar(
                                       id: room.peer ?? room.id,
                                       name: name,
-                                      photo: room.avatar,
+                                      photo: roomPhoto(room),
                                       size: 38,
                                     ),
                                   ),
@@ -2268,7 +2325,7 @@ class _NoMessages extends StatelessWidget {
             Avatar(
               id: room.peer ?? room.id,
               name: name,
-              photo: room.avatar,
+              photo: roomPhoto(room),
               size: 112,
             ),
             const SizedBox(height: 16),
@@ -2658,7 +2715,7 @@ class _Bubble extends StatelessWidget {
   // Анализатор не знает свойств Юникода, само выражение верное.
   static final _onlyEmoji = RegExp(
     // ignore: valid_regexps
-    r'^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f|\s)+$',
+    r'^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f|[\u{e0020}-\u{e007f}]|\s)+$',
     unicode: true,
   );
 
@@ -3291,9 +3348,14 @@ class _ReactionRow extends StatelessWidget {
                     ),
                     decoration: ShapeDecoration(
                       shape: const StadiumBorder(),
-                      color: base.withValues(
-                        alpha: reactions[me] == emoji ? .32 : .14,
-                      ),
+                      // На цветном пузыре белое на светлом не читалось.
+                      color: light
+                          ? Colors.black.withValues(
+                              alpha: reactions[me] == emoji ? .42 : .24,
+                            )
+                          : base.withValues(
+                              alpha: reactions[me] == emoji ? .32 : .14,
+                            ),
                     ),
                     child: Text(
                       count == 1 ? emoji : '$emoji $count',
@@ -3642,6 +3704,7 @@ class _Composer extends StatelessWidget {
                             valueListenable: input,
                             builder: (context, value, _) => value.text.isEmpty
                                 ? IconButton(
+                                    style: _low,
                                     tooltip: 'Снять фото',
                                     onPressed: onCamera,
                                     icon: const Icon(Ic.cameraLine),
@@ -3649,6 +3712,7 @@ class _Composer extends StatelessWidget {
                                 : const SizedBox.shrink(),
                           ),
                         IconButton(
+                          style: _low,
                           tooltip: panel ? 'Клавиатура' : 'Эмодзи и стикеры',
                           onPressed: onPanel,
                           icon: Icon(panel ? Ic.keyboard : Ic.smile),
@@ -3767,69 +3831,6 @@ class _EmojiPanel extends StatefulWidget {
   State<_EmojiPanel> createState() => _EmojiPanelState();
 }
 
-/// Все эмодзи списком: для реакции, которой нет в быстром ряду.
-class _EveryEmoji extends StatelessWidget {
-  const _EveryEmoji();
-
-  @override
-  Widget build(BuildContext context) {
-    final recent = Prefs.instance.recentEmoji;
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * .55,
-      child: CustomScrollView(
-        slivers: [
-          for (final (title, all) in [
-            if (recent.isNotEmpty) ('Недавние', recent),
-            for (final (_, title, all) in emojiGroups) (title, all.split(' ')),
-          ]) ...[
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(18, 10, 18, 4),
-              sliver: SliverToBoxAdapter(
-                child: Text(
-                  title,
-                  style: TextStyle(fontSize: 14, color: muted),
-                ),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              sliver: SliverGrid.builder(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 52,
-                ),
-                itemCount: all.length,
-                itemBuilder: (context, i) => Semantics(
-                  button: true,
-                  label: 'Реакция ${all[i]}',
-                  excludeSemantics: true,
-                  onTap: () => Navigator.pop(context, all[i]),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => Navigator.pop(context, all[i]),
-                    child: Center(
-                      child: Text(
-                        all[i],
-                        textScaler: TextScaler.noScaling,
-                        style: const TextStyle(fontSize: 30),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-          SliverPadding(
-            padding: EdgeInsets.only(
-              bottom: 16 + MediaQuery.paddingOf(context).bottom,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _EmojiPanelState extends State<_EmojiPanel> {
   static bool _stickersLast = false;
   bool _stickers = _stickersLast;
@@ -3843,7 +3844,6 @@ class _EmojiPanelState extends State<_EmojiPanel> {
       StickerPack('recent', 'Недавние', recent),
     ...Stickers.instance.packs,
   ];
-  late List<String> _recent = Prefs.instance.recentEmoji;
 
   @override
   void dispose() {
@@ -3882,36 +3882,10 @@ class _EmojiPanelState extends State<_EmojiPanel> {
     widget.onEmoji(emoji);
   }
 
-  Widget _emoji(String emoji) => Semantics(
-    button: true,
-    label: 'Эмодзи $emoji',
-    excludeSemantics: true,
-    onTap: () => _type(emoji),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => _type(emoji),
-      child: Center(
-        child: Text(
-          emoji,
-          textScaler: TextScaler.noScaling,
-          style: TextStyle(fontSize: 29 * _zoom),
-        ),
-      ),
-    ),
-  );
-
-  /// Кому нужен крупный текст, тому и лица нужны крупнее.
-  double get _zoom =>
-      (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.4);
-
-  Widget _grid(Iterable<String> all) => GridView.count(
-    shrinkWrap: true,
-    padding: EdgeInsets.zero,
-    physics: const NeverScrollableScrollPhysics(),
-    crossAxisCount: ((MediaQuery.sizeOf(context).width - 24) / (44 * _zoom))
-        .floor(),
-    children: all.map(_emoji).toList(),
-  );
+  Future<void> _find() async {
+    final emoji = await chooseEmoji(context, search: true);
+    if (emoji != null && mounted) _type(emoji);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -3931,67 +3905,54 @@ class _EmojiPanelState extends State<_EmojiPanel> {
             alignment: Alignment.topCenter,
             minHeight: height,
             maxHeight: height,
-            child: Column(
-              children: [
-                const SizedBox(height: 4),
-                // Быстрый переход к разделу.
-                SizedBox(
-                  height: 52,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: !_stickers
+                ? _switched(
+                    EmojiList(
+                      onPick: _type,
+                      onSearch: () => unawaited(_find()),
+                      bottom: 72 + MediaQuery.paddingOf(context).bottom,
+                    ),
+                  )
+                : Column(
                     children: [
-                      if (_stickers)
-                        for (final pack in _packs)
-                          IconButton(
-                            tooltip: pack.title,
-                            onPressed: () => _jump(pack.id),
-                            icon: pack.id == 'recent'
-                                ? const Icon(Ic.clock)
-                                : Image.asset(
-                                    Stickers.path(pack.stickers.first),
-                                    width: 34,
-                                    height: 34,
-                                    cacheWidth: 102,
-                                  ),
-                          )
-                      else ...[
-                        if (_recent.isNotEmpty)
-                          IconButton(
-                            tooltip: 'Недавние',
-                            onPressed: () => _jump('e-recent'),
-                            icon: const Icon(Ic.clock),
-                          ),
-                        for (final (icon, title, _) in emojiGroups)
-                          IconButton(
-                            tooltip: title,
-                            onPressed: () => _jump('e-$title'),
-                            icon: Text(
-                              icon,
-                              textScaler: TextScaler.noScaling,
-                              style: const TextStyle(fontSize: 24),
-                            ),
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-                Divider(height: 1, color: scheme.outlineVariant),
-                Expanded(
-                  child: _switched(
-                    SingleChildScrollView(
-                      key: ValueKey(_stickers),
-                      controller: _scroll,
-                      padding: EdgeInsets.fromLTRB(
-                        12,
-                        0,
-                        12,
-                        72 + MediaQuery.paddingOf(context).bottom,
+                      const SizedBox(height: 4),
+                      // Быстрый переход к разделу.
+                      SizedBox(
+                        height: 52,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          children: [
+                            for (final pack in _packs)
+                              IconButton(
+                                tooltip: pack.title,
+                                onPressed: () => _jump(pack.id),
+                                icon: pack.id == 'recent'
+                                    ? const Icon(Ic.clock)
+                                    : Image.asset(
+                                        Stickers.path(pack.stickers.first),
+                                        width: 34,
+                                        height: 34,
+                                        cacheWidth: 102,
+                                      ),
+                              ),
+                          ],
+                        ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: _stickers
-                            ? [
+                      Divider(height: 1, color: scheme.outlineVariant),
+                      Expanded(
+                        child: _switched(
+                          SingleChildScrollView(
+                            controller: _scroll,
+                            padding: EdgeInsets.fromLTRB(
+                              12,
+                              0,
+                              12,
+                              72 + MediaQuery.paddingOf(context).bottom,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
                                 for (final pack in _packs) ...[
                                   _head(pack.id, pack.title),
                                   GridView.count(
@@ -4030,23 +3991,13 @@ class _EmojiPanelState extends State<_EmojiPanel> {
                                     ],
                                   ),
                                 ],
-                              ]
-                            : [
-                                if (_recent.isNotEmpty) ...[
-                                  _head('e-recent', 'Недавние'),
-                                  _grid(_recent),
-                                ],
-                                for (final (_, title, all) in emojiGroups) ...[
-                                  _head('e-$title', title),
-                                  _grid(all.split(' ')),
-                                ],
                               ],
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
@@ -4084,7 +4035,6 @@ class _EmojiPanelState extends State<_EmojiPanel> {
                             borderRadius: BorderRadius.circular(20),
                             onTap: () => setState(() {
                               _stickers = _stickersLast = stickers;
-                              _recent = Prefs.instance.recentEmoji;
                             }),
                             child: Container(
                               constraints: const BoxConstraints(minHeight: 40),

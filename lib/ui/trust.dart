@@ -65,6 +65,7 @@ class _MembersListState extends State<MembersList> {
               for (final p in others)
                 ListTile(
                   leading: Avatar(
+                    id: p.userId,
                     name: Session.nameOf(p),
                     photo: p.avatarUrl,
                     size: 46,
@@ -157,6 +158,7 @@ class _MembersListState extends State<MembersList> {
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 20),
                   leading: Avatar(
+                    id: user.id,
                     name: user.shown,
                     photo: user.avatarUrl,
                     size: 46,

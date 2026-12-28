@@ -800,7 +800,7 @@ class _Pair extends StatelessWidget {
             child: Avatar(
               id: room.peer ?? room.id,
               name: roomTitle(room),
-              photo: room.avatar,
+              photo: roomPhoto(room),
               size: size * .66,
             ),
           ),
@@ -870,15 +870,15 @@ class _CallRow extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(
-              width: big ? 52 : 60,
+              width: big ? 44 : 60,
               child: Center(
                 child: party
-                    ? _Pair(rooms, size: big ? 46 : 52)
+                    ? _Pair(rooms, size: big ? 44 : 52)
                     : Avatar(
                         id: room.peer ?? room.id,
                         name: name,
-                        photo: room.avatar,
-                        size: big ? 46 : 52,
+                        photo: roomPhoto(room),
+                        size: big ? 44 : 52,
                       ),
               ),
             ),
@@ -901,7 +901,8 @@ class _CallRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (!big) ...[const SizedBox(width: 8), time],
+                      const SizedBox(width: 8),
+                      time,
                     ],
                   ),
                   const SizedBox(height: 3),
@@ -945,15 +946,16 @@ class _CallRow extends StatelessWidget {
                       ),
                     ],
                   ),
-                  if (big) time,
                 ],
               ),
             ),
             const SizedBox(width: 8),
             SoftButton(
               video ? Ic.video : Ic.call,
-              tooltip: party || _guest
+              tooltip: party
                   ? 'Позвать тех же'
+                  : _guest
+                  ? 'Выбрать, кого позвать'
                   : video
                   ? 'Перезвонить по видео'
                   : 'Перезвонить',
@@ -1027,7 +1029,7 @@ class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
     // его запомнила рука.
     final faces = [
       for (final MapEntry(key: id, value: room) in known.entries)
-        _Kin(id, roomTitle(room), room.avatar, room),
+        _Kin(id, roomTitle(room), roomPhoto(room), room),
       for (final p in _people)
         if (!known.containsKey(p.userId))
           _Kin(p.userId, Session.nameOf(p), p.avatarUrl, null),
@@ -1087,13 +1089,13 @@ class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
           children: [
             // Имена во всех разделах начинаются на одной линии.
             SizedBox(
-              width: big ? 52 : 60,
+              width: big ? 44 : 60,
               child: Center(
                 child: Avatar(
                   id: kin.id,
                   name: kin.name,
                   photo: kin.photo,
-                  size: 52,
+                  size: big ? 44 : 52,
                 ),
               ),
             ),
@@ -1439,10 +1441,13 @@ class _ChatRow extends StatelessWidget {
           color: scheme.onSurfaceVariant,
           semanticLabel: 'Отправляется',
         ),
-      if (!big || mine && !call) const SizedBox(width: 4),
+      const SizedBox(width: 4),
       if (last != null)
         Text(
           shortTime(last.originServerTs),
+          // Имени места нужно больше.
+          textScaler: MediaQuery.textScalerOf(context)
+              .clamp(maxScaleFactor: 1.3),
           style: TextStyle(
             fontSize: 14,
             fontFeatures: steadyDigits,
@@ -1462,11 +1467,11 @@ class _ChatRow extends StatelessWidget {
               Avatar(
                 id: room.peer ?? room.id,
                 name: name,
-                photo: room.avatar,
+                photo: roomPhoto(room),
                 size: dense
                     ? 44
                     : big
-                    ? 52
+                    ? 48
                     : 60,
               ),
               const SizedBox(width: 12),
@@ -1516,7 +1521,7 @@ class _ChatRow extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                                if (!big) ...time,
+                                ...time,
                               ],
                             ),
                             const SizedBox(height: 2),
@@ -1576,6 +1581,18 @@ class _ChatRow extends StatelessWidget {
                                   )
                                 else if (unread > 0)
                                   _Count(unread, muted: muted)
+                                else if (room.markedUnread)
+                                  Container(
+                                    width: 14,
+                                    height: 14,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: shine(
+                                        Prefs.instance.bubbleColor,
+                                      ),
+                                    ),
+                                    child: Semantics(label: 'Не прочитано'),
+                                  )
                                 else if (muted &&
                                     last != null &&
                                     !mine &&
@@ -1598,11 +1615,6 @@ class _ChatRow extends StatelessWidget {
                                   ),
                               ],
                             ),
-                            if (big)
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: time,
-                              ),
                           ],
                         ),
                       ),
@@ -1622,7 +1634,16 @@ class _ChatRow extends StatelessWidget {
     );
   }
 
+  bool get _unread => room.notificationCount > 0 || room.markedUnread;
+
+  Future<void> _markUnread() => room.markUnread(true);
+
   void _markRead() {
+    unawaited(
+      room.markUnread(false).catchError((Object e) {
+        Logs().w('Пометка «не прочитано» не снялась', e);
+      }),
+    );
     final last = room.lastEvent;
     if (last == null) return;
     unawaited(Phone.instance.clear(room));
@@ -1639,70 +1660,30 @@ class _ChatRow extends StatelessWidget {
     );
   }
 
-  /// Сдвиг вправо: прочитано или закрепить. Влево: звук. Строка всегда
-  /// возвращается на место, те же действия есть в меню.
+  /// Сдвиг вправо: прочитано или нет. Влево: звук. Закрепление и всё
+  /// остальное есть в меню.
   Widget _swipes(BuildContext context, Widget row) {
     if (editing) return row;
-    final unread = room.notificationCount > 0;
     final muted = Quiet.isMuted(room);
-    Widget side(Alignment at, Color color, IconData icon, String text) =>
-        Container(
-          color: color,
-          alignment: at,
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: Colors.white, size: 24),
-              const SizedBox(width: 8),
-              Text(
-                text,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
+    return _Slide(
+      right: (
+        color: _unread ? const Color(0xFF0F6349) : cobalt,
+        icon: _unread ? Ic.markRead : Ic.chat,
+        text: _unread ? 'Прочитано' : 'Не прочитано',
+        action: () => _unread
+            ? _markRead()
+            : unawaited(
+                _markUnread().catchError((Object _) {
+                  if (context.mounted) showMessage(context, 'Не получилось');
+                }),
               ),
-            ],
-          ),
-        );
-    return Dismissible(
-      key: ValueKey('swipe-${room.id}'),
-      dismissThresholds: const {
-        DismissDirection.startToEnd: .28,
-        DismissDirection.endToStart: .28,
-      },
-      background: side(
-        Alignment.centerLeft,
-        unread ? const Color(0xFF0F6349) : cobalt,
-        unread ? Ic.markRead : Ic.pin,
-        unread
-            ? 'Прочитано'
-            : room.isFavourite
-            ? 'Открепить'
-            : 'Закрепить',
       ),
-      secondaryBackground: side(
-        Alignment.centerRight,
-        const Color(0xFF5B6FAF),
-        muted ? Ic.bellRinging : Ic.bellOff,
-        muted ? 'Включить звук' : 'Без звука',
+      left: (
+        color: const Color(0xFF5B6FAF),
+        icon: muted ? Ic.bellRinging : Ic.bellOff,
+        text: muted ? 'Со звуком' : 'Без звука',
+        action: () => unawaited(toggleQuiet(context, room)),
       ),
-      confirmDismiss: (direction) async {
-        unawaited(Touch.light());
-        if (direction == DismissDirection.endToStart) {
-          unawaited(toggleQuiet(context, room));
-        } else if (unread) {
-          _markRead();
-        } else {
-          unawaited(
-            room.setFavourite(!room.isFavourite).catchError((Object _) {
-              if (context.mounted) showMessage(context, 'Не получилось');
-            }),
-          );
-        }
-        return false;
-      },
       child: row,
     );
   }
@@ -1784,7 +1765,7 @@ class _ChatRow extends StatelessWidget {
               unawaited(toggleQuiet(context, room));
             },
           ),
-          if (room.notificationCount > 0)
+          if (_unread)
             ListTile(
               leading: const Icon(Ic.markRead),
               title: const Text('Отметить прочитанным'),
@@ -1792,6 +1773,12 @@ class _ChatRow extends StatelessWidget {
                 Navigator.pop(sheet);
                 _markRead();
               },
+            )
+          else
+            ListTile(
+              leading: const Icon(Ic.chat),
+              title: const Text('Отметить непрочитанным'),
+              onTap: () => run(_markUnread),
             ),
           ListTile(
             leading: const Icon(Ic.folder),
@@ -1804,5 +1791,114 @@ class _ChatRow extends StatelessWidget {
         ],
       );
     },
+  );
+}
+
+typedef _Move = ({
+  Color color,
+  IconData icon,
+  String text,
+  VoidCallback action,
+});
+
+/// Короткий сдвиг строки: дальше предела она не едет и всегда возвращается,
+/// поэтому случайный взмах ничего не меняет.
+class _Slide extends StatefulWidget {
+  final _Move right;
+  final _Move left;
+  final Widget child;
+  const _Slide({required this.right, required this.left, required this.child});
+
+  @override
+  State<_Slide> createState() => _SlideState();
+}
+
+class _SlideState extends State<_Slide> {
+  static const _most = 96.0;
+  static const _enough = 72.0;
+  double _shift = 0;
+  bool _dragging = false;
+
+  void _drag(DragUpdateDetails details) {
+    final next = (_shift + details.delta.dx).clamp(-_most, _most);
+    if (_shift.abs() < _enough && next.abs() >= _enough) {
+      unawaited(Touch.light());
+    }
+    setState(() {
+      _dragging = true;
+      _shift = next;
+    });
+  }
+
+  void _finish({required bool act}) {
+    final shift = _shift;
+    setState(() {
+      _dragging = false;
+      _shift = 0;
+    });
+    if (act && shift.abs() >= _enough) {
+      (shift > 0 ? widget.right : widget.left).action();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onHorizontalDragUpdate: _drag,
+    onHorizontalDragEnd: (_) => _finish(act: true),
+    onHorizontalDragCancel: () => _finish(act: false),
+    child: TweenAnimationBuilder<double>(
+      tween: Tween(end: _shift),
+      duration: Duration(milliseconds: _dragging ? 0 : 220),
+      curve: Curves.easeOut,
+      builder: (context, shift, row) => Stack(
+        children: [
+          if (shift != 0)
+            Positioned(
+              top: 0,
+              bottom: 0,
+              left: shift > 0 ? 0 : null,
+              right: shift < 0 ? 0 : null,
+              width: shift.abs(),
+              child: _under(shift > 0 ? widget.right : widget.left),
+            ),
+          Transform.translate(offset: Offset(shift, 0), child: row),
+        ],
+      ),
+      child: widget.child,
+    ),
+  );
+
+  Widget _under(_Move move) => ExcludeSemantics(
+    child: ClipRect(
+      child: ColoredBox(
+        color: move.color,
+        child: OverflowBox(
+          minWidth: _most,
+          maxWidth: _most,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(move.icon, color: Colors.white, size: 24),
+                  const SizedBox(height: 4),
+                  Text(
+                    move.text,
+                    textScaler: TextScaler.noScaling,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
   );
 }

@@ -168,6 +168,7 @@ class Session extends ChangeNotifier {
   static final Session instance = Session._();
 
   static const _databaseKey = 'database_key';
+  static const _freshMark = 'database_fresh';
   static const _recoveryKey = 'recovery_key';
   static const _keyConfirmed = 'recovery_key_confirmed';
 
@@ -315,6 +316,13 @@ class Session extends ChangeNotifier {
   /// База лежит на телефоне зашифрованной, ключ хранит система. Фото в кэше
   /// остаются такими, какими пришли с сервера, то есть тоже зашифрованными.
   Future<cipher.Database> _openEncrypted(String path) async {
+    if (await secureStore.read(key: _freshMark) != null) {
+      // Человек решил войти заново: прежняя база остаётся рядом, со своим
+      // ключом, а книга доверия начинается с чистого листа.
+      await _putKeyAside();
+      await secureStore.delete(key: 'trust');
+      await secureStore.delete(key: _freshMark);
+    }
     var key = await secureStore.read(key: _databaseKey);
     if (key == null) {
       // Базу без ключа не прочитать: такое бывает после переноса с другого
@@ -713,7 +721,10 @@ class Session extends ChangeNotifier {
 
   /// База не открылась и со второй попытки: файл испорчен или ключ к нему не
   /// подходит. Без этого выхода оставалось бы только удалить приложение.
-  bool get canStartFresh => !kIsWeb && (!_made || _opened) && _failedToOpen > 1;
+  bool get canStartFresh => !kIsWeb && !restartNeeded && _failedToOpen > 1;
+
+  /// Чистая база заведётся при следующем запуске, здесь делать больше нечего.
+  bool restartNeeded = false;
 
   /// В скольких чатах есть своё, что ещё не ушло: при выходе оно пропадёт.
   Future<int> unsentChats() async {
@@ -745,6 +756,19 @@ class Session extends ChangeNotifier {
   /// Прежний файл и ключ остаются на телефоне в стороне, приложение
   /// начинает с чистой базы и ведёт на вход.
   Future<void> startFresh() async {
+    await secureStore.write(key: _freshMark, value: '1');
+    _failedToOpen = 0;
+    if (_made) {
+      // Открытую базу на ходу не сменить. До запуска прежний ключ на месте.
+      restartNeeded = true;
+      setupError =
+          'Почти готово. Закройте приложение совсем и откройте его снова.';
+      return notifyListeners();
+    }
+    await retrySetup();
+  }
+
+  Future<void> _putKeyAside() async {
     try {
       final key = await secureStore.read(key: _databaseKey);
       if (key != null) {
@@ -755,14 +779,6 @@ class Session extends ChangeNotifier {
       Logs().w('Прежний ключ не прочитался', e);
     }
     await secureStore.delete(key: _databaseKey);
-    _failedToOpen = 0;
-    if (_made) {
-      // Открытую базу на ходу не сменить: новая заведётся при запуске.
-      setupError =
-          'Почти готово. Закройте приложение совсем и откройте его снова.';
-      return notifyListeners();
-    }
-    await retrySetup();
   }
 
   Future<void> retrySetup() async {

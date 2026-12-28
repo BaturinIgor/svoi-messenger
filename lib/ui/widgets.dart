@@ -480,6 +480,14 @@ String roomTitle(Room room) {
   return name.isEmpty ? 'Группа' : name;
 }
 
+/// Лицо чата: у личного фото самого человека, даже если чату поставили своё.
+Uri? roomPhoto(Room room) {
+  final peer = room.peer ?? Session.instance.guard.soleOther(room);
+  return peer == null
+      ? room.avatar
+      : room.unsafeGetUserFromMemoryOrFallback(UserId(peer)).avatarUrl;
+}
+
 /// Содержимое листа снизу. При крупном шрифте оно выше экрана и должно
 /// прокручиваться.
 class SheetBody extends StatelessWidget {

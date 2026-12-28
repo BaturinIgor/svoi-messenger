@@ -223,53 +223,7 @@ class _InfoPageState extends State<InfoPage> {
         signOut: signOut,
       );
       if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          scrollable: true,
-          title: const Text('Временный пароль'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SelectableText(
-                fresh,
-                semanticsLabel: 'Пароль: $fresh',
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1,
-                ),
-              ),
-              const SizedBox(height: 16),
-              // Для входа нужны все три строки, а логин люди забывают первым.
-              SelectableText('Логин: ${person.localpart}'),
-              const SizedBox(height: 4),
-              SelectableText('Адрес сервера: ${person.domain}'),
-              const SizedBox(height: 16),
-              const Text(
-                'Передайте лично или по телефону: пароль больше нигде не '
-                'записан. После входа его нужно сменить: «Настройки», «Мои '
-                'телефоны».',
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                await Media.copySecret(fresh);
-                if (context.mounted) showMessage(context, 'Пароль скопирован');
-              },
-              child: const Text('Скопировать'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Пароль передан'),
-            ),
-          ],
-        ),
-      );
+      await showTemporaryPassword(context, person, fresh);
     }, 'Пароль не сбросился. Проверьте интернет');
   }
 
@@ -380,20 +334,6 @@ class _InfoPageState extends State<InfoPage> {
                   SliverToBoxAdapter(
                     child: Panel(children: [MembersList(room)]),
                   ),
-                  SliverToBoxAdapter(
-                    child: Panel(
-                      children: [
-                        ListTile(
-                          leading: Icon(Ic.logout, color: scheme.error),
-                          title: Text(
-                            'Выйти из группы',
-                            style: TextStyle(color: scheme.error),
-                          ),
-                          onTap: _leave,
-                        ),
-                      ],
-                    ),
-                  ),
                 ],
                 if (pictures.isNotEmpty) ...[
                   SliverToBoxAdapter(
@@ -423,6 +363,23 @@ class _InfoPageState extends State<InfoPage> {
                         borderRadius: BorderRadius.circular(12),
                         child: _Cell(pictures[i], photos: pictures),
                       ),
+                    ),
+                  ),
+                ],
+                if (peer == null) ...[
+                  const SliverToBoxAdapter(child: SizedBox(height: 14)),
+                  SliverToBoxAdapter(
+                    child: Panel(
+                      children: [
+                        ListTile(
+                          leading: Icon(Ic.logout, color: scheme.error),
+                          title: Text(
+                            'Выйти из группы',
+                            style: TextStyle(color: scheme.error),
+                          ),
+                          onTap: _leave,
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -492,7 +449,7 @@ class _InfoPageState extends State<InfoPage> {
                       child: Avatar(
                         id: peer ?? room.id,
                         name: name,
-                        photo: room.avatar,
+                        photo: roomPhoto(room),
                         size: 116,
                       ),
                     ),
@@ -1131,4 +1088,59 @@ String? quietLine(Room room) {
   return sameDay
       ? 'Без звука до $hh:$mm'
       : 'Без звука до ${until.day} ${months[until.month - 1]}, $hh:$mm';
+}
+
+/// Новый пароль показывается один раз, вместе со всем, что нужно для входа.
+Future<void> showTemporaryPassword(
+  BuildContext context,
+  String person,
+  String fresh,
+) async {
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: const Text('Временный пароль'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SelectableText(
+            fresh,
+            semanticsLabel: 'Пароль: $fresh',
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: 16),
+          // Для входа нужны все три строки, а логин люди забывают первым.
+          SelectableText('Логин: ${person.localpart}'),
+          const SizedBox(height: 4),
+          SelectableText('Адрес сервера: ${person.domain}'),
+          const SizedBox(height: 16),
+          const Text(
+            'Передайте лично или по телефону: пароль больше нигде не '
+            'записан. После входа его нужно сменить: «Настройки», «Мои '
+            'телефоны».',
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () async {
+            await Media.copySecret(fresh);
+            if (context.mounted) showMessage(context, 'Пароль скопирован');
+          },
+          child: const Text('Скопировать'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Пароль передан'),
+        ),
+      ],
+    ),
+  );
 }

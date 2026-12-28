@@ -43,7 +43,7 @@ def night(im):
 
 def save(im, name):
     a = np.asarray(im, np.int16) + np.round(NOISE).astype(np.int16)[..., None]
-    Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(f"{OUT}/{name}.webp", quality=84, method=6)
+    Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(f"{OUT}/{name}.webp", quality=95, method=6)
 
 
 os.makedirs(OUT, exist_ok=True)

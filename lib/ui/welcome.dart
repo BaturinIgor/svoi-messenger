@@ -429,7 +429,7 @@ class _LoginPageState extends State<LoginPage> {
       BusyButton(label: 'Войти', busy: _busy, onPressed: _submit),
       const SizedBox(height: 12),
       Text(
-        'Забыли пароль? Попросите того, кто вас приглашал: он выдаст новый.',
+        'Забыли пароль? Новый даст тот, кто следит за сервером.',
         textAlign: TextAlign.center,
         style: TextStyle(
           fontSize: 14,
@@ -495,6 +495,14 @@ class RecoveryKeyCard extends StatelessWidget {
 
   static List<String> _groups(String key) =>
       key.split(RegExp(r'\s+')).where((part) => part.isNotEmpty).toList();
+
+  static String get _login => '@${Session.instance.client.userID?.localpart}';
+  static String get _server => Session.instance.client.userID?.domain ?? '';
+
+  /// На новом телефоне понадобятся все три строки сразу.
+  String get _note =>
+      'Свои\nАдрес сервера: $_server\nЛогин: $_login\n'
+      'Ключ восстановления: $recoveryKey\nПароль записан отдельно';
 
   @override
   Widget build(BuildContext context) {
@@ -601,11 +609,8 @@ class RecoveryKeyCard extends StatelessWidget {
         ),
         if (!kIsWeb)
           TextButton.icon(
-            onPressed: () => unawaited(
-              SharePlus.instance.share(
-                ShareParams(text: 'Ключ восстановления «Свои»:\n$recoveryKey'),
-              ),
-            ),
+            onPressed: () =>
+                unawaited(SharePlus.instance.share(ShareParams(text: _note))),
             icon: const Icon(Ic.share),
             label: const Text('Сохранить в заметки или файл'),
           ),
@@ -649,6 +654,8 @@ class _ShowKeyPageState extends State<ShowKeyPage> {
 
   @override
   Widget build(BuildContext context) => FormPage(
+    // Проверка начинается сверху, а не с места, докуда пролистали ключ.
+    key: ValueKey(_checking),
     children: _checking
         ? [
             const Text('Проверим запись', style: headline),
@@ -686,6 +693,13 @@ class _ShowKeyPageState extends State<ShowKeyPage> {
             const Text('Сохраните этот ключ', style: headline),
             const SizedBox(height: 16),
             RecoveryKeyCard(_key),
+            const SizedBox(height: 8),
+            Text(
+              'Рядом запишите: адрес ${RecoveryKeyCard._server}, логин '
+              '${RecoveryKeyCard._login}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16, height: 1.45),
+            ),
             const SizedBox(height: 16),
             const Text(
               'Без него на новом телефоне не прочитать старые сообщения: их '

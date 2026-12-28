@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../lock.dart';
 import '../session.dart';
+import 'info.dart' show showTemporaryPassword;
 import 'welcome.dart';
 import 'glass.dart';
 import 'widgets.dart';
@@ -47,6 +49,26 @@ class _DevicesPageState extends State<DevicesPage> {
       ),
     );
     if (done == true && mounted) showMessage(context, 'Пароль изменён');
+  }
+
+  Future<void> _forgot() async {
+    final me = Session.instance.client.userID;
+    if (me == null) return;
+    if (!await AppLock.instance.confirmIfEnabled(
+      'Новый пароль',
+      onProblem: (text) {
+        if (mounted) showMessage(context, text);
+      },
+    )) {
+      return;
+    }
+    try {
+      final fresh = await Session.instance.resetPassword(me);
+      if (mounted) await showTemporaryPassword(context, me, fresh);
+    } catch (e) {
+      Logs().w('Свой пароль не сбросился', e);
+      if (mounted) showMessage(context, 'Не получилось. Проверьте интернет.');
+    }
   }
 
   static String _name(Device device) => device.displayName ?? 'Без названия';
@@ -120,6 +142,13 @@ class _DevicesPageState extends State<DevicesPage> {
             title: 'Сменить пароль',
             onTap: _changePassword,
           ),
+          // Остальным новый пароль выдаёт администратор, а ему самому некому.
+          if (Session.instance.isAdmin)
+            GroupRow(
+              icon: Ic.lockReset,
+              title: 'Не помню пароль',
+              onTap: _forgot,
+            ),
         ],
       ),
     ],

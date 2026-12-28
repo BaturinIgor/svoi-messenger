@@ -217,7 +217,7 @@ class _Targets extends StatelessWidget {
                       leading: Avatar(
                         id: room.peer ?? room.id,
                         name: roomTitle(room),
-                        photo: room.avatar,
+                        photo: roomPhoto(room),
                         size: 46,
                       ),
                       title: Text(roomTitle(room)),

@@ -16,6 +16,8 @@ final class Phone: NSObject {
     var outgoing: Bool
     var video = false
     var answered = false
+    /// У повторных вызовов группового звонка номер один и тот же.
+    let attempt = UUID()
   }
 
   private let channel: FlutterMethodChannel
@@ -183,10 +185,12 @@ final class Phone: NSObject {
     let uuid = Phone.uuid(id)
     let isNew = calls[uuid] == nil
     if isNew { calls[uuid] = Known(id: id, outgoing: false, video: video) }
-    if isNew {
+    if isNew, let attempt = calls[uuid]?.attempt {
       // Если приложение так и не ответило, экран вызова не должен остаться.
       DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
-        guard let self, let call = self.calls[uuid], !call.answered, !call.outgoing else { return }
+        guard let self, let call = self.calls[uuid], call.attempt == attempt,
+          !call.answered, !call.outgoing
+        else { return }
         self.calls[uuid] = nil
         self.provider.reportCall(with: uuid, endedAt: nil, reason: .unanswered)
       }

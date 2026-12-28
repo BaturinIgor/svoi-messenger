@@ -155,7 +155,9 @@ class _SvoiAppState extends State<SvoiApp> {
       data: MediaQuery.of(context).copyWith(
         boldText: MediaQuery.boldTextOf(context) || Prefs.instance.boldText,
         disableAnimations:
-            MediaQuery.disableAnimationsOf(context) || Prefs.instance.calm,
+            MediaQuery.disableAnimationsOf(context) ||
+            MediaQuery.reduceMotionOf(context) ||
+            Prefs.instance.calm,
         textScaler: _TextSize(
           MediaQuery.textScalerOf(context),
           Prefs.instance.textScale,
@@ -337,10 +339,11 @@ class _LoadingPage extends StatelessWidget {
     return FormPage(
       children: [
         ErrorText(error),
-        FilledButton(
-          onPressed: Session.instance.retrySetup,
-          child: const Text('Попробовать снова'),
-        ),
+        if (!Session.instance.restartNeeded)
+          FilledButton(
+            onPressed: Session.instance.retrySetup,
+            child: const Text('Попробовать снова'),
+          ),
         if (Session.instance.canStartFresh) ...[
           const SizedBox(height: 16),
           const Text(

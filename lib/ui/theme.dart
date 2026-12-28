@@ -90,7 +90,7 @@ ThemeData buildTheme(Brightness brightness) {
       .copyWith(
         primary: dark ? const Color(0xFF9AA6FF) : cobalt,
         onPrimary: dark ? Colors.black : Colors.white,
-        error: dark ? const Color(0xFFFF6961) : const Color(0xFFD02B2B),
+        error: dark ? const Color(0xFFFF6961) : const Color(0xFFB3201F),
         surface: dark ? const Color(0xFF0A0B12) : Colors.white,
         onSurface: dark ? Colors.white : const Color(0xFF12131C),
         onSurfaceVariant: dark

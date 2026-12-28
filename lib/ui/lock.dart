@@ -45,22 +45,54 @@ class _LockPage extends StatefulWidget {
   State<_LockPage> createState() => _LockPageState();
 }
 
-class _LockPageState extends State<_LockPage> {
+class _LockPageState extends State<_LockPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
     Calls.instance.addListener(_ask);
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
   }
 
   /// Во время звонка запрос отпечатка только мешал бы: спросим после.
   void _ask() {
-    if (Calls.instance.current == null) unawaited(AppLock.instance.unlock());
+    if (Calls.instance.current == null) unawaited(_unlock());
+  }
+
+  bool _asking = false;
+  bool _away = false;
+  DateTime? _asked;
+
+  Future<void> _unlock() async {
+    if (_asking) return;
+    _asking = true;
+    try {
+      await AppLock.instance.unlock();
+    } finally {
+      _asking = false;
+      _asked = DateTime.now();
+    }
+  }
+
+  /// Уход из приложения снимает системный запрос. Вернулся: спрашиваем снова.
+  /// Ввод кода телефона на Android тоже выглядит уходом, поэтому сразу после
+  /// отказа не повторяем.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _away = true;
+    if (state != AppLifecycleState.resumed || !_away) return;
+    _away = false;
+    final asked = _asked;
+    if (asked == null ||
+        DateTime.now().difference(asked) > const Duration(seconds: 2)) {
+      _ask();
+    }
   }
 
   @override
   void dispose() {
     Calls.instance.removeListener(_ask);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
