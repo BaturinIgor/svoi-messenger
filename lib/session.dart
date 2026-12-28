@@ -520,8 +520,9 @@ class Session extends ChangeNotifier {
         if (saved == null) return _go(Stage.restoreKey);
         try {
           // Ключ остался с прошлого входа: сервер отключал этот телефон.
-          final written =
-              await secureStore.read(key: _keyConfirmed) == '1' || !fresh;
+          // Сохранённым считается только ключ, про который человек сам
+          // сказал, что записал его.
+          final written = await secureStore.read(key: _keyConfirmed) == '1';
           return await restoreKey(saved, written: written);
         } on WrongKey {
           return _go(Stage.restoreKey);

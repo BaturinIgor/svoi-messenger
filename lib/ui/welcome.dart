@@ -68,32 +68,52 @@ class WelcomePage extends StatelessWidget {
                             ),
                             const SizedBox(height: 24),
                             const Spacer(),
-                            FilledButton(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: peach,
-                                foregroundColor: ink,
-                              ),
-                              onPressed: () =>
-                                  _open(context, const RegisterPage()),
-                              child: const Text(
-                                'У меня есть приглашение',
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            SizedBox(
-                              width: double.infinity,
-                              child: TextButton(
-                                style: TextButton.styleFrom(
-                                  foregroundColor: Colors.white,
-                                ),
-                                onPressed: () =>
-                                    _open(context, const LoginPage()),
-                                child: const Text(
+                            // У отключённого телефона аккаунт уже есть: ему
+                            // нужен вход, а не приглашение.
+                            ListenableBuilder(
+                              listenable: Session.instance,
+                              builder: (context, _) {
+                                final back = Session.instance.kicked;
+                                final invite = (
+                                  'У меня есть приглашение',
+                                  const RegisterPage() as Widget,
+                                );
+                                final login = (
                                   'Войти в свой аккаунт',
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
+                                  const LoginPage() as Widget,
+                                );
+                                final main = back ? login : invite;
+                                final other = back ? invite : login;
+                                return Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: peach,
+                                        foregroundColor: ink,
+                                      ),
+                                      onPressed: () => _open(context, main.$2),
+                                      child: Text(
+                                        main.$1,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      onPressed: () => _open(context, other.$2),
+                                      child: Text(
+                                        other.$1,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                           ],
                         ),
@@ -680,9 +700,10 @@ class _Kicked extends StatelessWidget {
         children: [
           const Expanded(
             child: Text(
-              'Этот телефон отключили от «Своих», поэтому переписка с него убрана. '
-              'Войдите снова: сообщения вернутся, если под рукой ключ '
-              'восстановления или второй телефон.',
+              'Этот телефон отключили от «Своих», поэтому переписка с него '
+              'убрана. Войдите снова со своим логином и паролем: сообщения '
+              'вернутся. Если приложение спросит ключ восстановления, '
+              'введите его или подтвердите вход со второго телефона.',
               style: TextStyle(
                 fontSize: 15,
                 height: 1.35,

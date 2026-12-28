@@ -1,7 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:matrix/matrix.dart' show RoomId;
+import 'package:matrix/matrix.dart' show Logs, RoomId;
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
@@ -24,6 +25,16 @@ import 'voice.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Сбой без следа нельзя разобрать: он попадает в отчёт из «Настроек».
+  final shown = FlutterError.onError;
+  FlutterError.onError = (details) {
+    Logs().e('Сбой экрана', details.exception, details.stack);
+    shown?.call(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    Logs().e('Сбой в фоне', error, stack);
+    return true;
+  };
   // Ждать нельзя: Android отвечает на это только экрану, а приложение
   // запускается и без него, чтобы принимать сообщения и звонки.
   unawaited(
@@ -187,6 +198,50 @@ class _TextSize extends TextScaler {
 class _LoadingPage extends StatelessWidget {
   const _LoadingPage();
 
+  /// Выход стирает ключ восстановления с телефона. Если человек его ещё не
+  /// записал, старые сообщения после этого не открыть.
+  Future<void> _startOver(BuildContext context) async {
+    final session = Session.instance;
+    final key = session.recoveryKey;
+    if (key != null && session.keyPending) {
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('Сначала запишите ключ'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Вы ещё не сохранили ключ восстановления. После выхода он '
+                'сотрётся с телефона, и старые сообщения без него не '
+                'открыть. Запишите его сейчас.',
+              ),
+              const SizedBox(height: 12),
+              SelectableText(
+                key,
+                style: const TextStyle(fontSize: 16, height: 1.5),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Отмена'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Ключ записан, выйти'),
+            ),
+          ],
+        ),
+      );
+      if (sure != true) return;
+    }
+    await session.logout();
+  }
+
   @override
   Widget build(BuildContext context) {
     final error = Session.instance.setupError;
@@ -203,7 +258,7 @@ class _LoadingPage extends StatelessWidget {
         if (Session.instance.canStartOver) ...[
           const SizedBox(height: 8),
           TextButton(
-            onPressed: () => unawaited(Session.instance.logout()),
+            onPressed: () => unawaited(_startOver(context)),
             child: const Text('Выйти и войти снова'),
           ),
         ],

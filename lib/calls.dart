@@ -290,12 +290,35 @@ class Calls extends ChangeNotifier {
     // Приложение могли закрыть посреди чужого группового разговора: о нём
     // помнит только переписка.
     unawaited(_client.onSync.stream.first.then((_) => _recall()));
+    _session.guard.addListener(_onGuard);
   }
 
   /// Находит в группах звонки, которые начались до запуска и ещё идут: без
   /// этого кнопки «Войти» нет, а «Позвонить» начинает второй разговор.
-  Future<void> _recall() async {
+  /// Группы, где звонок пришёл раньше ответа на вопрос о составе.
+  final _askedFirst = <String>{};
+  Timer? _askedTimer;
+
+  void _onGuard() {
+    if (_askedFirst.isEmpty || _askedTimer != null) return;
+    _askedTimer = Timer(const Duration(seconds: 1), () {
+      _askedTimer = null;
+      final ready = {
+        for (final room in _client.rooms)
+          if (_askedFirst.contains(room.id) &&
+              (_session.guard.of(room)?.ok ?? false))
+            room.id,
+      };
+      if (ready.isEmpty) return;
+      _askedFirst.removeAll(ready);
+      unawaited(_recall(only: ready));
+    });
+  }
+
+  /// [only]: только эти группы, и вызов может быть совсем свежим.
+  Future<void> _recall({Set<String>? only}) async {
     for (final room in _client.rooms.toList()) {
+      if (only != null && !only.contains(room.id)) continue;
       if (room.personal || room.membership != Membership.join) continue;
       final last = room.lastEvent?.originServerTs;
       if (last == null ||
@@ -315,8 +338,12 @@ class Calls extends ChangeNotifier {
           if (e.type != CallEvents.start) continue;
           final id = e.content.tryGet<String>('call_id');
           if (id == null || ended.contains(id)) break;
-          if (Net.now().difference(e.originServerTs) <= ringTime) break;
+          if (only == null &&
+              Net.now().difference(e.originServerTs) <= ringTime) {
+            break;
+          }
           if (current == null && _ongoing[room.id] == null) {
+            _dismissed.remove(id);
             await _onStart(e, id);
           }
           break;
@@ -683,6 +710,9 @@ class Calls extends ChangeNotifier {
       }
       if (!(await _session.guard.check(event.room, opened: false)).ok) {
         _dismiss(callId);
+        // После ответа на вопрос звонок найдётся снова: иначе человек
+        // начал бы второй разговор рядом с первым.
+        if (!event.room.personal) _askedFirst.add(event.room.id);
         final name = event.senderFromMemoryOrFallback.calcDisplayname();
         notice.value =
             'Вам звонит $name. Сначала ответьте на вопрос внизу чата';
@@ -994,16 +1024,7 @@ class Calls extends ChangeNotifier {
     _watchScreen();
     _cameraAway = false;
     await _waitForSound();
-    // Микрофон включается вместе с подключением, а не после него. Иначе
-    // iPhone сначала настраивает звук только на воспроизведение, потом
-    // перестраивает его посреди разговора, и голос может пропасть.
-    await media.connect(
-      access.url,
-      access.token,
-      fastConnectOptions: lk.FastConnectOptions(
-        microphone: lk.TrackOption(enabled: !_muted),
-      ),
-    );
+    await media.connect(access.url, access.token);
     if (current != call) return;
     if (!kIsWeb) await _setSpeaker(call.speaker);
     await media.localParticipant?.setMicrophoneEnabled(!_muted);
@@ -1159,8 +1180,11 @@ class Calls extends ChangeNotifier {
       }
       return;
     }
+    // У собеседника пропала сеть: звук вернётся сам, чинить у себя нечего.
     final expected = media.remoteParticipants.values.any(
-      (p) => p.audioTrackPublications.any((t) => t.subscribed && !t.muted),
+      (p) =>
+          p.connectionQuality != lk.ConnectionQuality.lost &&
+          p.audioTrackPublications.any((t) => t.subscribed && !t.muted),
     );
     final micOn =
         !_muted && (media.localParticipant?.isMicrophoneEnabled() ?? false);
@@ -1222,7 +1246,7 @@ class Calls extends ChangeNotifier {
   void _tuneIncoming(ActiveCall call) {
     final media = call.media;
     if (media == null || current != call) return;
-    final quality = weakMine || _slow
+    final quality = _light
         ? lk.VideoQuality.LOW
         : _cellular
         ? lk.VideoQuality.MEDIUM
@@ -1244,11 +1268,25 @@ class Calls extends ChangeNotifier {
   bool _slow = false;
   final _fullRates = <String, int?>{};
 
+  /// Связь только что стала лучше. Полную картинку возвращаем не сразу:
+  /// иначе на неровной сети она качается, и голос идёт волнами.
+  DateTime? _lightUntil;
+  bool _lightApplied = false;
+
+  bool get _light {
+    if (weakMine || _slow) {
+      _lightUntil = DateTime.now().add(const Duration(seconds: 20));
+      return true;
+    }
+    final until = _lightUntil;
+    return until != null && DateTime.now().isBefore(until);
+  }
+
   /// При слабой связи легче становится и своя картинка: она занимает тот же
   /// канал, по которому уходит голос.
   Future<void> _tuneOutgoing(ActiveCall call) async {
     const limit = 300 * 1000;
-    final want = weakMine || _slow;
+    final want = _light;
     if (!want && _fullRates.isEmpty) return;
     final sender = call
         .media
@@ -1286,6 +1324,8 @@ class Calls extends ChangeNotifier {
     final stats = _stats = CallStats();
     _slow = false;
     _fullRates.clear();
+    _lightUntil = null;
+    _lightApplied = false;
     Future<void> once() async {
       final media = call.media;
       if (current != call || media == null) return;
@@ -1297,9 +1337,12 @@ class Calls extends ChangeNotifier {
       }
       if (current != call) return;
       _judgeSound(call, stats);
-      final slow = stats.path.startsWith('tcp') || stats.path.contains('relay');
-      if (slow != _slow) {
-        _slow = slow;
+      _slow = stats.path.startsWith('tcp') || stats.path.contains('relay');
+      final light = _light;
+      // На узком канале и файлы идут медленнее, даже по Wi-Fi.
+      Net.callOnCellular = _cellular || light;
+      if (light != _lightApplied) {
+        _lightApplied = light;
         _tuneIncoming(call);
       }
       unawaited(_tuneOutgoing(call));
@@ -1326,7 +1369,9 @@ class Calls extends ChangeNotifier {
           'сеть ${_cellular ? 'мобильная' : 'не мобильная'}, '
           'звук ${_soundNote.isEmpty ? '-' : _soundNote}, '
           'динамик ${call.speaker ? 'да' : 'нет'}, '
+          '${Phone.instance.soundRoute == null ? '' : 'путь звука ${Phone.instance.soundRoute}, '}'
           'слабая связь $_weakSeconds с';
+      Phone.instance.soundRoute = null;
       Logs().w(line);
       CallNotes.add(line);
     }

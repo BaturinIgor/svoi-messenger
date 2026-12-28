@@ -104,7 +104,9 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
     String reason, {
     void Function(String problem)? onProblem,
   }) async {
-    if (!enabled || await confirm(reason)) return true;
+    // Человек убрал код с телефона: проверять нечем, а кнопка, которая
+    // всегда отвечает «попробуйте ещё раз», хуже открытой.
+    if (!enabled || !await _supported() || await confirm(reason)) return true;
     if (problem case final text?) onProblem?.call(text);
     return false;
   }

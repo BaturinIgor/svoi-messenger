@@ -309,7 +309,11 @@ extension Phone: CXProviderDelegate {
   }
 
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
-    send("sound", ["on": true])
+    // Куда пошёл звук и в каком режиме: без этого жалобу «не слышно» не
+    // разобрать. Названий устройств здесь нет, только их вид.
+    let outputs = audioSession.currentRoute.outputs.map { $0.portType.rawValue }
+    let route = outputs.isEmpty ? "нет выхода" : outputs.joined(separator: "+")
+    send("sound", ["on": true, "route": "\(route), \(audioSession.category.rawValue)"])
   }
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {

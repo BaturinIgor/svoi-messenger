@@ -514,10 +514,9 @@ class _NoticeLineState extends State<NoticeLine> with WidgetsBindingObserver {
     builder: (context, _) {
       final session = Session.instance;
       // Без ключа восстановления пропадёт вся история, поэтому о нём
-      // напоминаем раньше, чем о бедах помягче.
+      // напоминаем раньше всего остального.
       final phone = Phone.instance.trouble.value;
-      final soft = phone == null || phone == 'battery' || phone == 'server';
-      final trouble = session.keyPending && soft ? 'key' : phone;
+      final trouble = session.keyPending ? 'key' : phone;
       final scheme = Theme.of(context).colorScheme;
       final text = switch (trouble) {
         'off' => 'Уведомления выключены: вы не узнаете о сообщениях',

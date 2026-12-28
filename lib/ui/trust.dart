@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../personal.dart';
 import '../session.dart';
 import 'chat.dart';
 import 'info.dart';
@@ -359,8 +360,21 @@ class TrustBanner extends StatelessWidget {
     final trust = guard.of(room)!;
     if (trust.open) return const _OpenRoom();
     final changed = trust.changed.firstOrNull;
-    if (changed == null && trust.newcomers.length > 1) {
-      return _WhoIsHere(room, trust.newcomers, waiting: waiting);
+    if (changed == null && (trust.newcomers.length > 1 || !room.personal)) {
+      // В списке все, кто будет читать, а не только новые: иначе человек,
+      // которого сервер заранее выдал за знакомого, остался бы за кадром.
+      final everyone = {
+        ...room
+            .getParticipants([Membership.join, Membership.invite])
+            .map((user) => user.id),
+        ...trust.newcomers,
+      }..remove(room.client.userID);
+      return _WhoIsHere(
+        room,
+        everyone,
+        fresh: trust.newcomers,
+        waiting: waiting,
+      );
     }
     final person = changed ?? trust.newcomers.first;
     final mine = person == room.client.userID;
@@ -464,20 +478,30 @@ Future<void> _confirmMine(BuildContext context) async {
 class _WhoIsHere extends StatelessWidget {
   final Room room;
   final Set<String> people;
+
+  /// Кого в этом чате ещё не подтверждали.
+  final Set<String> fresh;
   final int waiting;
-  const _WhoIsHere(this.room, this.people, {required this.waiting});
+  const _WhoIsHere(
+    this.room,
+    this.people, {
+    required this.fresh,
+    required this.waiting,
+  });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final sorted = people.toList()
       ..sort((a, b) => _name(room, a).compareTo(_name(room, b)));
+    // Помечать новых есть смысл, только когда рядом есть уже знакомые.
+    final mark = fresh.length < people.length;
     return DecoratedBox(
       // В тёмной теме панель того же цвета, что и чат: без черты она
       // выглядит частью переписки.
       decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border(top: BorderSide(color: scheme.outlineVariant)),
+        color: scheme.surfaceContainerHigh,
+        border: Border(top: BorderSide(color: scheme.outline, width: 1.5)),
       ),
       child: SafeArea(
         top: false,
@@ -522,8 +546,14 @@ class _WhoIsHere extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(vertical: 3),
                           child: Text(
                             '${_name(room, person)} · '
-                            '${UserId(person).localpart}',
-                            style: const TextStyle(fontSize: 16),
+                            '${UserId(person).localpart}'
+                            '${mark && fresh.contains(person) ? ' · новый' : ''}',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: mark && fresh.contains(person)
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
                           ),
                         ),
                     ],
@@ -548,7 +578,7 @@ class _WhoIsHere extends StatelessWidget {
                     ],
                     FilledButton(
                       onPressed: () =>
-                          Session.instance.guard.acceptPeople(room, people),
+                          Session.instance.guard.acceptPeople(room, fresh),
                       child: const Text('Да, здесь все свои'),
                     ),
                   ],

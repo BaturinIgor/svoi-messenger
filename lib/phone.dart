@@ -71,6 +71,9 @@ class Phone {
 
   /// Android: снимает пометку о зависшем запросе отпечатка. true, если можно
   /// спросить ещё раз.
+  /// Куда iPhone направил звук последнего звонка. Только для отчёта.
+  String? soundRoute;
+
   Future<bool> unstickLock() async {
     if (!android) return false;
     try {
@@ -142,6 +145,7 @@ class Phone {
       case 'open':
         wanted.value = args['room'] as String?;
       case 'sound':
+        if (args['route'] case final String route) soundRoute = route;
         sound.value = args['on'] == true;
       case 'woken' when id != null:
         Calls.instance.woken(id);

@@ -181,6 +181,9 @@ class _CallScreenState extends State<_CallScreen> {
         _hidden &&
         anyVideo &&
         call.phase == CallPhase.talking &&
+        // Подсказка просит завершить звонок: кнопка должна быть под рукой.
+        Calls.instance.soundTrouble == SoundTrouble.none &&
+        !Calls.instance.weakMine &&
         !MediaQuery.accessibleNavigationOf(context);
     // На маленьком экране кнопка «Завершить» важнее крупного портрета.
     final small = MediaQuery.sizeOf(context).height < 720;
@@ -452,8 +455,8 @@ class _Hint extends StatelessWidget {
   final String? action;
   final VoidCallback? onAction;
 
-  /// Справа оставить место окошку своего видео. Экран при этом низкий, так
-  /// что кнопка встаёт сбоку от текста, а не под ним.
+  /// Экран низкий: кнопка встаёт сбоку от текста, а не под ним, и подсказка
+  /// занимает всю ширину.
   final bool beside;
 
   /// Разговор сломан, а не просто идёт хуже: это должно бросаться в глаза.
@@ -497,7 +500,7 @@ class _Hint extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: Container(
-        margin: EdgeInsets.fromLTRB(beside ? 16 : 24, 12, beside ? 138 : 24, 0),
+        margin: EdgeInsets.fromLTRB(beside ? 12 : 24, 12, beside ? 12 : 24, 0),
         padding: EdgeInsets.fromLTRB(
           14,
           7,

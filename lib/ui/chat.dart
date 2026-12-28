@@ -226,9 +226,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     try {
       // Последнее, что было на экране до перерыва: с него начнётся новое.
       final back = _resumedAt;
+      // Пока приложение свёрнуто и первые минуты после возврата новым
+      // считается всё, что пришло после ухода.
+      final hidden =
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed;
       final justBack =
+          hidden && _seenAtPause != null ||
           back != null &&
-          DateTime.now().difference(back) < const Duration(seconds: 30);
+              DateTime.now().difference(back) < const Duration(minutes: 2);
       final seen =
           (justBack ? _seenAtPause : null) ??
           _timeline?.events
@@ -1726,6 +1731,11 @@ class _NoMessages extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Внизу стоит вопрос, можно ли здесь писать: звать «напишите первым»
+    // рядом с ним нельзя.
+    if (Session.instance.guard.of(room)?.ok == false) {
+      return const SizedBox.shrink();
+    }
     final name = roomTitle(room);
     return Center(
       child: SingleChildScrollView(

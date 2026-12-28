@@ -37,16 +37,14 @@ class Net extends http.BaseClient {
   static const _callPace = 48 * 1024;
   static const _callPaceWifi = 256 * 1024;
 
-  /// Разговор идёт через мобильную сеть: там канал уже, и темп ниже.
+  /// Разговор идёт через мобильную сеть или связь слабая: канал узкий, и
+  /// темп ниже.
   static bool callOnCellular = true;
 
   /// Сколько подождать после куска такого размера, чтобы уложиться в темп.
-  /// Темп общий: несколько файлов сразу делят его между собой.
   static Duration _breath(int bytes) {
     final pace = callOnCellular ? _callPace : _callPaceWifi;
-    return Duration(
-      milliseconds: bytes * 1000 * max(1, _active.length) ~/ pace,
-    );
+    return Duration(milliseconds: bytes * 1000 ~/ pace);
   }
 
   static Stream<List<int>> _paced(Stream<List<int>> body) async* {
