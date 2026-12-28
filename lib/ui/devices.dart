@@ -61,7 +61,7 @@ class _DevicesPageState extends State<DevicesPage> {
 
   @override
   Widget build(BuildContext context) => FormPage(
-    appBar: AppBar(title: const Text('Мои телефоны')),
+    appBar: AppBar(title: const BarTitle('Мои телефоны')),
     children: [
       const Text(
         'Если телефон потерян или есть незнакомое устройство, отключите его '

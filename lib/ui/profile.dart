@@ -223,10 +223,8 @@ class _ProfilePageState extends State<ProfilePage> {
                         textAlign: TextAlign.center,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: headline.copyWith(
-                          fontSize: 24,
-                          color: Colors.white,
-                        ),
+                        style: nameHeadline(name)
+                            .copyWith(fontSize: 24, color: Colors.white),
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -234,9 +232,18 @@ class _ProfilePageState extends State<ProfilePage> {
                       'Логин: ${_client.userID!.localpart}',
                       style: const TextStyle(fontSize: 15, color: Colors.white),
                     ),
-                    Text(
-                      'Сервер: ${_client.homeserver?.host ?? ''}',
-                      style: const TextStyle(fontSize: 15, color: Colors.white),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Сервер: ${_client.homeserver?.host ?? ''}',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 24),
                   ],

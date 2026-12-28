@@ -292,7 +292,7 @@ class _FacesState extends State<_Faces> with WidgetsBindingObserver {
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: headline,
+                  style: nameHeadline(name),
                 ),
                 const SizedBox(height: 20),
                 Row(

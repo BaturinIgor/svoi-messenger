@@ -235,7 +235,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
   @override
   Widget build(BuildContext context) => FormPage(
-    appBar: AppBar(title: const Text('Новый аккаунт')),
+    appBar: AppBar(title: const BarTitle('Новый аккаунт')),
     children: [
       TextField(
         controller: _invite,
@@ -358,7 +358,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) => FormPage(
-    appBar: AppBar(title: const Text('Вход')),
+    appBar: AppBar(title: const BarTitle('Вход')),
     children: [
       TextField(
         controller: _server,
@@ -450,6 +450,9 @@ class RecoveryKeyCard extends StatelessWidget {
   final String recoveryKey;
   const RecoveryKeyCard(this.recoveryKey, {super.key});
 
+  static List<String> _groups(String key) =>
+      key.split(RegExp(r'\s+')).where((part) => part.isNotEmpty).toList();
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -460,17 +463,61 @@ class RecoveryKeyCard extends StatelessWidget {
           color: Theme.of(context).colorScheme.primary.withValues(alpha: .12),
           borderRadius: BorderRadius.circular(22),
         ),
-        child: SelectableText(
-          recoveryKey,
-          style: const TextStyle(
-            fontSize: 20,
-            height: 1.6,
-            fontWeight: FontWeight.w500,
-            letterSpacing: .5,
+        // Ключ переписывают на бумагу: ровная сетка по четыре знака не даёт
+        // сбиться со строки, а знаки одной ширины не путают «l» и «I».
+        child: Semantics(
+          label: 'Ключ восстановления',
+          value: recoveryKey,
+          child: ExcludeSemantics(
+            child: Table(
+              children: [
+                for (
+                  var row = 0;
+                  row < (_groups(recoveryKey).length / 3).ceil();
+                  row++
+                )
+                  TableRow(
+                    children: [
+                      for (var col = 0; col < 3; col++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              row * 3 + col < _groups(recoveryKey).length
+                                  ? _groups(recoveryKey)[row * 3 + col]
+                                  : '',
+                              textScaler: TextScaler.noScaling,
+                              style: const TextStyle(
+                                fontFamily: 'Menlo',
+                                fontFamilyFallback: [
+                                  'monospace',
+                                  'Courier New',
+                                ],
+                                fontSize: 21,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: 10),
+      Text(
+        'Большие и маленькие буквы различаются: переписывайте точно.',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 14,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+      const SizedBox(height: 4),
       TextButton.icon(
         onPressed: () async {
           await Media.copySecret(recoveryKey);

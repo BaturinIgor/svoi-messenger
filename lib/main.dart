@@ -247,7 +247,37 @@ class _LoadingPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final error = Session.instance.setupError;
     if (error == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      // Тот же кобальт и то же слово, что на заставке запуска: первый
+      // экран не мигает белым и не выглядит зависшим.
+      return const Scaffold(
+        body: SkyField(
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Свои',
+                  style: TextStyle(
+                    fontFamily: displayFont,
+                    fontSize: 44,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -1,
+                    color: Colors.white,
+                  ),
+                ),
+                SizedBox(height: 28),
+                SizedBox.square(
+                  dimension: 26,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 3,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
     }
     return FormPage(
       children: [

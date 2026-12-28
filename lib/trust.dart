@@ -31,6 +31,11 @@ class TrustBook {
   final Set<String> _verified;
   final Map<String, Set<String>> _rooms;
 
+  /// Кто был принят в чат, а потом вышел. Статус «вышел» на сервере открытый,
+  /// его может написать сам сервер про кого угодно; старым сообщениям верим
+  /// только у тех, кого этот телефон сам видел в составе.
+  final Map<String, Set<String>> _former;
+
   /// Устройства, которые хоть раз подтвердил владелец: по ним узнаются
   /// сообщения со старых, уже удалённых телефонов.
   final Map<String, String> _devices;
@@ -56,6 +61,7 @@ class TrustBook {
       _verified = {},
       _opened = {},
       _rooms = {},
+      _former = {},
       _devices = {},
       _received = {},
       _backdated = {};
@@ -68,6 +74,10 @@ class TrustBook {
           .cast<String>()
           .toSet(),
       _rooms = (json['rooms'] as Map).map(
+        (room, people) =>
+            MapEntry(room as String, (people as List).cast<String>().toSet()),
+      ),
+      _former = (json['former'] as Map? ?? const {}).map(
         (room, people) =>
             MapEntry(room as String, (people as List).cast<String>().toSet()),
       ),
@@ -89,6 +99,7 @@ class TrustBook {
     'verified': _verified.toList(),
     'opened': _opened.toList(),
     'rooms': _rooms.map((room, people) => MapEntry(room, people.toList())),
+    'former': _former.map((room, people) => MapEntry(room, people.toList())),
     'devices': _devices,
     'received': _received,
     'backdated': _backdated.toList(),
@@ -109,6 +120,10 @@ class TrustBook {
   bool hasPerson(String roomId, String person) =>
       _rooms[roomId]?.contains(person) ?? false;
 
+  /// Был ли человек принят в этот чат раньше, до того как вышел.
+  bool wasPerson(String roomId, String person) =>
+      _former[roomId]?.contains(person) ?? false;
+
   /// [members]: участник чата и его нынешний ключ. Нет ключа у того, кто ещё
   /// не закончил регистрацию; если ключ раньше был, это тоже подмена.
   /// [opened]: чат открыл сам человек, а не событие с сервера.
@@ -127,9 +142,13 @@ class TrustBook {
     // вернуть его в семейную группу уже «знакомым».
     // Забываем только тех, про кого известно, что они вышли: у только что
     // созданной группы список бывает неполным, и приглашённые пропали бы.
-    known.removeWhere(
-      (p) => p != me && !members.containsKey(p) && gone.contains(p),
-    );
+    final left = known
+        .where((p) => p != me && !members.containsKey(p) && gone.contains(p))
+        .toList();
+    if (left.isNotEmpty) {
+      known.removeAll(left);
+      (_former[roomId] ??= {}).addAll(left);
+    }
     final changed = <String>{};
     final newcomers = <String>{};
     for (final MapEntry(key: person, value: key) in members.entries) {
@@ -174,12 +193,16 @@ class TrustBook {
 
   void acceptPerson(String roomId, String person) {
     (_rooms[roomId] ??= {}).add(person);
+    _former[roomId]?.remove(person);
     _opened.add(person);
   }
 
   /// Убранный из чата при возвращении снова считается новым.
-  void removePerson(String roomId, String person) =>
-      _rooms[roomId]?.remove(person);
+  void removePerson(String roomId, String person) {
+    if (_rooms[roomId]?.remove(person) ?? false) {
+      (_former[roomId] ??= {}).add(person);
+    }
+  }
 
   void acceptKey(String person, String key) {
     _opened.add(person);

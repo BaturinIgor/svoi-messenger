@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:matrix/matrix.dart';
 
 import 'calls.dart' show CallEvents;
@@ -17,6 +18,10 @@ class Outbox {
   /// и не вернётся.
   static const _limit = 3;
   final _tries = <String, int>{};
+
+  /// Растёт, когда очередь перестала досылать какое-то сообщение: открытый
+  /// чат должен сменить «Уйдёт само» на «Не отправлено».
+  final stopped = ValueNotifier<int>(0);
   bool _running = false;
   bool _wasDown = true;
   bool _listening = false;
@@ -81,6 +86,7 @@ class Outbox {
         continue;
       }
       final tries = _tries[id] = (_tries[id] ?? 0) + 1;
+      if (tries == _limit + 1) stopped.value++;
       if (tries <= _limit && !await retry(event)) return;
     }
   }

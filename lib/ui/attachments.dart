@@ -59,11 +59,28 @@ Future<void> saveToGallery(BuildContext context, List<Event> events) async {
   }
 }
 
-/// Голосовое: кнопка, рисунок громкости, время и скорость.
+/// Голосовое: кнопка, рисунок громкости, под ним длительность, скорость и
+/// время сообщения. Две строки вместо трёх: два голосовых подряд не занимают
+/// пол-экрана.
 class VoiceTile extends StatelessWidget {
   final Event event;
   final Color ink;
-  const VoiceTile(this.event, {super.key, required this.ink});
+
+  /// Цвет кнопки и значка на ней. Кнопка залита, чтобы было видно, куда
+  /// нажимать.
+  final Color fill;
+  final Color onFill;
+
+  /// Время и галочки сообщения: стоят в одной строке с длительностью.
+  final Widget? meta;
+  const VoiceTile(
+    this.event, {
+    super.key,
+    required this.ink,
+    required this.fill,
+    required this.onFill,
+    this.meta,
+  });
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -77,8 +94,10 @@ class VoiceTile extends StatelessWidget {
           ? 0.0
           : (at.inMilliseconds / length.inMilliseconds).clamp(0.0, 1.0);
       final busy = _waiting(event) || (current && player.loading);
+      // Длинное голосовое шире короткого: длину видно с первого взгляда.
+      final width = 184 + 64 * (length.inSeconds.clamp(0, 60) / 60);
       return SizedBox(
-        width: 248,
+        width: width,
         child: Row(
           children: [
             Semantics(
@@ -87,19 +106,19 @@ class VoiceTile extends StatelessWidget {
               excludeSemantics: true,
               onTap: _waiting(event) ? null : () => _toggle(context),
               child: Material(
-                color: ink.withValues(alpha: .18),
+                color: fill,
                 shape: const CircleBorder(),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: _waiting(event) ? null : () => _toggle(context),
                   child: SizedBox.square(
-                    dimension: 48,
+                    dimension: 46,
                     child: busy
                         ? Padding(
-                            padding: const EdgeInsets.all(14),
+                            padding: const EdgeInsets.all(13),
                             child: CircularProgressIndicator(
                               strokeWidth: 2.5,
-                              color: ink,
+                              color: onFill,
                             ),
                           )
                         : Icon(
@@ -107,7 +126,7 @@ class VoiceTile extends StatelessWidget {
                                 ? Icons.pause_rounded
                                 : Icons.play_arrow_rounded,
                             size: 30,
-                            color: ink,
+                            color: onFill,
                           ),
                   ),
                 ),
@@ -115,71 +134,92 @@ class VoiceTile extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  void seek(Offset at) => unawaited(
-                    player.seek(
-                      length * (at.dx / box.maxWidth).clamp(0.0, 1.0),
-                    ),
-                  );
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapDown: current ? (d) => seek(d.localPosition) : null,
-                    onHorizontalDragUpdate: current
-                        ? (d) => seek(d.localPosition)
-                        : null,
-                    child: SizedBox(
-                      height: 40,
-                      child: CustomPaint(
-                        painter: WavePainter(Voice.waveOf(event), part, ink),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      void seek(Offset at) => unawaited(
+                        player.seek(
+                          length * (at.dx / box.maxWidth).clamp(0.0, 1.0),
+                        ),
+                      );
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: current
+                            ? (d) => seek(d.localPosition)
+                            : null,
+                        onHorizontalDragUpdate: current
+                            ? (d) => seek(d.localPosition)
+                            : null,
+                        child: SizedBox(
+                          height: 28,
+                          child: CustomPaint(
+                            painter: WavePainter(
+                              Voice.waveOf(event),
+                              part,
+                              ink,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Text(
+                        // На паузе видно, сколько осталось дослушать.
+                        duration((length - at).inSeconds),
+                        semanticsLabel: current
+                            ? 'Осталось ${duration((length - at).inSeconds)}'
+                            : null,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: ink.withValues(alpha: .82),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                      if (current && player.playing)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Semantics(
+                            button: true,
+                            label: 'Скорость',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => unawaited(player.nextSpeed()),
+                              child: Container(
+                                constraints: const BoxConstraints(minWidth: 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: ink.withValues(alpha: .16),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '${player.speed.toString().replaceAll('.0', '').replaceAll('.', ',')}×',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: ink,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      const Spacer(),
+                      ?meta,
+                    ],
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 8),
-            if (current && player.playing)
-              TextButton(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(44, 44),
-                  padding: EdgeInsets.zero,
-                  foregroundColor: ink,
-                ),
-                onPressed: () => unawaited(player.nextSpeed()),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '${player.speed.toString().replaceAll('.0', '').replaceAll('.', ',')}×',
-                    ),
-                    Text(
-                      duration((length - at).inSeconds),
-                      semanticsLabel:
-                          'Осталось ${duration((length - at).inSeconds)}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w400,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              SizedBox(
-                width: MediaQuery.textScalerOf(context).scale(44),
-                child: Text(
-                  // На паузе видно, сколько осталось дослушать.
-                  duration((length - at).inSeconds),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: ink,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
           ],
         ),
       );
@@ -206,7 +246,7 @@ class WavePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final step = size.width / wave.length;
     for (final (i, level) in wave.indexed) {
-      final height = (level * size.height).clamp(3.0, size.height);
+      final height = (level * size.height).clamp(4.0, size.height);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromCenter(
@@ -219,7 +259,7 @@ class WavePainter extends CustomPainter {
         Paint()
           ..color = (i + .5) / wave.length <= part
               ? ink
-              : ink.withValues(alpha: .4),
+              : ink.withValues(alpha: .45),
       );
     }
   }

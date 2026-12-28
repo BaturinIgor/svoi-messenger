@@ -82,7 +82,7 @@ class _PeoplePageState extends State<PeoplePage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(_group ? 'Новая группа' : 'Кому написать'),
+      title: BarTitle(_group ? 'Новая группа' : 'Кому написать'),
       bottom: _busy
           ? const PreferredSize(
               preferredSize: Size.fromHeight(3),

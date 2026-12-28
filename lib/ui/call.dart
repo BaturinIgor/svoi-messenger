@@ -299,6 +299,7 @@ class _CallScreenState extends State<_CallScreen> {
                         if (cameraOn && _videoOf(me!) != null)
                           _Myself(
                             _videoOf(me)!,
+                            onFlip: calls.flipCamera,
                             size: small
                                 ? const Size(81, 114)
                                 : const Size(108, 152),
@@ -333,6 +334,10 @@ class _CallScreenState extends State<_CallScreen> {
                                   ])
                                 : _Dock(
                                     child: Row(
+                                      // Подписи стоят на одной линии, хотя
+                                      // «Завершить» крупнее соседей.
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
                                       mainAxisAlignment:
                                           MainAxisAlignment.spaceEvenly,
                                       children: [
@@ -356,14 +361,6 @@ class _CallScreenState extends State<_CallScreen> {
                                             onTap: calls.toggleCamera,
                                           ),
                                         ),
-                                        if (cameraOn)
-                                          Expanded(
-                                            child: _Round(
-                                              icon: Icons.cameraswitch_rounded,
-                                              label: 'Сменить',
-                                              onTap: calls.flipCamera,
-                                            ),
-                                          ),
                                         Expanded(
                                           child: _Round(
                                             icon: micOn
@@ -379,6 +376,7 @@ class _CallScreenState extends State<_CallScreen> {
                                             icon: Icons.call_end_rounded,
                                             label: 'Завершить',
                                             color: coral,
+                                            wide: true,
                                             onTap: calls.hangUp,
                                           ),
                                         ),
@@ -420,7 +418,8 @@ class _CallScreenState extends State<_CallScreen> {
 class _Myself extends StatefulWidget {
   final lk.VideoTrack track;
   final Size size;
-  const _Myself(this.track, {required this.size});
+  final VoidCallback onFlip;
+  const _Myself(this.track, {required this.size, required this.onFlip});
 
   @override
   State<_Myself> createState() => _MyselfState();
@@ -445,18 +444,65 @@ class _MyselfState extends State<_Myself> {
               setState(() => _left = left);
             }
           },
-          child: Container(
+          child: SizedBox(
             width: widget.size.width,
             height: widget.size.height,
-            clipBehavior: Clip.antiAlias,
-            foregroundDecoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0x99FFFFFF), width: 1.5),
-            ),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
-            child: lk.VideoTrackRenderer(
-              widget.track,
-              fit: lk.VideoViewFit.cover,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Container(
+                  clipBehavior: Clip.antiAlias,
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: const Color(0x99FFFFFF),
+                      width: 1.5,
+                    ),
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: lk.VideoTrackRenderer(
+                    widget.track,
+                    fit: lk.VideoViewFit.cover,
+                  ),
+                ),
+                // Поворот камеры живёт на самом окошке: в нижнем ряду
+                // остаются только четыре кнопки, и «Завершить» стоит
+                // отдельно от остальных.
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: Semantics(
+                    button: true,
+                    label: 'Сменить камеру',
+                    excludeSemantics: true,
+                    onTap: widget.onFlip,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: widget.onFlip,
+                      child: const SizedBox.square(
+                        dimension: 48,
+                        child: Center(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Color(0x99000000),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.all(7),
+                              child: Icon(
+                                Icons.cameraswitch_rounded,
+                                size: 20,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -673,10 +719,8 @@ class _Title extends StatelessWidget {
             textAlign: TextAlign.center,
             maxLines: small ? 1 : 2,
             overflow: TextOverflow.ellipsis,
-            style: headline.copyWith(
-              fontSize: small ? 20 : 26,
-              shadows: shadow,
-            ),
+            style: nameHeadline(roomTitle(call.room))
+                .copyWith(fontSize: small ? 20 : 26, shadows: shadow),
           ),
           const SizedBox(height: 6),
           _Status(
@@ -806,6 +850,10 @@ class _Round extends StatelessWidget {
   final Color? color;
   final bool active;
   final bool big;
+
+  /// Главная кнопка ряда: крупнее соседей, чтобы палец не путал её
+  /// с микрофоном.
+  final bool wide;
   final VoidCallback onTap;
   const _Round({
     required this.icon,
@@ -814,11 +862,12 @@ class _Round extends StatelessWidget {
     this.color,
     this.active = false,
     this.big = false,
+    this.wide = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final size = big ? 76.0 : 54.0;
+    final size = big ? 76.0 : (wide ? 66.0 : 56.0);
     return Semantics(
       button: true,
       toggled: color == null ? active : null,
@@ -838,13 +887,13 @@ class _Round extends StatelessWidget {
                 dimension: size,
                 child: Icon(
                   icon,
-                  size: big ? 32 : 26,
+                  size: big ? 32 : (wide ? 30 : 26),
                   color: color == null && active ? callNight : Colors.white,
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: wide ? 3 : 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 3),
             child: FittedBox(

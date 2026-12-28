@@ -316,3 +316,17 @@ class SheetBody extends StatelessWidget {
     ),
   );
 }
+
+/// Заголовок экрана в шапке. При крупном системном шрифте он сжимается,
+/// а не обрезается многоточием: «Новый аккау…» читать нельзя.
+class BarTitle extends StatelessWidget {
+  final String text;
+  const BarTitle(this.text, {super.key});
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: AlignmentDirectional.centerStart,
+    child: Text(text, maxLines: 1, softWrap: false),
+  );
+}

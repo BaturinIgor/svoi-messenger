@@ -127,9 +127,9 @@ class _InfoPageState extends State<InfoPage> {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Сбросить пароль?'),
-        content: Text(
-          'Для $name появится новый временный пароль, старый перестанет '
+        title: Text('Сбросить пароль: $name?'),
+        content: const Text(
+          'Появится новый временный пароль, старый перестанет '
           'подходить. Сообщения он не откроет: для них нужен ключ '
           'восстановления.',
         ),
@@ -238,7 +238,7 @@ class _InfoPageState extends State<InfoPage> {
   }
 
   void _call({required bool video}) =>
-      unawaited(Calls.instance.start(room, video: video));
+      unawaited(startCall(context, room, video: video));
 
   @override
   Widget build(BuildContext context) {
@@ -306,10 +306,8 @@ class _InfoPageState extends State<InfoPage> {
                             textAlign: TextAlign.center,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: headline.copyWith(
-                              fontSize: 24,
-                              color: Colors.white,
-                            ),
+                            style: nameHeadline(name)
+                                .copyWith(fontSize: 24, color: Colors.white),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -321,34 +319,43 @@ class _InfoPageState extends State<InfoPage> {
                             style: const TextStyle(color: Colors.white),
                           ),
                         const SizedBox(height: 18),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _Action(
-                              Icons.call_rounded,
-                              'Звонок',
-                              () => _call(video: false),
-                            ),
-                            _Action(
-                              Icons.videocam_rounded,
-                              'Видео',
-                              () => _call(video: true),
-                            ),
-                            _Action(
-                              muted
-                                  ? Icons.notifications_off_rounded
-                                  : Icons.notifications_rounded,
-                              muted ? 'Без звука' : 'Звук',
-                              () => _do(
-                                () => room.setPushRuleState(
-                                  muted
-                                      ? PushRuleState.notify
-                                      : PushRuleState.dontNotify,
-                                ),
-                                'Не получилось сохранить',
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _Action(
+                                Icons.call_rounded,
+                                'Звонок',
+                                () => _call(video: false),
                               ),
-                            ),
-                          ],
+                              _Action(
+                                Icons.videocam_rounded,
+                                'Видео',
+                                () => _call(video: true),
+                              ),
+                              _Action(
+                                muted
+                                    ? Icons.notifications_off_rounded
+                                    : Icons.notifications_rounded,
+                                // Подпись называет то, что сейчас: выключенный
+                                // звук виден светлой плашкой.
+                                muted ? 'Без звука' : 'Звук есть',
+                                () => _do(
+                                  () => room.setPushRuleState(
+                                    muted
+                                        ? PushRuleState.notify
+                                        : PushRuleState.dontNotify,
+                                  ),
+                                  'Не получилось сохранить',
+                                ),
+                                on: muted,
+                                hint: muted
+                                    ? 'Включить уведомления этого чата'
+                                    : 'Выключить уведомления этого чата',
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 22),
                       ],
@@ -401,17 +408,21 @@ class _InfoPageState extends State<InfoPage> {
                     ),
                   ),
                 ),
-                SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 150,
-                    mainAxisSpacing: 3,
-                    crossAxisSpacing: 3,
-                  ),
-                  itemCount: pictures.length,
-                  itemBuilder: (context, i) => _Cell(
-                    pictures[i],
-                    photos: pictures,
-                    key: ValueKey(pictures[i].eventId),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  sliver: SliverGrid.builder(
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 150,
+                          mainAxisSpacing: 4,
+                          crossAxisSpacing: 4,
+                        ),
+                    itemCount: pictures.length,
+                    itemBuilder: (context, i) => ClipRRect(
+                      key: ValueKey(pictures[i].eventId),
+                      borderRadius: BorderRadius.circular(10),
+                      child: _Cell(pictures[i], photos: pictures),
+                    ),
                   ),
                 ),
               ],
@@ -440,7 +451,18 @@ class _Action extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  const _Action(this.icon, this.label, this.onTap);
+
+  /// Плашка-переключатель во включённом состоянии: светлая, с тёмным
+  /// значком.
+  final bool on;
+  final String? hint;
+  const _Action(
+    this.icon,
+    this.label,
+    this.onTap, {
+    this.on = false,
+    this.hint,
+  });
 
   @override
   Widget build(BuildContext context) => Expanded(
@@ -448,9 +470,10 @@ class _Action extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Semantics(
         button: true,
+        hint: hint,
         child: Material(
           // Тёмная плашка: белая подпись на светлой не читалась на солнце.
-          color: const Color(0x590B1130),
+          color: on ? Colors.white : const Color(0x590B1130),
           borderRadius: BorderRadius.circular(20),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -461,15 +484,22 @@ class _Action extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Column(
                   children: [
-                    Icon(icon, color: Colors.white, size: 26),
+                    Icon(icon, color: on ? ink : Colors.white, size: 26),
                     const SizedBox(height: 4),
-                    Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: on ? ink : Colors.white,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -542,7 +572,7 @@ class _Cell extends StatelessWidget {
 
   /// Все снимки карточки: в открытом фото их можно листать.
   final List<Event> photos;
-  const _Cell(this.event, {super.key, required this.photos});
+  const _Cell(this.event, {required this.photos});
 
   @override
   Widget build(BuildContext context) {
@@ -639,4 +669,64 @@ String presenceLine(CachedPresence? presence) {
   final day = dayTitle(at).toLowerCase();
   final time = shortClock(at);
   return day == 'сегодня' ? 'был(а) в $time' : 'был(а) $day в $time';
+}
+
+/// Звонок из шапки чата и из карточки. В группе телефоны зазвонят у всех,
+/// поэтому один промах пальцем не должен поднимать всю семью: сначала вопрос.
+Future<void> startCall(
+  BuildContext context,
+  Room room, {
+  required bool video,
+}) async {
+  if (!room.personal) {
+    final people = (room.summary.mJoinedMemberCount ?? 1) - 1;
+    final sure = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SheetBody(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
+            child: Text(
+              video ? 'Позвонить всем по видео?' : 'Позвонить всем?',
+              textAlign: TextAlign.center,
+              style: headline.copyWith(fontSize: 20),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+            child: Text(
+              'Телефон зазвонит у каждого в чате «${room.getLocalizedDisplayname()}»: ${_ringCount(people)}.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16, height: 1.35),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: FilledButton.icon(
+              onPressed: () => Navigator.pop(sheet, true),
+              icon: Icon(video ? Icons.videocam_rounded : Icons.call_rounded),
+              label: const Text('Позвонить всем'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: TextButton(
+              onPressed: () => Navigator.pop(sheet, false),
+              child: const Text('Не звонить'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+  }
+  await Calls.instance.start(room, video: video);
+}
+
+String _ringCount(int n) {
+  final last = n % 10, tens = n % 100;
+  if (last == 1 && tens != 11) return '$n человек';
+  if (last >= 2 && last <= 4 && (tens < 12 || tens > 14)) return '$n человека';
+  return '$n человек';
 }

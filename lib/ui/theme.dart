@@ -22,7 +22,32 @@ const headline = TextStyle(
   height: 1.2,
   fontWeight: FontWeight.w700,
   letterSpacing: -.4,
+  fontFamilyFallback: ['Golos'],
 );
+
+/// Имя человека или чата крупно. В Unbounded нет казахских букв (Ә, Ғ, Қ,
+/// Ң, Ө, Ұ, Ү, Һ): слово с ними набралось бы двумя шрифтами вперемешку,
+/// поэтому такое имя целиком набирается жирным «Голосом».
+TextStyle nameHeadline(String name) {
+  for (final rune in name.runes) {
+    final known =
+        rune < 0x250 ||
+        (rune >= 0x400 && rune <= 0x45F) ||
+        rune == 0x490 ||
+        rune == 0x491 ||
+        rune >= 0x2000;
+    if (!known) {
+      return const TextStyle(
+        fontFamily: 'Golos',
+        fontSize: 22,
+        height: 1.2,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -.2,
+      );
+    }
+  }
+  return headline;
+}
 
 /// Часы, счётчики и длительности: цифры одной ширины не прыгают.
 const steadyDigits = [FontFeature.tabularFigures()];
@@ -144,6 +169,15 @@ ThemeData buildTheme(Brightness brightness) {
         borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide(color: scheme.primary, width: 2),
       ),
+      // Подсказки под полями того же размера, что остальной мелкий текст.
+      helperStyle: TextStyle(
+        fontSize: 13,
+        height: 1.3,
+        color: scheme.onSurfaceVariant,
+      ),
+      errorStyle: TextStyle(fontSize: 13, height: 1.3, color: scheme.error),
+      helperMaxLines: 3,
+      errorMaxLines: 3,
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: dark ? const Color(0xFF161D3D) : Colors.white,
@@ -191,7 +225,9 @@ ThemeData buildTheme(Brightness brightness) {
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
     extensions: [
       ChatColors(
-        mine: Prefs.instance.bubbleColor,
+        mine: dark
+            ? Prefs.bubblesDark[Prefs.instance.bubble]
+            : Prefs.instance.bubbleColor,
         onMine: Colors.white,
         theirs: dark ? const Color(0xFF2B3668) : Colors.white,
         glass: dark ? const Color(0xD9161D3D) : const Color(0xE0FFFFFF),
@@ -231,7 +267,7 @@ class SkyField extends StatelessWidget {
             center: light,
             radius: 1.1,
             colors: [
-              peach.withValues(alpha: dark ? .3 : .6),
+              peach.withValues(alpha: dark ? .26 : .4),
               peach.withValues(alpha: 0),
             ],
           ),

@@ -304,10 +304,34 @@ class _PhotoBar extends StatelessWidget {
   }
 }
 
-/// Круг, который заполняется по мере отправки. Касание отменяет её.
+/// Круг, который заполняется по мере отправки. Касание предлагает её
+/// отменить: на слабой связи круг висит долго, и случайный палец не должен
+/// молча убирать снимок.
 class SendingMark extends StatelessWidget {
   final Event event;
   const SendingMark(this.event, {super.key});
+
+  Future<void> _ask(BuildContext context) async {
+    final stop = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SheetBody(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.close_rounded),
+            title: const Text('Отменить отправку'),
+            onTap: () => Navigator.pop(sheet, true),
+          ),
+          ListTile(
+            leading: const Icon(Icons.arrow_upward_rounded),
+            title: const Text('Пусть отправляется'),
+            onTap: () => Navigator.pop(sheet, false),
+          ),
+        ],
+      ),
+    );
+    if (stop == true) Session.instance.outbox.cancel(event);
+  }
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -319,7 +343,7 @@ class SendingMark extends StatelessWidget {
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Session.instance.outbox.cancel(event),
+        onTap: () => unawaited(_ask(context)),
         child: SizedBox.square(
           dimension: 52,
           child: Stack(

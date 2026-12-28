@@ -17,7 +17,7 @@ class SettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Настройки')),
+    appBar: AppBar(title: const BarTitle('Настройки')),
     body: ListenableBuilder(
       listenable: Listenable.merge([Prefs.instance, AppLock.instance]),
       builder: (context, _) {

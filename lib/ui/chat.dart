@@ -112,6 +112,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     super.initState();
     _guard.addListener(_onGuard);
     AppLock.instance.addListener(_markRead);
+    Session.instance.outbox.stopped.addListener(_redraw);
     _keysWatch = room.client.onSync.stream
         .where(
           (sync) =>
@@ -650,6 +651,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _reactions(),
     )[room.client.userID];
     unawaited(HapticFeedback.lightImpact());
+    _ReactionRow.justPut = (emoji, DateTime.now());
     await Reactions.send(
       room,
       (together?.last ?? event).eventId,
@@ -739,7 +741,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           maxWidth: 2048,
           maxHeight: 2048,
           imageQuality: 85,
-          limit: 10,
+          limit: 30,
         ),
       };
       final files = <Picked>[
@@ -1151,6 +1153,43 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     isScrollControlled: true,
     builder: (sheet) => SheetBody(
       children: [
+        // Лист закрывает само сообщение, поэтому повторяет его: видно,
+        // что именно сейчас удалят, перешлют или отметят.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            decoration: BoxDecoration(
+              color: Theme.of(sheet).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  event.senderId == room.client.userID
+                      ? 'Вы'
+                      : event.senderFromMemoryOrFallback.calcDisplayname(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(sheet).colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _editOf(event) ?? preview(event),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 16, height: 1.3),
+                ),
+              ],
+            ),
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
           child: Row(
@@ -1291,12 +1330,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ),
   );
 
+  void _redraw() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     if (Phone.instance.openRoom == room.id) Phone.instance.openRoom = null;
     WidgetsBinding.instance.removeObserver(this);
     _guard.removeListener(_onGuard);
     AppLock.instance.removeListener(_markRead);
+    Session.instance.outbox.stopped.removeListener(_redraw);
     unawaited(_keysWatch?.cancel());
     unawaited(_gapWatch?.cancel());
     unawaited(_readWatch?.cancel());
@@ -1404,6 +1448,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         ListView.builder(
                           controller: _scroll,
                           reverse: true,
+                          // На iPhone нет кнопки «назад»: клавиатуру убирает
+                          // движение по ленте, как в привычных мессенджерах.
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           padding:
                               MediaQuery.paddingOf(context) +
                               const EdgeInsets.fromLTRB(10, 12, 10, 8),
@@ -1730,12 +1778,12 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                   ),
                   IconButton(
                     tooltip: 'Позвонить',
-                    onPressed: () => Calls.instance.start(room, video: false),
+                    onPressed: () => startCall(context, room, video: false),
                     icon: const Icon(Icons.call_rounded),
                   ),
                   IconButton(
                     tooltip: 'Видеозвонок',
-                    onPressed: () => Calls.instance.start(room, video: true),
+                    onPressed: () => startCall(context, room, video: true),
                     icon: const Icon(Icons.videocam_rounded, size: 27),
                   ),
                   const SizedBox(width: 6),
@@ -1771,7 +1819,13 @@ class _NoMessages extends StatelessWidget {
           children: [
             Avatar(name: name, photo: room.avatar, size: 112),
             const SizedBox(height: 16),
-            const Text('Напишите первым', style: headline),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Напишите первым', style: headline),
+              ),
+            ),
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -2301,7 +2355,7 @@ class _Bubble extends StatelessWidget {
                           picture ? 6 : 4,
                         ),
                         child: Text(
-                          'Переслано от ${event.content[forwardedKey]}',
+                          'Переслано: ${event.content[forwardedKey]}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 13, color: muted),
@@ -2374,15 +2428,22 @@ class _Bubble extends StatelessWidget {
                           ),
                         ),
                     ] else if (file) ...[
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Voice.isVoice(event)
-                              ? VoiceTile(event, ink: text)
-                              : FileTile(event, ink: text),
-                          meta,
-                        ],
-                      ),
+                      if (Voice.isVoice(event))
+                        VoiceTile(
+                          event,
+                          ink: text,
+                          fill: onBubble ? Colors.white : scheme.primary,
+                          onFill: onBubble ? colors.mine : Colors.white,
+                          meta: meta,
+                        )
+                      else
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            FileTile(event, ink: text),
+                            meta,
+                          ],
+                        ),
                     ] else if (bare) ...[
                       if (sticker != null)
                         Stack(
@@ -2611,6 +2672,10 @@ class _ReactionRow extends StatelessWidget {
   final ValueChanged<String> onReact;
   final bool inset;
   final VoidCallback onWho;
+
+  /// Реакция, которую человек только что поставил сам: её плашка
+  /// «выпрыгивает», остальные при прокрутке ленты стоят спокойно.
+  static (String, DateTime)? justPut;
   const _ReactionRow({
     required this.inset,
     required this.onWho,
@@ -2636,38 +2701,45 @@ class _ReactionRow extends StatelessWidget {
         runSpacing: 0,
         children: [
           for (final MapEntry(key: emoji, value: count) in counts.entries)
-            Semantics(
-              button: true,
-              selected: reactions[me] == emoji,
-              label: count == 1 ? 'Реакция $emoji' : 'Реакция $emoji, $count',
-              excludeSemantics: true,
-              onTap: () => onReact(emoji),
-              onLongPress: onWho,
-              child: InkWell(
-                customBorder: const StadiumBorder(),
+            _Pop(
+              key: ValueKey(emoji),
+              fresh:
+                  reactions[me] == emoji &&
+                  justPut?.$1 == emoji &&
+                  DateTime.now().difference(justPut!.$2).inSeconds < 3,
+              child: Semantics(
+                button: true,
+                selected: reactions[me] == emoji,
+                label: count == 1 ? 'Реакция $emoji' : 'Реакция $emoji, $count',
+                excludeSemantics: true,
                 onTap: () => onReact(emoji),
                 onLongPress: onWho,
-                // Попасть должно быть легко: касание сразу ставит или
-                // снимает реакцию. Сама плашка остаётся небольшой.
-                child: Container(
-                  margin: const EdgeInsets.symmetric(vertical: 7),
-                  constraints: const BoxConstraints(minWidth: 44),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: ShapeDecoration(
-                    shape: const StadiumBorder(),
-                    color: base.withValues(
-                      alpha: reactions[me] == emoji ? .32 : .14,
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: () => onReact(emoji),
+                  onLongPress: onWho,
+                  // Попасть должно быть легко: касание сразу ставит или
+                  // снимает реакцию. Сама плашка остаётся небольшой.
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(vertical: 7),
+                    constraints: const BoxConstraints(minWidth: 44),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
                     ),
-                  ),
-                  child: Text(
-                    count == 1 ? emoji : '$emoji $count',
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: light ? Colors.white : null,
+                    decoration: ShapeDecoration(
+                      shape: const StadiumBorder(),
+                      color: base.withValues(
+                        alpha: reactions[me] == emoji ? .32 : .14,
+                      ),
+                    ),
+                    child: Text(
+                      count == 1 ? emoji : '$emoji $count',
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: light ? Colors.white : null,
+                      ),
                     ),
                   ),
                 ),
@@ -2677,6 +2749,35 @@ class _ReactionRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Короткий «прыжок» только что появившейся реакции.
+class _Pop extends StatefulWidget {
+  final bool fresh;
+  final Widget child;
+  const _Pop({super.key, required this.fresh, required this.child});
+
+  @override
+  State<_Pop> createState() => _PopState();
+}
+
+class _PopState extends State<_Pop> {
+  // Решается один раз, при появлении плашки: перерисовка ленты посреди
+  // движения не должна его обрывать.
+  late final bool _jump = widget.fresh;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(
+      begin: _jump && !MediaQuery.disableAnimationsOf(context) ? .3 : 1,
+      end: 1,
+    ),
+    duration: const Duration(milliseconds: 320),
+    curve: Curves.easeOutBack,
+    builder: (context, scale, child) =>
+        Transform.scale(scale: scale, child: child),
+    child: widget.child,
+  );
 }
 
 class _Quote extends StatelessWidget {
@@ -2788,17 +2889,54 @@ class _Composer extends StatelessWidget {
             children: [
               if (reply != null || editing)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 4, 0),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 4, 0),
                   child: Row(
                     children: [
+                      Icon(
+                        reply == null
+                            ? Icons.edit_rounded
+                            : Icons.reply_rounded,
+                        size: 22,
+                        color: scheme.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        width: 3,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: scheme.primary,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
-                        child: Text(
-                          reply == null
-                              ? 'Изменить сообщение'
-                              : 'Ответ: ${editOf(reply) ?? preview(reply)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: scheme.primary),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              reply == null
+                                  ? 'Изменить сообщение'
+                                  : 'Ответ: ${reply.senderId == reply.room.client.userID ? 'себе' : reply.senderFromMemoryOrFallback.calcDisplayname()}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: scheme.primary,
+                              ),
+                            ),
+                            if (reply != null)
+                              Text(
+                                editOf(reply) ?? preview(reply),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       IconButton(
@@ -2881,17 +3019,33 @@ class _Composer extends StatelessWidget {
                         );
                         // Касание: запись с кнопками. Удержание: отпустил,
                         // и ушло, увёл влево, и отменил.
-                        return GestureDetector(
-                          onLongPressStart: empty && !editing
-                              ? (_) => onHold()
-                              : null,
-                          onLongPressMoveUpdate: (d) {
-                            if (d.offsetFromOrigin.dx < -90) {
-                              onRelease(send: false);
-                            }
+                        // Обычные полсекунды удержания съедают начало
+                        // фразы, поэтому запись стартует быстрее.
+                        return RawGestureDetector(
+                          gestures: {
+                            LongPressGestureRecognizer:
+                                GestureRecognizerFactoryWithHandlers<
+                                  LongPressGestureRecognizer
+                                >(
+                                  () => LongPressGestureRecognizer(
+                                    duration: const Duration(milliseconds: 220),
+                                  ),
+                                  (hold) {
+                                    hold.onLongPressStart = empty && !editing
+                                        ? (_) => onHold()
+                                        : null;
+                                    hold.onLongPressMoveUpdate = (d) {
+                                      if (d.offsetFromOrigin.dx < -90) {
+                                        onRelease(send: false);
+                                      }
+                                    };
+                                    hold.onLongPressEnd = (_) =>
+                                        onRelease(send: true);
+                                    hold.onLongPressCancel = () =>
+                                        onRelease(send: false);
+                                  },
+                                ),
                           },
-                          onLongPressEnd: (_) => onRelease(send: true),
-                          onLongPressCancel: () => onRelease(send: false),
                           child: button,
                         );
                       },

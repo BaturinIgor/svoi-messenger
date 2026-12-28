@@ -693,7 +693,9 @@ class Calls extends ChangeNotifier {
       unawaited(
         _sendEnd(
           call,
-          !talked && call.outgoing ? 'missed' : reason,
+          // Собеседник уже ответил и соединялся: для него это не
+          // пропущенный звонок, а несостоявшийся.
+          !talked && call.outgoing && !call.answered ? 'missed' : reason,
           seconds: seconds,
         ).catchError((Object e) {
           Logs().w('Конец звонка не отправился', e);

@@ -405,11 +405,10 @@ class Guard extends ChangeNotifier {
     if (!_book.knows(room.id)) await check(room, opened: false);
     if (room.personal) return sender == room.peer ? found : Origin.fake;
     if (_book.hasPerson(room.id, sender)) return found;
-    // Старые сообщения того, кто потом вышел из группы.
-    final membership = room
-        .getState(EventTypes.RoomMember, sender)
-        ?.content['membership'];
-    return const {'leave', 'ban'}.contains(membership) ? found : Origin.unsure;
+    // Старые сообщения того, кто потом вышел из группы. Запись «вышел»
+    // на сервере открытая, поэтому верим своей книге: человек должен был
+    // раньше состоять в этом чате с согласия хозяина телефона.
+    return _book.wasPerson(room.id, sender) ? found : Origin.unsure;
   }
 
   Future<Origin> _originByKeys(Event event) async {

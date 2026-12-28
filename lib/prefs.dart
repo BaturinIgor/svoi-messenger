@@ -22,6 +22,17 @@ class Prefs extends ChangeNotifier {
     Color(0xFFB04A0E),
     Color(0xFF3B4468),
   ];
+
+  /// В тёмной теме «Графит» сливался с чужими сообщениями, поэтому там он
+  /// светлее.
+  static const bubblesDark = [
+    Color(0xFF2B4BF2),
+    Color(0xFF7A3FE0),
+    Color(0xFFC2326F),
+    Color(0xFF14785A),
+    Color(0xFFB04A0E),
+    Color(0xFF5A6696),
+  ];
   static const bubbleNames = [
     'Кобальт',
     'Фиолетовый',

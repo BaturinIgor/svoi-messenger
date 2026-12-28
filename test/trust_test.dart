@@ -160,4 +160,26 @@ void main() {
     final all = {'@я': 'M', '@мама': 'K', '@аня': 'A'};
     expect(book.check('!g', all, opened: true, me: '@я').ok, isTrue);
   });
+
+  test('вышедшему верят, только если он был принят в чат', () {
+    final book = TrustBook()..expect('семья', ['я', 'мама', 'дед']);
+    expect(book.wasPerson('семья', 'дед'), isFalse);
+    book.check(
+      'семья',
+      {'я': 'k0', 'мама': 'k1'},
+      opened: true,
+      me: 'я',
+      gone: ['дед', 'чужой'],
+    );
+    expect(book.hasPerson('семья', 'дед'), isFalse);
+    expect(book.wasPerson('семья', 'дед'), isTrue);
+    // Сервер написал «вышел» про того, кого в чате никогда не было.
+    expect(book.wasPerson('семья', 'чужой'), isFalse);
+    final again = TrustBook.fromJson(
+      jsonDecode(jsonEncode(book.toJson())) as Map<String, Object?>,
+    );
+    expect(again.wasPerson('семья', 'дед'), isTrue);
+    again.acceptPerson('семья', 'дед');
+    expect(again.wasPerson('семья', 'дед'), isFalse);
+  });
 }

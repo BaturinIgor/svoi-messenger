@@ -42,7 +42,7 @@ class _InvitesPageState extends State<InvitesPage> {
 
   @override
   Widget build(BuildContext context) => FormPage(
-    appBar: AppBar(title: const Text('Приглашения')),
+    appBar: AppBar(title: const BarTitle('Приглашения')),
     children: [
       const Text(
         'Каждое приглашение подходит одному человеку и действует 7 дней. '

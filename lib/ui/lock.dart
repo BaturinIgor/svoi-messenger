@@ -89,15 +89,19 @@ class _LockPageState extends State<_LockPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  AppLock.instance.problem ??
-                      'Переписка закрыта. Приложите палец, посмотрите в '
-                          'телефон или введите его код.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    height: 1.4,
-                    color: Colors.white,
+                // Причина отказа приходит уже после показа страницы.
+                ListenableBuilder(
+                  listenable: AppLock.instance,
+                  builder: (context, _) => Text(
+                    AppLock.instance.problem ??
+                        'Переписка закрыта. Приложите палец, посмотрите в '
+                            'телефон или введите его код.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      height: 1.4,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
                 const Spacer(),
