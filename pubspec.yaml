@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.7.0+2
+version: 1.8.0+2
 
 environment:
   sdk: ^3.14.4
@@ -91,6 +91,7 @@ flutter:
   assets:
     - assets/sounds/
     - assets/images/
+    - assets/walls/
     - assets/stickers/cute/
     - assets/stickers/funny/
     - assets/stickers/cringe/
@@ -100,10 +101,24 @@ flutter:
     - assets/stickers/dino/
     - assets/stickers/hamster/
     - assets/fonts/OFL-Inter.txt
+    - assets/fonts/LICENSE-Phosphor.txt
+    - assets/fonts/LICENSE-FluentEmoji.txt
   fonts:
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter.ttf
+    - family: SvoiEmoji
+      fonts:
+        - asset: assets/fonts/SvoiEmoji.ttf
+    - family: Phosphor
+      fonts:
+        - asset: assets/fonts/Phosphor.ttf
+    - family: PhosphorBold
+      fonts:
+        - asset: assets/fonts/PhosphorBold.ttf
+    - family: PhosphorFill
+      fonts:
+        - asset: assets/fonts/PhosphorFill.ttf
 
 flutter_launcher_icons:
   android: true

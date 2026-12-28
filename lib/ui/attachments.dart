@@ -15,6 +15,7 @@ import '../voice.dart';
 import 'photo.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 bool _waiting(Event event) => event.status == EventStatus.sending;
 
@@ -123,9 +124,7 @@ class VoiceTile extends StatelessWidget {
                             ),
                           )
                         : Icon(
-                            current && player.playing
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
+                            current && player.playing ? Ic.pause : Ic.play,
                             size: 30,
                             color: onFill,
                           ),
@@ -327,7 +326,7 @@ class _FileTileState extends State<FileTile> {
                         ),
                       ),
                     )
-                  : Icon(Icons.insert_drive_file_rounded, color: widget.ink),
+                  : Icon(Ic.file, color: widget.ink),
             ),
             const SizedBox(width: 12),
             Flexible(
@@ -390,7 +389,7 @@ class VideoTile extends StatelessWidget {
               shape: BoxShape.circle,
             ),
             child: const Icon(
-              Icons.play_arrow_rounded,
+              Ic.play,
               size: 34,
               color: Colors.white,
               semanticLabel: 'Смотреть видео',
@@ -532,7 +531,7 @@ class _VideoPageState extends State<VideoPage> {
                       tooltip: 'Закрыть',
                       color: Colors.white,
                       onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.arrow_back_rounded),
+                      icon: const Icon(Ic.left),
                     ),
                   ),
                   const Spacer(),
@@ -621,11 +620,7 @@ class VoiceLine extends StatelessWidget {
                       onPressed: () => unawaited(
                         voice.toggle(event).catchError((Object _) {}),
                       ),
-                      icon: Icon(
-                        voice.playing
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                      ),
+                      icon: Icon(voice.playing ? Ic.pause : Ic.play),
                     ),
                     Expanded(
                       child: Text(
@@ -639,7 +634,7 @@ class VoiceLine extends StatelessWidget {
                     IconButton(
                       tooltip: 'Остановить',
                       onPressed: () => unawaited(voice.stop()),
-                      icon: const Icon(Icons.close_rounded),
+                      icon: const Icon(Ic.close),
                     ),
                     const SizedBox(width: 8),
                   ],
@@ -677,9 +672,7 @@ class _Controls extends StatelessWidget {
             color: Colors.white,
             iconSize: 34,
             onPressed: onToggle,
-            icon: Icon(
-              value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            ),
+            icon: Icon(value.isPlaying ? Ic.pause : Ic.play),
           ),
           Text(duration(value.position.inSeconds), style: small),
           Expanded(
@@ -743,20 +736,20 @@ class RecordingBar extends StatelessWidget {
                       tooltip: 'Удалить запись',
                       color: scheme.error,
                       onPressed: onCancel,
-                      icon: const Icon(Icons.delete_outline_rounded),
+                      icon: const Icon(Ic.trash),
                     ),
                     if (recorder.paused && !recorder.full)
                       IconButton(
                         tooltip: 'Продолжить запись',
                         color: scheme.error,
                         onPressed: () => unawaited(recorder.resume()),
-                        icon: const Icon(Icons.mic_rounded),
+                        icon: const Icon(Ic.mic),
                       )
                     else
                       Semantics(
                         liveRegion: true,
                         child: Icon(
-                          Icons.fiber_manual_record_rounded,
+                          Ic.dot,
                           size: 14,
                           color: recorder.paused
                               ? scheme.onSurfaceVariant
@@ -810,7 +803,7 @@ class RecordingBar extends StatelessWidget {
                         foregroundColor: Colors.white,
                       ),
                       onPressed: onSend,
-                      icon: const Icon(Icons.arrow_upward_rounded),
+                      icon: const Icon(Ic.send),
                     ),
                   ],
                 );

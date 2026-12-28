@@ -4,16 +4,19 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
-import '../personal.dart';
 import '../calls.dart';
-import '../prefs.dart';
+import '../personal.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// Экран звонка. Лежит поверх всего приложения, пока звонок идёт.
 class CallLayer extends StatelessWidget {
   final Widget child;
-  const CallLayer({super.key, required this.child});
+
+  /// Открывает выбор людей для идущего разговора.
+  final VoidCallback? onInvite;
+  const CallLayer({super.key, required this.child, this.onInvite});
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -47,7 +50,7 @@ class CallLayer extends StatelessWidget {
               ),
             ),
           ),
-          if (hidden) Positioned.fill(child: _CallScreen(call)),
+          if (hidden) Positioned.fill(child: _CallScreen(call, onInvite)),
         ],
       );
     },
@@ -83,15 +86,11 @@ class _Strip extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
                   children: [
-                    const Icon(
-                      Icons.call_rounded,
-                      size: 20,
-                      color: Colors.white,
-                    ),
+                    const Icon(Ic.call, size: 20, color: Colors.white),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        roomTitle(call.room),
+                        call.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -113,7 +112,8 @@ class _Strip extends StatelessWidget {
 
 class _CallScreen extends StatefulWidget {
   final ActiveCall call;
-  const _CallScreen(this.call);
+  final VoidCallback? onInvite;
+  const _CallScreen(this.call, this.onInvite);
 
   @override
   State<_CallScreen> createState() => _CallScreenState();
@@ -167,7 +167,7 @@ class _CallScreenState extends State<_CallScreen> {
     final others = media?.remoteParticipants.values.toList() ?? const [];
     final cameraOn = me?.isCameraEnabled() ?? false;
     final anyVideo = others.any((p) => _videoOf(p) != null);
-    final group = !call.room.personal;
+    final group = call.group;
     final incoming = call.phase == CallPhase.incoming;
     // Экранному диктору прятать нечего: он кнопок просто не найдёт.
     // Отсчёт идёт с появления лица: после долгих гудков кнопки иначе гасли
@@ -218,9 +218,15 @@ class _CallScreenState extends State<_CallScreen> {
                 children: [
                   const Positioned.fill(child: _Night()),
                   if (others.isNotEmpty && (anyVideo || group))
-                    // В группе кнопки не должны закрывать нижние имена.
+                    // В группе лица стоят между именем и кнопками.
                     Positioned.fill(
-                      bottom: others.length > 1 ? 150 : 0,
+                      left: group ? 6 : 0,
+                      right: group ? 6 : 0,
+                      top: group ? MediaQuery.paddingOf(context).top + 92 : 0,
+                      bottom: group
+                          ? MediaQuery.paddingOf(context).bottom +
+                                (small ? 118 : 142)
+                          : 0,
                       child: _Grid(others),
                     ),
                   SafeArea(
@@ -238,8 +244,11 @@ class _CallScreenState extends State<_CallScreen> {
                           _Pulse(
                             on: call.phase != CallPhase.talking,
                             child: Avatar(
-                              name: roomTitle(call.room),
-                              photo: call.room.avatar,
+                              id: call.room.peer ?? call.room.id,
+                              name: call.title,
+                              photo: call.guests.length > 1
+                                  ? null
+                                  : call.room.avatar,
                               size: small ? 92 : 160,
                             ),
                           ),
@@ -322,16 +331,14 @@ class _CallScreenState extends State<_CallScreen> {
                             child: incoming
                                 ? _Answers(call.video, [
                                     _Round(
-                                      icon: Icons.call_end_rounded,
+                                      icon: Ic.hangUp,
                                       label: 'Отклонить',
                                       color: coral,
                                       big: true,
                                       onTap: calls.decline,
                                     ),
                                     _Round(
-                                      icon: call.video
-                                          ? Icons.videocam_rounded
-                                          : Icons.call_rounded,
+                                      icon: call.video ? Ic.video : Ic.call,
                                       label: 'Ответить',
                                       color: mint,
                                       big: true,
@@ -351,8 +358,8 @@ class _CallScreenState extends State<_CallScreen> {
                                         Expanded(
                                           child: _Round(
                                             icon: call.speaker
-                                                ? Icons.volume_up_rounded
-                                                : Icons.volume_down_rounded,
+                                                ? Ic.loud
+                                                : Ic.quiet,
                                             label: 'Динамик',
                                             active: call.speaker,
                                             onTap: calls.toggleSpeaker,
@@ -361,8 +368,8 @@ class _CallScreenState extends State<_CallScreen> {
                                         Expanded(
                                           child: _Round(
                                             icon: cameraOn
-                                                ? Icons.videocam_rounded
-                                                : Icons.videocam_off_rounded,
+                                                ? Ic.video
+                                                : Ic.videoOff,
                                             label: 'Камера',
                                             active: cameraOn,
                                             onTap: calls.toggleCamera,
@@ -370,9 +377,7 @@ class _CallScreenState extends State<_CallScreen> {
                                         ),
                                         Expanded(
                                           child: _Round(
-                                            icon: micOn
-                                                ? Icons.mic_rounded
-                                                : Icons.mic_off_rounded,
+                                            icon: micOn ? Ic.mic : Ic.micOff,
                                             label: 'Микрофон',
                                             active: micOn,
                                             onTap: calls.toggleMic,
@@ -380,7 +385,7 @@ class _CallScreenState extends State<_CallScreen> {
                                         ),
                                         Expanded(
                                           child: _Round(
-                                            icon: Icons.call_end_rounded,
+                                            icon: Ic.hangUp,
                                             label: 'Завершить',
                                             color: coral,
                                             wide: true,
@@ -395,6 +400,28 @@ class _CallScreenState extends State<_CallScreen> {
                       ],
                     ),
                   ),
+                  if (calls.canInvite && widget.onInvite != null)
+                    SafeArea(
+                      child: Align(
+                        alignment: Alignment.topRight,
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: IconButton(
+                            tooltip: 'Добавить в звонок',
+                            onPressed: () {
+                              calls.minimize();
+                              widget.onInvite!();
+                            },
+                            icon: const Icon(
+                              Ic.invite,
+                              size: 28,
+                              color: Colors.white,
+                              shadows: [Shadow(blurRadius: 12)],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (!incoming)
                     SafeArea(
                       child: Padding(
@@ -403,7 +430,7 @@ class _CallScreenState extends State<_CallScreen> {
                           tooltip: 'Свернуть звонок',
                           onPressed: calls.minimize,
                           icon: const Icon(
-                            Icons.keyboard_arrow_down_rounded,
+                            Ic.down,
                             size: 34,
                             color: Colors.white,
                             shadows: [Shadow(blurRadius: 12)],
@@ -498,7 +525,7 @@ class _MyselfState extends State<_Myself> {
                             child: Padding(
                               padding: EdgeInsets.all(7),
                               child: Icon(
-                                Icons.cameraswitch_rounded,
+                                Ic.flip,
                                 size: 20,
                                 color: Colors.white,
                               ),
@@ -590,11 +617,7 @@ class _Hint extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (warn) ...[
-                    const Icon(
-                      Icons.volume_off_rounded,
-                      size: 22,
-                      color: Color(0xFF0B1130),
-                    ),
+                    const Icon(Ic.silent, size: 22, color: Color(0xFF0B1130)),
                     const SizedBox(width: 8),
                   ],
                   Flexible(child: words),
@@ -681,8 +704,10 @@ class _StatusState extends State<_Status> {
     final since = call.talkingSince;
     final status = switch (call.phase) {
       CallPhase.incoming =>
-        call.room.personal
+        !call.group
             ? (call.video ? 'Видеозвонок' : 'Звонит вам')
+            : call.hall != null
+            ? (call.video ? 'Групповой видеозвонок' : 'Групповой звонок')
             : 'Звонит ${call.callerName}',
       CallPhase.connecting => 'Соединяемся',
       CallPhase.ringing =>
@@ -690,7 +715,7 @@ class _StatusState extends State<_Status> {
       CallPhase.reconnecting =>
         !Calls.instance.partnerGone
             ? 'Восстанавливаем связь'
-            : call.room.personal
+            : !call.group
             ? 'Собеседник отключился. Ждём'
             : 'Все вышли. Ждём',
       CallPhase.talking =>
@@ -722,7 +747,7 @@ class _Sealed extends StatelessWidget {
     child: const Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(Icons.lock_rounded, size: 15, color: Colors.white),
+        Icon(Ic.lock, size: 15, color: Colors.white),
         SizedBox(width: 6),
         Flexible(
           child: Text(
@@ -753,11 +778,11 @@ class _Title extends StatelessWidget {
       child: Column(
         children: [
           Text(
-            roomTitle(call.room),
+            Calls.instance.heading(call),
             textAlign: TextAlign.center,
             maxLines: small ? 1 : 2,
             overflow: TextOverflow.ellipsis,
-            style: nameHeadline(roomTitle(call.room))
+            style: nameHeadline(Calls.instance.heading(call))
                 .copyWith(fontSize: small ? 20 : 26, shadows: shadow),
           ),
           const SizedBox(height: 6),
@@ -787,7 +812,7 @@ class _Grid extends StatelessWidget {
       final columns = switch (people.length) {
         1 => 1,
         2 => wide ? 2 : 1,
-        <= 4 => 2,
+        <= 6 => wide ? 3 : 2,
         _ => wide ? 4 : 3,
       };
       final rows = (people.length / columns).ceil();
@@ -804,7 +829,7 @@ class _Grid extends StatelessWidget {
                         // В группе и один собеседник подписан: видно, кто это.
                         single:
                             people.length == 1 &&
-                            (Calls.instance.current?.room.personal ?? true),
+                            !(Calls.instance.current?.group ?? false),
                       ),
                     ),
                 ],
@@ -825,11 +850,21 @@ class _Tile extends StatelessWidget {
   Widget build(BuildContext context) {
     final video = _videoOf(person);
     final name = Calls.instance.nameOf(person);
-    return Container(
+    final round = BorderRadius.circular(single ? 0 : 24);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      margin: EdgeInsets.all(single ? 0 : 4),
+      clipBehavior: single ? Clip.none : Clip.antiAlias,
       decoration: BoxDecoration(
+        color: single ? null : const Color(0x1FFFFFFF),
+        borderRadius: round,
+      ),
+      // Рамка поверх картинки: говорящего видно и на видео.
+      foregroundDecoration: BoxDecoration(
+        borderRadius: round,
         border: Border.all(
-          color: person.isSpeaking && !single ? peach : callNight,
-          width: 2,
+          color: person.isSpeaking && !single ? mint : const Color(0x00000000),
+          width: 3,
         ),
       ),
       child: Stack(
@@ -842,6 +877,7 @@ class _Tile extends StatelessWidget {
               // Пока нет первого кадра, видно лицо, а не пустой экран.
               placeholderBuilder: (_) => Center(
                 child: Avatar(
+                  id: Calls.instance.idOf(person),
                   name: name,
                   photo: Calls.instance.photoOf(person),
                   size: 88,
@@ -851,6 +887,7 @@ class _Tile extends StatelessWidget {
           else
             Center(
               child: Avatar(
+                id: Calls.instance.idOf(person),
                 name: name,
                 photo: Calls.instance.photoOf(person),
                 size: 88,
@@ -858,16 +895,16 @@ class _Tile extends StatelessWidget {
             ),
           if (!single)
             Positioned(
-              left: 10,
-              bottom: 8,
-              right: 10,
+              left: 14,
+              bottom: 11,
+              right: 14,
               child: Row(
                 children: [
                   if (person.hasAudio && person.isMuted)
                     const Padding(
                       padding: EdgeInsets.only(right: 4),
                       child: Icon(
-                        Icons.mic_off_rounded,
+                        Ic.micOff,
                         size: 18,
                         color: Colors.white,
                         semanticLabel: 'Микрофон выключен',
@@ -996,34 +1033,13 @@ class _Dock extends StatelessWidget {
 class _Night extends StatelessWidget {
   const _Night();
 
-  static Widget _light(Alignment at, Color color) => DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: RadialGradient(
-        center: at,
-        radius: 1.1,
-        colors: [color, color.withValues(alpha: 0)],
-      ),
-    ),
-  );
-
   @override
-  Widget build(BuildContext context) {
-    // Ночью в тёмной теме яркий экран слепит.
-    final dim =
-        MediaQuery.platformBrightnessOf(context) == Brightness.dark ||
-        Prefs.instance.theme == ThemeMode.dark;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const ColoredBox(color: Color(0xFF3F5BD8)),
-        _light(const Alignment(-.9, -1), const Color(0xFF3B78F0)),
-        _light(const Alignment(1, -.3), const Color(0xFF7D49DD)),
-        _light(const Alignment(-.7, 1), const Color(0xFF1C8FB5)),
-        _light(const Alignment(.9, 1), const Color(0xFF3B5FD6)),
-        if (dim) const ColoredBox(color: Color(0x8C05061A)),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => const Image(
+    image: AssetImage('assets/walls/silk_dark.webp'),
+    fit: BoxFit.cover,
+    excludeFromSemantics: true,
+    gaplessPlayback: true,
+  );
 }
 
 /// Круги расходятся, пока ждём ответа.

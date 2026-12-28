@@ -18,9 +18,11 @@ import 'chat.dart' show openChat;
 import 'crop.dart';
 import 'photo.dart';
 import 'glass.dart';
+import 'scene.dart';
 import 'theme.dart';
 import 'trust.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 void openRoomInfo(BuildContext context, Room room) =>
     Navigator.of(context)
@@ -335,7 +337,7 @@ class _InfoPageState extends State<InfoPage> {
                     child: Panel(
                       children: [
                         ListTile(
-                          leading: const Icon(Icons.edit_rounded),
+                          leading: const Icon(Ic.edit),
                           title: const Text('Назвать по-своему'),
                           subtitle: const Text('Имя увидите только вы'),
                           onTap: () => _nickname(peer),
@@ -359,7 +361,7 @@ class _InfoPageState extends State<InfoPage> {
                         _SafetyRow(peer, name),
                         if (Session.instance.isAdmin)
                           ListTile(
-                            leading: const Icon(Icons.lock_reset_rounded),
+                            leading: const Icon(Ic.lockReset),
                             title: const Text(
                               'Забыт пароль или потерян телефон',
                             ),
@@ -379,10 +381,7 @@ class _InfoPageState extends State<InfoPage> {
                     child: Panel(
                       children: [
                         ListTile(
-                          leading: Icon(
-                            Icons.logout_rounded,
-                            color: scheme.error,
-                          ),
+                          leading: Icon(Ic.logout, color: scheme.error),
                           title: Text(
                             'Выйти из группы',
                             style: TextStyle(color: scheme.error),
@@ -440,138 +439,121 @@ class _InfoPageState extends State<InfoPage> {
     required bool canEdit,
     required bool muted,
   }) {
-    final (light, strong) = Avatar.toneOf(peer ?? room.id);
-    const pale = Color(0xF2FFFFFF);
-    const glass = Color(0x29FFFFFF);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Avatar.deep(light), Avatar.deep(strong)],
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  GlassButton(
-                    Icons.arrow_back_ios_new_rounded,
-                    tooltip: 'Назад',
-                    iconSize: 21,
-                    color: glass,
-                    ink: Colors.white,
-                    onTap: () => Navigator.maybePop(context),
-                  ),
-                  const Spacer(),
-                  if (peer != null || canEdit)
-                    Semantics(
-                      label: peer != null
-                          ? 'Назвать по-своему'
-                          : 'Изменить название',
-                      button: true,
-                      excludeSemantics: true,
-                      onTap: () => peer != null ? _nickname(peer) : _rename(),
-                      child: GlassWord(
-                        'Изм.',
-                        color: glass,
-                        ink: Colors.white,
-                        onTap: () => peer != null ? _nickname(peer) : _rename(),
-                      ),
-                    ),
-                ],
-              ),
-              Semantics(
-                button: canEdit,
-                label: canEdit ? 'Сменить фото группы' : null,
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: canEdit ? _photo : null,
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color(0x59FFFFFF),
-                    ),
-                    child: Avatar(
-                      id: peer ?? room.id,
-                      name: name,
-                      photo: room.avatar,
-                      size: 116,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                name,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: nameHeadline(name)
-                    .copyWith(fontSize: 27, color: Colors.white),
-              ),
-              const SizedBox(height: 3),
-              if (peer != null)
-                PresenceText(peer, color: pale)
-              else
-                Text(
-                  _count(room.summary.mJoinedMemberCount ?? 1),
-                  style: const TextStyle(fontSize: 15, color: pale),
-                ),
-              const SizedBox(height: 18),
-              // Плитки одной высоты, даже если подпись одной из них ушла на
-              // вторую строку.
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      children: [
+        const Positioned.fill(child: Dawn(height: double.infinity)),
+        SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
+            child: Column(
+              children: [
+                Row(
                   children: [
-                    _Action(
-                      Icons.chat_bubble_rounded,
-                      'Чат',
-                      // Карточку открывают и из группы: там под ней другой чат.
-                      () => Phone.instance.openRoom == room.id
-                          ? Navigator.maybePop(context)
-                          : openChat(context, room),
+                    GlassButton(
+                      Ic.back,
+                      tooltip: 'Назад',
+                      iconSize: 21,
+                      onTap: () => Navigator.maybePop(context),
                     ),
-                    _Action(
-                      Icons.call_rounded,
-                      'Звонок',
-                      () => _call(video: false),
-                    ),
-                    _Action(
-                      Icons.videocam_rounded,
-                      'Видео',
-                      () => _call(video: true),
-                    ),
-                    _Action(
-                      muted
-                          ? Icons.notifications_off_rounded
-                          : Icons.notifications_rounded,
-                      // Подпись называет то, что сейчас: выключенный звук
-                      // виден светлой плашкой.
-                      muted ? 'Без звука' : 'Звук есть',
-                      () => unawaited(
-                        toggleQuiet(context, room).whenComplete(() {
-                          if (mounted) setState(() {});
-                        }),
+                    const Spacer(),
+                    if (peer != null || canEdit)
+                      Semantics(
+                        label: peer != null
+                            ? 'Назвать по-своему'
+                            : 'Изменить название',
+                        button: true,
+                        excludeSemantics: true,
+                        onTap: () => peer != null ? _nickname(peer) : _rename(),
+                        child: GlassWord(
+                          'Изм.',
+                          onTap: () =>
+                              peer != null ? _nickname(peer) : _rename(),
+                        ),
                       ),
-                      on: muted,
-                      hint: muted
-                          ? 'Включить уведомления этого чата'
-                          : 'Выключить уведомления этого чата',
-                    ),
                   ],
                 ),
-              ),
-            ],
+                Semantics(
+                  button: canEdit,
+                  label: canEdit ? 'Сменить фото группы' : null,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: canEdit ? _photo : null,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Color(0x99FFFFFF),
+                      ),
+                      child: Avatar(
+                        id: peer ?? room.id,
+                        name: name,
+                        photo: room.avatar,
+                        size: 116,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  name,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: nameHeadline(name).copyWith(fontSize: 29),
+                ),
+                const SizedBox(height: 3),
+                if (peer != null)
+                  PresenceText(peer, color: scheme.onSurfaceVariant)
+                else
+                  Text(
+                    _count(room.summary.mJoinedMemberCount ?? 1),
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                const SizedBox(height: 18),
+                // Плитки одной высоты, даже если подпись одной из них ушла на
+                // вторую строку.
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _Action(
+                        Ic.chat,
+                        'Чат',
+                        // Карточку открывают и из группы: там под ней другой чат.
+                        () => Phone.instance.openRoom == room.id
+                            ? Navigator.maybePop(context)
+                            : openChat(context, room),
+                      ),
+                      _Action(Ic.call, 'Звонок', () => _call(video: false)),
+                      _Action(Ic.video, 'Видео', () => _call(video: true)),
+                      _Action(
+                        muted ? Ic.bellOff : Ic.bell,
+                        // Подпись называет то, что сейчас: выключенный звук
+                        // виден светлой плашкой.
+                        muted ? 'Без звука' : 'Звук есть',
+                        () => unawaited(
+                          toggleQuiet(context, room).whenComplete(() {
+                            if (mounted) setState(() {});
+                          }),
+                        ),
+                        on: muted,
+                        hint: muted
+                            ? 'Включить уведомления этого чата'
+                            : 'Выключить уведомления этого чата',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 
@@ -607,7 +589,8 @@ class _Action extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = on ? ink : Colors.white;
+    final scheme = Theme.of(context).colorScheme;
+    final color = on ? Colors.white : chosenInk(scheme);
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -615,7 +598,7 @@ class _Action extends StatelessWidget {
           button: true,
           hint: hint,
           child: Material(
-            color: on ? Colors.white : const Color(0x26FFFFFF),
+            color: on ? cobalt : ChatColors.of(context).glass,
             borderRadius: BorderRadius.circular(20),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -696,10 +679,10 @@ class _SafetyRow extends StatelessWidget {
         child: ListTile(
           leading: Icon(
             changed
-                ? Icons.gpp_maybe_rounded
+                ? Ic.shieldWarning
                 : verified
-                ? Icons.verified_user_rounded
-                : Icons.lock_rounded,
+                ? Ic.verified
+                : Ic.lock,
             color: changed
                 ? Theme.of(context).colorScheme.error
                 : verified
@@ -720,7 +703,7 @@ class _SafetyRow extends StatelessWidget {
                 ? 'Это точно $name, вас никто не подслушивает'
                 : 'Сверьте код, чтобы убедиться, что это $name',
           ),
-          trailing: const Icon(Icons.chevron_right_rounded),
+          trailing: const Icon(Ic.next),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => SafetyPage(person: person, name: name),
@@ -762,11 +745,7 @@ class _Cell extends StatelessWidget {
               const ColoredBox(color: callNight),
             if (video)
               const Center(
-                child: Icon(
-                  Icons.play_circle_fill_rounded,
-                  size: 36,
-                  color: Colors.white,
-                ),
+                child: Icon(Ic.playCircle, size: 36, color: Colors.white),
               ),
           ],
         ),
@@ -973,7 +952,7 @@ Future<bool> _sureToCall(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: FilledButton.icon(
               onPressed: () => Navigator.pop(sheet, true),
-              icon: Icon(video ? Icons.videocam_rounded : Icons.call_rounded),
+              icon: Icon(video ? Ic.video : Ic.call),
               label: Text(button),
             ),
           ),
@@ -1038,11 +1017,7 @@ Future<void> toggleQuiet(BuildContext context, Room room) async {
           ('Пока не включу', forever),
         ])
           ListTile(
-            leading: Icon(
-              time == forever
-                  ? Icons.notifications_off_rounded
-                  : Icons.schedule_rounded,
-            ),
+            leading: Icon(time == forever ? Ic.bellOff : Ic.clock),
             title: Text(title),
             onTap: () => Navigator.pop(sheet, time),
           ),

@@ -13,28 +13,24 @@ class Prefs extends ChangeNotifier {
   static const _place = 'settings';
   static const recentLimit = 15;
 
-  /// На всех этих цветах белый текст хорошо читается.
-  static const bubbles = [
-    Color(0xFF0071EB),
-    Color(0xFF7A3FE0),
-    Color(0xFFC2326F),
-    Color(0xFF14785A),
-    Color(0xFFB04A0E),
-    Color(0xFF48484E),
+  /// Переливы своих сообщений: верх и низ экрана. Белый текст читается на
+  /// каждом.
+  static const flows = [
+    [Color(0xFF7C5CF0), Color(0xFF2F69E6)],
+    [Color(0xFFA045E8), Color(0xFF6440DC)],
+    [Color(0xFFD63A72), Color(0xFF9A3FC4)],
+    [Color(0xFF0D7F66), Color(0xFF1B68A6)],
+    [Color(0xFFC04C16), Color(0xFFB12F62)],
+    [Color(0xFF5B5F70), Color(0xFF3A3D4B)],
   ];
+  static final bubbles = [for (final [a, b] in flows) Color.lerp(a, b, .6)!];
 
-  /// В тёмной теме «Графит» сливался с чужими сообщениями, поэтому там он
-  /// светлее.
-  static const bubblesDark = [
-    Color(0xFF3B6CF0),
-    Color(0xFF7A3FE0),
-    Color(0xFFC2326F),
-    Color(0xFF14785A),
-    Color(0xFFB04A0E),
-    Color(0xFF5E5E66),
-  ];
+  /// Фоны чата: у каждого есть светлая и тёмная картинка.
+  static const walls = ['silk', 'glass', 'mint', 'rose', 'pearl'];
+  static const wallNames = ['Шёлк', 'Стекло', 'Мята', 'Роза', 'Жемчуг'];
+
   static const bubbleNames = [
-    'Синий',
+    'Индиго',
     'Фиолетовый',
     'Малиновый',
     'Зелёный',
@@ -53,7 +49,7 @@ class Prefs extends ChangeNotifier {
   static const rowLimit = 6;
 
   /// Скругление сообщений: круглые, мягкие, строгие.
-  static const corners = [19.0, 12.0, 6.0];
+  static const corners = [22.0, 14.0, 7.0];
 
   /// Что считать ночью у родных: с какого и до какого часа.
   static const nights = [(22, 8), (23, 7), (0, 6)];
@@ -61,6 +57,11 @@ class Prefs extends ChangeNotifier {
   ThemeMode theme = ThemeMode.system;
   int bubble = 0;
   bool picture = true;
+  int wall = 0;
+
+  /// Объёмные эмодзи вместо тех, что в телефоне.
+  bool richEmoji = true;
+  List<String>? get emojiFont => richEmoji ? const ['SvoiEmoji'] : null;
   double textScale = 1;
 
   /// Реакция двойным касанием. Пустая строка: двойное касание выключено.
@@ -153,6 +154,8 @@ class Prefs extends ChangeNotifier {
     theme = ThemeMode.values[take('theme', 0, (int i) => i >= 0 && i < 3)];
     bubble = take('bubble', 0, (int i) => i >= 0 && i < bubbles.length);
     picture = take('picture', true);
+    richEmoji = take('richEmoji', true);
+    wall = take('wall', 0, (int i) => i >= 0 && i < walls.length);
     textScale = take<num>('text', 1, (v) => v >= .8 && v <= 1.6).toDouble();
     quickReaction = take(
       'reaction',
@@ -242,6 +245,8 @@ class Prefs extends ChangeNotifier {
     'theme': theme.index,
     'bubble': bubble,
     'picture': picture,
+    'wall': wall,
+    'richEmoji': richEmoji,
     'text': textScale,
     'reaction': quickReaction,
     'row': reactionRow,

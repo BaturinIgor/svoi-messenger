@@ -5,6 +5,7 @@ import '../session.dart';
 import 'welcome.dart';
 import 'glass.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// Где открыт аккаунт, и что делать, если телефон потерян.
 class DevicesPage extends StatefulWidget {
@@ -89,9 +90,7 @@ class _DevicesPageState extends State<DevicesPage> {
               for (final device in devices)
                 ListTile(
                   leading: Icon(
-                    device.displayName == 'Браузер'
-                        ? Icons.laptop_rounded
-                        : Icons.smartphone_rounded,
+                    device.displayName == 'Браузер' ? Ic.laptop : Ic.phone,
                     size: 28,
                   ),
                   title: Text(_name(device)),
@@ -117,7 +116,7 @@ class _DevicesPageState extends State<DevicesPage> {
         margin: EdgeInsets.zero,
         children: [
           GroupRow(
-            icon: Icons.password_rounded,
+            icon: Ic.password,
             title: 'Сменить пароль',
             onTap: _changePassword,
           ),

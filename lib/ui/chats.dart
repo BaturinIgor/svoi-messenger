@@ -17,10 +17,13 @@ import 'attachments.dart' show VoiceLine;
 import 'chat.dart';
 import 'glass.dart';
 import 'info.dart' show PresenceText, toggleQuiet, quietLine, startCall;
+import 'party.dart';
 import 'people.dart';
 import 'profile.dart';
+import 'scene.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// Главный экран: четыре раздела и парящая панель внизу.
 class ChatsPage extends StatefulWidget {
@@ -130,6 +133,7 @@ class _ChatsPageState extends State<ChatsPage> {
                   .length;
               return Stack(
                 children: [
+                  const Dawn(),
                   IndexedStack(
                     index: _tab,
                     children: [
@@ -158,10 +162,10 @@ class _ChatsPageState extends State<ChatsPage> {
                             onSearch: _openSearch,
                             badges: [unread, 0, 0, 0],
                             tabs: const [
-                              (Icons.chat_bubble_rounded, 'Чаты'),
-                              (Icons.call_rounded, 'Звонки'),
-                              (Icons.people_alt_rounded, 'Родные'),
-                              (Icons.settings_rounded, 'Настройки'),
+                              (Ic.chatLine, Ic.chat, 'Чаты'),
+                              (Ic.callLine, Ic.call, 'Звонки'),
+                              (Ic.peopleLine, Ic.people, 'Родные'),
+                              (Ic.settingsLine, Ic.settings, 'Настройки'),
                             ],
                           ),
                         ),
@@ -191,7 +195,7 @@ class _ChatsPageState extends State<ChatsPage> {
               decoration: const InputDecoration(
                 hintText: 'Поиск',
                 filled: false,
-                prefixIcon: Icon(Icons.search_rounded),
+                prefixIcon: Icon(Ic.search),
                 contentPadding: EdgeInsets.symmetric(vertical: 13),
                 border: InputBorder.none,
                 focusedBorder: InputBorder.none,
@@ -269,7 +273,7 @@ class _ChatsPageState extends State<ChatsPage> {
                       onTap: () => setState(() => _editing = !_editing),
                     ),
               right: GlassButton(
-                Icons.edit_square,
+                Ic.compose,
                 tooltip: 'Написать',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => const PeoplePage()),
@@ -373,7 +377,7 @@ class _Folders extends StatelessWidget {
     builder: (sheet) => SheetBody(
       children: [
         ListTile(
-          leading: const Icon(Icons.edit_rounded),
+          leading: const Icon(Ic.edit),
           title: const Text('Переименовать папку'),
           onTap: () async {
             Navigator.pop(sheet);
@@ -387,10 +391,7 @@ class _Folders extends StatelessWidget {
           },
         ),
         ListTile(
-          leading: Icon(
-            Icons.delete_outline_rounded,
-            color: Theme.of(context).colorScheme.error,
-          ),
+          leading: Icon(Ic.trash, color: Theme.of(context).colorScheme.error),
           title: const Text('Убрать папку'),
           subtitle: const Text('Чаты останутся в списке'),
           onTap: () {
@@ -521,8 +522,9 @@ class _Count extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: small ? 5 : 7),
       decoration: ShapeDecoration(
         shape: const StadiumBorder(),
+        gradient: muted ? null : shine(Prefs.instance.bubbleColor),
         color: !muted
-            ? cobalt
+            ? null
             : dark
             ? const Color(0xFF5B5B60)
             : const Color(0xFF85858C),
@@ -554,26 +556,30 @@ class _Head extends StatelessWidget {
   const _Head(this.text, {this.left, this.right});
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 60,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: NavigationToolbar(
-        leading: left == null ? null : Center(widthFactor: 1, child: left),
-        middle: Text(
-          text,
-          maxLines: 1,
-          textScaler: MediaQuery.textScalerOf(context)
-              .clamp(maxScaleFactor: 1.3),
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -.3,
-            color: Theme.of(context).colorScheme.onSurface,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 10, 14, 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textScaler: MediaQuery.textScalerOf(context)
+                .clamp(maxScaleFactor: 1.2),
+            style: TextStyle(
+              fontSize: 33,
+              height: 1.15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -1.1,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
           ),
         ),
-        trailing: right == null ? null : Center(widthFactor: 1, child: right),
-      ),
+        ?left,
+        if (left != null && right != null) const SizedBox(width: 8),
+        ?right,
+      ],
     ),
   );
 }
@@ -592,6 +598,31 @@ class _CallsTabState extends State<_CallsTab> {
   List<({Event call, bool without})>? _calls;
   bool _loading = false;
   DateTime _loaded = DateTime(2000);
+  Timer? _after;
+  bool _talking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Calls.instance.addListener(_onCall);
+  }
+
+  @override
+  void dispose() {
+    Calls.instance.removeListener(_onCall);
+    _after?.cancel();
+    super.dispose();
+  }
+
+  /// Звонок закончился: он появится в журнале, когда ляжет в память телефона.
+  void _onCall() {
+    final now = Calls.instance.current != null;
+    if (now == _talking) return;
+    _talking = now;
+    if (now) return;
+    _after?.cancel();
+    _after = Timer(const Duration(seconds: 2), () => unawaited(_load()));
+  }
 
   @override
   void didUpdateWidget(_CallsTab old) {
@@ -661,6 +692,19 @@ class _CallsTabState extends State<_CallsTab> {
         children: [
           const _Head('Звонки'),
           const ConnectionLine(),
+          Panel(
+            margin: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+            children: [
+              GroupRow(
+                icon: Ic.groupAdd,
+                title: 'Групповой звонок',
+                subtitle: 'Выберите, кого позвать',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const PartyPage()),
+                ),
+              ),
+            ],
+          ),
           Expanded(
             child: calls == null
                 ? const Center(child: CircularProgressIndicator())
@@ -717,7 +761,7 @@ class _CallRow extends StatelessWidget {
     return InkWell(
       onTap: () => openChat(context, room),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
+        padding: const EdgeInsets.fromLTRB(16, 9, 12, 9),
         child: Row(
           children: [
             Avatar(
@@ -757,10 +801,10 @@ class _CallRow extends StatelessWidget {
                           padding: const EdgeInsets.only(top: 1),
                           child: Icon(
                             missed
-                                ? Icons.call_missed_rounded
+                                ? Ic.callMissed
                                 : mine!
-                                ? Icons.call_made_rounded
-                                : Icons.call_received_rounded,
+                                ? Ic.callOut
+                                : Ic.callIn,
                             size: 16,
                             semanticLabel: missed
                                 ? null
@@ -793,12 +837,11 @@ class _CallRow extends StatelessWidget {
                 ],
               ),
             ),
-            IconButton(
+            const SizedBox(width: 8),
+            SoftButton(
+              video ? Ic.video : Ic.call,
               tooltip: video ? 'Перезвонить по видео' : 'Перезвонить',
-              color: scheme.primary,
-              onPressed: () =>
-                  unawaited(startCall(context, room, video: video)),
-              icon: Icon(video ? Icons.videocam_rounded : Icons.call_rounded),
+              onTap: () => unawaited(startCall(context, room, video: video)),
             ),
           ],
         ),
@@ -849,7 +892,7 @@ class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
 
   Future<void> _load() async {
     try {
-      final people = await Session.instance.people();
+      final people = await Session.instance.people(everyone: false);
       if (mounted) setState(() => _people = people);
     } catch (_) {
       // Без связи останутся те, с кем уже есть чат, остальные чуть позже.
@@ -881,7 +924,7 @@ class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
           _Head(
             'Родные',
             right: GlassButton(
-              Icons.person_add_alt_1_rounded,
+              Ic.invite,
               tooltip: 'Найти по логину',
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const PeoplePage()),
@@ -921,7 +964,7 @@ class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
     return InkWell(
       onTap: () => unawaited(_with(kin, (room) => openChat(context, room))),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 7, 4, 7),
+        padding: const EdgeInsets.fromLTRB(16, 9, 12, 9),
         child: Row(
           children: [
             Avatar(id: kin.id, name: kin.name, photo: kin.photo, size: 48),
@@ -945,21 +988,20 @@ class _KinTabState extends State<_KinTab> with WidgetsBindingObserver {
                 ],
               ),
             ),
-            IconButton(
+            const SizedBox(width: 8),
+            SoftButton(
+              Ic.call,
               tooltip: 'Позвонить: ${kin.name}',
-              color: scheme.primary,
-              onPressed: () => unawaited(
+              onTap: () => unawaited(
                 _with(kin, (room) => startCall(context, room, video: false)),
               ),
-              icon: const Icon(Icons.call_rounded),
             ),
-            IconButton(
+            SoftButton(
+              Ic.video,
               tooltip: 'Видео: ${kin.name}',
-              color: scheme.primary,
-              onPressed: () => unawaited(
+              onTap: () => unawaited(
                 _with(kin, (room) => startCall(context, room, video: true)),
               ),
-              icon: const Icon(Icons.videocam_rounded),
             ),
           ],
         ),
@@ -1169,7 +1211,7 @@ class _Empty extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.forum_rounded,
+            Ic.chats,
             size: MediaQuery.textScalerOf(context).scale(10) > 13 ? 40 : 64,
             color: Theme.of(context).colorScheme.primary.withValues(alpha: .7),
           ),
@@ -1240,9 +1282,7 @@ class _ChatRow extends StatelessWidget {
     final time = [
       if (mine && !call && last.status.isSent)
         Icon(
-          _seen(last) || _reached(last)
-              ? Icons.done_all_rounded
-              : Icons.done_rounded,
+          _seen(last) || _reached(last) ? Ic.checks : Ic.check,
           size: 17,
           // Цветные галочки значат только «прочитано».
           color: _seen(last) ? green : scheme.onSurfaceVariant,
@@ -1254,7 +1294,7 @@ class _ChatRow extends StatelessWidget {
         ),
       if (last != null && !last.status.isSent && !gaveUp)
         Icon(
-          Icons.schedule_rounded,
+          Ic.clock,
           size: 16,
           color: scheme.onSurfaceVariant,
           semanticLabel: 'Отправляется',
@@ -1274,7 +1314,7 @@ class _ChatRow extends StatelessWidget {
       onTap: () => editing ? _menu(context) : openChat(context, room),
       onLongPress: () => _menu(context),
       child: Padding(
-        padding: const EdgeInsets.only(left: 14),
+        padding: const EdgeInsets.only(left: 18, right: 4),
         child: Row(
           children: [
             Avatar(
@@ -1292,11 +1332,6 @@ class _ChatRow extends StatelessWidget {
               child: Container(
                 constraints: BoxConstraints(minHeight: dense ? 58 : 78),
                 padding: const EdgeInsets.fromLTRB(0, 10, 14, 8),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: scheme.outlineVariant, width: .7),
-                  ),
-                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -1328,7 +1363,7 @@ class _ChatRow extends StatelessWidget {
                                       Padding(
                                         padding: const EdgeInsets.only(left: 4),
                                         child: Icon(
-                                          Icons.notifications_off_rounded,
+                                          Ic.bellOff,
                                           size: 15,
                                           color: scheme.onSurfaceVariant,
                                           semanticLabel: 'Без звука',
@@ -1390,7 +1425,7 @@ class _ChatRow extends StatelessWidget {
                               const SizedBox(width: 8),
                               if (gaveUp)
                                 Icon(
-                                  Icons.error_rounded,
+                                  Ic.error,
                                   size: 22,
                                   color: scheme.error,
                                   semanticLabel: 'Не отправлено',
@@ -1412,7 +1447,7 @@ class _ChatRow extends StatelessWidget {
                                 )
                               else if (room.isFavourite)
                                 Icon(
-                                  Icons.push_pin_rounded,
+                                  Ic.pin,
                                   size: 17,
                                   color: scheme.onSurfaceVariant,
                                   semanticLabel: 'Закреплён',
@@ -1427,10 +1462,7 @@ class _ChatRow extends StatelessWidget {
                     if (editing)
                       Padding(
                         padding: const EdgeInsets.only(left: 8),
-                        child: Icon(
-                          Icons.more_horiz_rounded,
-                          color: scheme.primary,
-                        ),
+                        child: Icon(Ic.more, color: scheme.primary),
                       ),
                   ],
                 ),
@@ -1464,7 +1496,7 @@ class _ChatRow extends StatelessWidget {
                 ),
               ),
             ListTile(
-              leading: const Icon(Icons.create_new_folder_outlined),
+              leading: const Icon(Ic.folderAdd),
               title: const Text('Новая папка'),
               onTap: () async {
                 final name = await askFolderName(context);
@@ -1503,16 +1535,12 @@ class _ChatRow extends StatelessWidget {
       return SheetBody(
         children: [
           ListTile(
-            leading: const Icon(Icons.push_pin_rounded),
+            leading: const Icon(Ic.pin),
             title: Text(room.isFavourite ? 'Открепить' : 'Закрепить наверху'),
             onTap: () => run(() => room.setFavourite(!room.isFavourite)),
           ),
           ListTile(
-            leading: Icon(
-              muted
-                  ? Icons.notifications_active_rounded
-                  : Icons.notifications_off_rounded,
-            ),
+            leading: Icon(muted ? Ic.bellRinging : Ic.bellOff),
             title: Text(muted ? 'Включить звук' : 'Без звука'),
             subtitle: switch (quietLine(room)) {
               final line? => Text(line),
@@ -1525,7 +1553,7 @@ class _ChatRow extends StatelessWidget {
           ),
           if (room.notificationCount > 0)
             ListTile(
-              leading: const Icon(Icons.mark_chat_read_outlined),
+              leading: const Icon(Ic.markRead),
               title: const Text('Отметить прочитанным'),
               onTap: () {
                 Navigator.pop(sheet);
@@ -1546,7 +1574,7 @@ class _ChatRow extends StatelessWidget {
               },
             ),
           ListTile(
-            leading: const Icon(Icons.folder_outlined),
+            leading: const Icon(Ic.folder),
             title: const Text('Добавить в папку'),
             onTap: () {
               Navigator.pop(sheet);

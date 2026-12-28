@@ -80,6 +80,7 @@ class Outbox {
           const {
             CallEvents.start,
             CallEvents.join,
+            CallEvents.move,
             CallEvents.decline,
           }.contains(event.type)) {
         await _drop(event);

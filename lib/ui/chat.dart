@@ -42,6 +42,7 @@ import 'glass.dart';
 import 'theme.dart';
 import 'trust.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 void openChat(BuildContext context, Room room) =>
     Navigator.of(context)
@@ -1120,22 +1121,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     builder: (sheet) => SheetBody(
       children: [
         for (final (icon, title, action) in [
+          (Ic.gallery, 'Фото и видео', () => _pickMedia(ImageSource.gallery)),
+          (Ic.camera, 'Сфотографировать', () => _pickMedia(ImageSource.camera)),
           (
-            Icons.photo_library_rounded,
-            'Фото и видео',
-            () => _pickMedia(ImageSource.gallery),
-          ),
-          (
-            Icons.photo_camera_rounded,
-            'Сфотографировать',
-            () => _pickMedia(ImageSource.camera),
-          ),
-          (
-            Icons.videocam_rounded,
+            Ic.video,
             'Снять видео',
             () => _pickMedia(ImageSource.camera, film: true),
           ),
-          (Icons.insert_drive_file_rounded, 'Файл', _pickFiles),
+          (Ic.file, 'Файл', _pickFiles),
         ])
           ListTile(
             leading: Icon(icon),
@@ -1223,8 +1216,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     builder: (sheet) => SheetBody(
       children: [
         for (final (icon, title, video) in const [
-          (Icons.call_rounded, 'Позвонить', false),
-          (Icons.videocam_rounded, 'Позвонить по видео', true),
+          (Ic.call, 'Позвонить', false),
+          (Ic.video, 'Позвонить по видео', true),
         ])
           ListTile(
             leading: Icon(icon),
@@ -1315,7 +1308,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         ),
         ListTile(
-          leading: const Icon(Icons.reply_rounded),
+          leading: const Icon(Ic.reply),
           title: const Text('Ответить'),
           onTap: () {
             Navigator.pop(sheet);
@@ -1326,7 +1319,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             event.senderId == room.client.userID &&
             event.status.isSynced)
           ListTile(
-            leading: const Icon(Icons.edit_rounded),
+            leading: const Icon(Ic.edit),
             title: const Text('Изменить'),
             onTap: () {
               Navigator.pop(sheet);
@@ -1341,7 +1334,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         if (event.status.isSynced)
           ListTile(
-            leading: const Icon(Icons.shortcut_rounded),
+            leading: const Icon(Ic.forward),
             title: const Text('Переслать'),
             onTap: () {
               Navigator.pop(sheet);
@@ -1361,7 +1354,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               MessageTypes.Video,
             }.contains(event.messageType))
           ListTile(
-            leading: const Icon(Icons.download_rounded),
+            leading: const Icon(Ic.download),
             title: const Text('Сохранить в галерею'),
             onTap: () {
               Navigator.pop(sheet);
@@ -1370,7 +1363,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         if (event.messageType == MessageTypes.File && event.status.isSent)
           ListTile(
-            leading: const Icon(Icons.ios_share_rounded),
+            leading: const Icon(Ic.share),
             title: const Text('Сохранить или поделиться'),
             onTap: () {
               Navigator.pop(sheet);
@@ -1379,7 +1372,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         if (_together(event) case final album when album.length > 1)
           ListTile(
-            leading: const Icon(Icons.photo_library_rounded),
+            leading: const Icon(Ic.gallery),
             title: Text('Сохранить все: ${album.length}'),
             onTap: () {
               Navigator.pop(sheet);
@@ -1388,7 +1381,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         if (event.messageType == MessageTypes.Text)
           ListTile(
-            leading: const Icon(Icons.copy_rounded),
+            leading: const Icon(Ic.copy),
             title: const Text('Скопировать'),
             onTap: () {
               Navigator.pop(sheet);
@@ -1403,7 +1396,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             event.senderId == room.client.userID &&
             event.status.isSent)
           ListTile(
-            leading: const Icon(Icons.done_all_rounded),
+            leading: const Icon(Ic.checks),
             title: Text(switch (_readers(event)) {
               '' => 'Пока никто не прочитал',
               final names => 'Прочитали: $names',
@@ -1417,7 +1410,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           if (_together(event) case final album
               when album.length > 1 && album.every((e) => e.status.isSent))
             ListTile(
-              leading: const Icon(Icons.delete_sweep_outlined),
+              leading: const Icon(Ic.trashAll),
               title: Text('Удалить весь альбом у всех: ${album.length}'),
               onTap: () async {
                 Navigator.pop(sheet);
@@ -1433,7 +1426,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
         if (event.senderId == room.client.userID)
           ListTile(
-            leading: const Icon(Icons.delete_outline_rounded),
+            leading: const Icon(Ic.trash),
             title: Text(
               !event.status.isSent
                   ? 'Не отправлять'
@@ -1864,7 +1857,7 @@ class _ToBottom extends StatelessWidget {
       child: IconButton(
         tooltip: 'К последним сообщениям',
         onPressed: onTap,
-        icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 28),
+        icon: const Icon(Ic.down, size: 28),
       ),
     ),
   );
@@ -1920,7 +1913,7 @@ class _OngoingCall extends StatelessWidget {
                 foregroundColor: Colors.white,
               ),
               onPressed: () => unawaited(Calls.instance.joinOngoing(room)),
-              icon: const Icon(Icons.call_rounded),
+              icon: const Icon(Ic.call),
               label: const Text('Идёт звонок. Присоединиться'),
             ),
           ),
@@ -2008,10 +2001,7 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                         icon: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              Icons.arrow_back_ios_new_rounded,
-                              size: 21,
-                            ),
+                            const Icon(Ic.back, size: 21),
                             if (others > 0)
                               Padding(
                                 padding: const EdgeInsets.only(
@@ -2086,13 +2076,13 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                         tooltip: 'Позвонить',
                         style: tight,
                         onPressed: () => startCall(context, room, video: false),
-                        icon: const Icon(Icons.call_rounded, size: 24),
+                        icon: const Icon(Ic.call, size: 24),
                       ),
                       IconButton(
                         tooltip: 'Видеозвонок',
                         style: tight,
                         onPressed: () => startCall(context, room, video: true),
-                        icon: const Icon(Icons.videocam_rounded, size: 27),
+                        icon: const Icon(Ic.video, size: 27),
                       ),
                     ],
                   ),
@@ -2285,7 +2275,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
             child: const CircleAvatar(
               radius: 17,
               backgroundColor: cobalt,
-              child: Icon(Icons.reply_rounded, size: 20, color: Colors.white),
+              child: Icon(Ic.reply, size: 20, color: Colors.white),
             ),
           ),
         AnimatedContainer(
@@ -2328,9 +2318,7 @@ class _Status extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Session.instance.guard.isVerified(peer)
-                  ? Icons.verified_user_rounded
-                  : Icons.lock_rounded,
+              Session.instance.guard.isVerified(peer) ? Ic.verified : Ic.lock,
               size: 13,
               color: Theme.of(context).colorScheme.onSurfaceVariant,
               semanticLabel: Session.instance.guard.isVerified(peer)
@@ -2437,10 +2425,10 @@ class _CallRow extends StatelessWidget {
                 children: [
                   Icon(
                     event.content['video'] == true
-                        ? Icons.videocam_rounded
+                        ? Ic.video
                         : missed
-                        ? Icons.phone_missed_rounded
-                        : Icons.call_rounded,
+                        ? Ic.missed
+                        : Ic.call,
                     size: 18,
                     color: color,
                   ),
@@ -2467,6 +2455,21 @@ String _bodyOf(Event event) => event.calcUnlocalizedBody(
   hideEdit: true,
   plaintextBody: true,
 );
+
+/// Заливка своего сообщения. Касание рисуется поверх неё.
+class _Fill extends StatelessWidget {
+  final Color? color;
+  final Widget child;
+  const _Fill({required this.color, required this.child});
+
+  @override
+  Widget build(BuildContext context) => color == null
+      ? child
+      : Tide(
+          base: color!,
+          child: Material(type: MaterialType.transparency, child: child),
+        );
+}
 
 class _Bubble extends StatelessWidget {
   final Event event;
@@ -2583,12 +2586,12 @@ class _Bubble extends StatelessWidget {
           const SizedBox(width: 4),
           Icon(
             failed
-                ? Icons.error_outline_rounded
+                ? Ic.errorLine
                 : waiting || event.status == EventStatus.sending
-                ? Icons.schedule_rounded
+                ? Ic.clock
                 : read || reached
-                ? Icons.done_all_rounded
-                : Icons.done_rounded,
+                ? Ic.checks
+                : Ic.check,
             size: 16,
             color: failed
                 ? warning
@@ -2633,24 +2636,16 @@ class _Bubble extends StatelessWidget {
                 : mine
                 ? colors.mine
                 : colors.theirs,
-            // Свои сообщения с лёгким переливом: плоская заливка на
-            // стеклянном фоне выглядит наклейкой.
-            // Белый входящий пузырь на светлом фоне держит край лёгкой
-            // тенью, иначе короткие сообщения сливаются с фоном.
-            elevation: bare || mine ? 0 : .6,
-            shadowColor: const Color(0x660E1433),
             surfaceTintColor: Colors.transparent,
             borderRadius: BorderRadius.only(
               topLeft: Radius.circular(!mine && joined ? min(7, round) : round),
               topRight: Radius.circular(mine && joined ? min(7, round) : round),
-              bottomLeft: Radius.circular(!mine ? 5 : round),
-              bottomRight: Radius.circular(mine ? 5 : round),
+              bottomLeft: Radius.circular(!mine ? min(7, round) : round),
+              bottomRight: Radius.circular(mine ? min(7, round) : round),
             ),
             clipBehavior: Clip.antiAlias,
-            child: Ink(
-              decoration: BoxDecoration(
-                gradient: mine && !bare ? shine(colors.mine) : null,
-              ),
+            child: _Fill(
+              color: mine && !bare ? colors.mine : null,
               child: InkWell(
                 onLongPress: plain ? () => onLongPress(event) : null,
                 onDoubleTap:
@@ -2668,7 +2663,7 @@ class _Bubble extends StatelessWidget {
                       ? const EdgeInsets.symmetric(vertical: 4)
                       : picture
                       ? EdgeInsets.zero
-                      : const EdgeInsets.fromLTRB(12, 7, 11, 6),
+                      : const EdgeInsets.fromLTRB(14, 9, 13, 8),
                   child: Column(
                     crossAxisAlignment: bare && mine
                         ? CrossAxisAlignment.end
@@ -2894,7 +2889,7 @@ class _Bubble extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Icon(
-              Icons.error_rounded,
+              Ic.error,
               size: 26,
               color: scheme.error,
               semanticLabel: 'Не отправлено',
@@ -3295,7 +3290,7 @@ class _Composer extends StatelessWidget {
                   foregroundColor: scheme.onSurface,
                 ),
                 onPressed: onPhoto,
-                icon: const Icon(Icons.attach_file_rounded, size: 25),
+                icon: const Icon(Ic.attach, size: 25),
               ),
             ),
             const SizedBox(width: 7),
@@ -3311,9 +3306,7 @@ class _Composer extends StatelessWidget {
                         child: Row(
                           children: [
                             Icon(
-                              reply == null
-                                  ? Icons.edit_rounded
-                                  : Icons.reply_rounded,
+                              reply == null ? Ic.edit : Ic.reply,
                               size: 22,
                               color: scheme.primary,
                             ),
@@ -3360,7 +3353,7 @@ class _Composer extends StatelessWidget {
                             IconButton(
                               tooltip: 'Отмена',
                               onPressed: onCancelReply,
-                              icon: const Icon(Icons.close_rounded),
+                              icon: const Icon(Ic.close),
                             ),
                           ],
                         ),
@@ -3412,20 +3405,14 @@ class _Composer extends StatelessWidget {
                                 ? IconButton(
                                     tooltip: 'Снять фото',
                                     onPressed: onCamera,
-                                    icon: const Icon(
-                                      Icons.photo_camera_outlined,
-                                    ),
+                                    icon: const Icon(Ic.cameraLine),
                                   )
                                 : const SizedBox.shrink(),
                           ),
                         IconButton(
                           tooltip: panel ? 'Клавиатура' : 'Эмодзи и стикеры',
                           onPressed: onPanel,
-                          icon: Icon(
-                            panel
-                                ? Icons.keyboard_rounded
-                                : Icons.emoji_emotions_outlined,
-                          ),
+                          icon: Icon(panel ? Ic.keyboard : Ic.smile),
                         ),
                       ],
                     ),
@@ -3456,9 +3443,7 @@ class _Composer extends StatelessWidget {
                     transitionBuilder: (child, animation) =>
                         ScaleTransition(scale: animation, child: child),
                     child: Icon(
-                      empty && !editing
-                          ? Icons.mic_rounded
-                          : Icons.arrow_upward_rounded,
+                      empty && !editing ? Ic.mic : Ic.send,
                       key: ValueKey(empty && !editing),
                       semanticLabel: empty ? 'Записать голосовое' : null,
                     ),
@@ -3649,7 +3634,7 @@ class _EmojiPanelState extends State<_EmojiPanel> {
                             tooltip: pack.title,
                             onPressed: () => _jump(pack.id),
                             icon: pack.id == 'recent'
-                                ? const Icon(Icons.schedule_rounded)
+                                ? const Icon(Ic.clock)
                                 : Image.asset(
                                     Stickers.path(pack.stickers.first),
                                     width: 34,
@@ -3662,7 +3647,7 @@ class _EmojiPanelState extends State<_EmojiPanel> {
                           IconButton(
                             tooltip: 'Недавние',
                             onPressed: () => _jump('e-recent'),
-                            icon: const Icon(Icons.schedule_rounded),
+                            icon: const Icon(Ic.clock),
                           ),
                         for (final (icon, title, _) in emojiGroups)
                           IconButton(
@@ -3827,7 +3812,7 @@ class _EmojiPanelState extends State<_EmojiPanel> {
           right: 10,
           bottom: 8 + MediaQuery.paddingOf(context).bottom,
           child: GlassButton(
-            Icons.backspace_outlined,
+            Ic.backspace,
             tooltip: 'Стереть',
             iconSize: 22,
             onTap: widget.onErase,

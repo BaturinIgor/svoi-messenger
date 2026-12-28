@@ -3,9 +3,10 @@ import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
 
 import '../prefs.dart';
+import 'icons.dart';
 
-/// Главный цвет. Чуть глубже системного синего: белый текст на нём читается.
-const cobalt = Color(0xFF0071EB);
+/// Главный цвет: индиго из фона «Шёлк». Белый текст на нём читается.
+const cobalt = Color(0xFF4C5BEA);
 const peach = Color(0xFFFFB995);
 const ink = Color(0xFF0B0D12);
 const coral = Color(0xFFFF3B30);
@@ -85,31 +86,31 @@ ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(seedColor: cobalt, brightness: brightness)
       .copyWith(
-        primary: dark ? const Color(0xFF4DA3FF) : cobalt,
+        primary: dark ? const Color(0xFF9AA6FF) : cobalt,
         onPrimary: dark ? Colors.black : Colors.white,
         error: dark ? const Color(0xFFFF6961) : const Color(0xFFD02B2B),
-        surface: dark ? Colors.black : Colors.white,
-        onSurface: dark ? Colors.white : Colors.black,
+        surface: dark ? const Color(0xFF0A0B12) : Colors.white,
+        onSurface: dark ? Colors.white : const Color(0xFF12131C),
         onSurfaceVariant: dark
             ? const Color(0xFF9A9AA1)
             : const Color(0xFF6C6C72),
         outlineVariant: dark
-            ? const Color(0xFF2C2C2F)
+            ? const Color(0xFF242735)
             : const Color(0xFFDCDCE0),
         surfaceContainerHighest: dark
-            ? const Color(0xFF2C2C2E)
+            ? const Color(0xFF262938)
             : const Color(0xFFE9E9EE),
       );
-  final page = dark ? Colors.black : const Color(0xFFF2F2F7);
+  final page = dark ? const Color(0xFF0A0B12) : const Color(0xFFF4F4FA);
   return ThemeData(
     colorScheme: scheme,
     fontFamily: 'Inter',
+    fontFamilyFallback: Prefs.instance.emojiFont,
     textTheme: _text,
     scaffoldBackgroundColor: page,
     splashFactory: InkSparkle.splashFactory,
     actionIconTheme: ActionIconThemeData(
-      backButtonIconBuilder: (_) =>
-          const Icon(Icons.arrow_back_ios_new_rounded, size: 22),
+      backButtonIconBuilder: (_) => const Icon(Ic.back, size: 22),
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: page,
@@ -151,7 +152,7 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: dark ? const Color(0xFF1C1C1E) : Colors.white,
+      fillColor: dark ? const Color(0xFF181A24) : Colors.white,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       // Подпись заполненного поля остаётся внутри: на краю она разрезалась
       // бы белым полем и серым фоном.
@@ -174,7 +175,7 @@ ThemeData buildTheme(Brightness brightness) {
       errorMaxLines: 3,
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: dark ? const Color(0xFF1C1C1E) : Colors.white,
+      backgroundColor: dark ? const Color(0xFF181A24) : Colors.white,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
@@ -182,7 +183,7 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     dialogTheme: DialogThemeData(
       // Не цвет поля ввода: иначе поле в окне не видно.
-      backgroundColor: dark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F7),
+      backgroundColor: dark ? const Color(0xFF262938) : const Color(0xFFF2F2F7),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       titleTextStyle: TextStyle(
@@ -200,6 +201,21 @@ ThemeData buildTheme(Brightness brightness) {
         color: scheme.onSurfaceVariant,
       ),
     ),
+    // Переключатель без чёрной обводки, бегунок одного размера.
+    switchTheme: SwitchThemeData(
+      thumbColor: const WidgetStatePropertyAll(Colors.white),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? cobalt
+            : dark
+            ? const Color(0xFF3A3D4E)
+            : const Color(0xFFD4D5E0),
+      ),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      thumbIcon: const WidgetStatePropertyAll(
+        Icon(Ic.check, color: Colors.transparent),
+      ),
+    ),
     listTileTheme: ListTileThemeData(
       minVerticalPadding: 12,
       titleTextStyle: TextStyle(
@@ -215,7 +231,7 @@ ThemeData buildTheme(Brightness brightness) {
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: dark ? const Color(0xFF1C1C1E) : Colors.white,
+      backgroundColor: dark ? const Color(0xFF181A24) : Colors.white,
       selectedColor: cobalt,
       side: BorderSide(
         color: dark ? const Color(0xFF3A3A3D) : const Color(0xFFD5D5DA),
@@ -247,12 +263,10 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     extensions: [
       ChatColors(
-        mine: dark
-            ? Prefs.bubblesDark[Prefs.instance.bubble]
-            : Prefs.instance.bubbleColor,
+        mine: Prefs.instance.bubbleColor,
         onMine: Colors.white,
-        theirs: dark ? const Color(0xFF212126) : Colors.white,
-        glass: dark ? const Color(0xC72C2C30) : const Color(0xD1FFFFFF),
+        theirs: dark ? const Color(0xFF1E2130) : Colors.white,
+        glass: dark ? const Color(0xB8242736) : const Color(0xC7FFFFFF),
       ),
     ],
   );
@@ -375,4 +389,4 @@ class _InsideBorder extends OutlineInputBorder {
 /// Выбранное на голубой подложке: обычный синий на ней бледнее соседей.
 Color chosenInk(ColorScheme scheme) => scheme.brightness == Brightness.dark
     ? scheme.primary
-    : const Color(0xFF0055B8);
+    : const Color(0xFF3D4AD6);

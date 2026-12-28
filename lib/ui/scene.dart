@@ -16,73 +16,52 @@ class HomesScene extends StatelessWidget {
   );
 }
 
-/// Фон переписки: мягкий перелив с узором из домиков, лапок и чашек. В тёмной
-/// теме светится сам узор, а поле почти чёрное.
+/// Картинка фона для нынешней темы.
+Image wallImage(BuildContext context, [int? which]) => Image.asset(
+  'assets/walls/${Prefs.walls[which ?? Prefs.instance.wall]}'
+  '${Theme.of(context).brightness == Brightness.dark ? '_dark' : ''}.webp',
+  fit: BoxFit.cover,
+  excludeFromSemantics: true,
+  gaplessPlayback: true,
+);
+
+/// Фон переписки.
 class Wall extends StatelessWidget {
   const Wall({super.key});
 
-  static const _doodle = Image(
-    image: ExactAssetImage('assets/images/doodle.webp', scale: 3),
-    repeat: ImageRepeat.repeat,
-    fit: BoxFit.none,
-    alignment: Alignment.topLeft,
-    excludeFromSemantics: true,
-    gaplessPlayback: true,
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: Prefs.instance.picture
+        ? wallImage(context)
+        : ColoredBox(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFF0B0D14)
+                : const Color(0xFFE9EBF6),
+          ),
   );
+}
 
-  static Widget _light(Alignment at, Color color) => DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: RadialGradient(
-        center: at,
-        radius: 1.15,
-        colors: [color, color.withValues(alpha: 0)],
+/// Тот же фон сверху экрана: он тает книзу и связывает главные разделы с
+/// перепиской.
+class Dawn extends StatelessWidget {
+  final double height;
+  const Dawn({super.key, this.height = 340});
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: SizedBox(
+      height: height,
+      width: double.infinity,
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (box) => const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xD9000000), Color(0x8C000000), Color(0x00000000)],
+          stops: [0, .45, 1],
+        ).createShader(box),
+        child: wallImage(context),
       ),
     ),
   );
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    if (!Prefs.instance.picture) {
-      return ColoredBox(
-        color: dark ? const Color(0xFF0B0D14) : const Color(0xFFDCE6F8),
-      );
-    }
-    return RepaintBoundary(
-      child: dark
-          ? Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: Color(0xFF0B0D14)),
-                Opacity(
-                  opacity: .42,
-                  child: ShaderMask(
-                    blendMode: BlendMode.srcIn,
-                    shaderCallback: (box) => const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        Color(0xFF4C7DFF),
-                        Color(0xFF8A5CFF),
-                        Color(0xFFFF7A6B),
-                      ],
-                    ).createShader(box),
-                    child: _doodle,
-                  ),
-                ),
-              ],
-            )
-          : Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: Color(0xFFCFDDF8)),
-                _light(const Alignment(-.7, -.8), const Color(0xFFBFD9FF)),
-                _light(const Alignment(.8, -.5), const Color(0xFFC9C2FF)),
-                _light(const Alignment(.6, .8), const Color(0xFFFFD3C2)),
-                _light(const Alignment(-.8, .7), const Color(0xFFB9ECE6)),
-                const Opacity(opacity: .13, child: _doodle),
-              ],
-            ),
-    );
-  }
 }

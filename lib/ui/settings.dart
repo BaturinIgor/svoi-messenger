@@ -12,6 +12,7 @@ import 'glass.dart';
 import 'scene.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// Страница одного раздела настроек.
 class _Page extends StatelessWidget {
@@ -93,10 +94,7 @@ class LookSettingsPage extends StatelessWidget {
                           gradient: shine(Prefs.bubbles[i]),
                         ),
                         child: i == prefs.bubble
-                            ? const Icon(
-                                Icons.check_rounded,
-                                color: Colors.white,
-                              )
+                            ? const Icon(Ic.check, color: Colors.white)
                             : null,
                       ),
                     ),
@@ -106,6 +104,7 @@ class LookSettingsPage extends StatelessWidget {
           ),
         ],
       ),
+      const Panel(title: 'Фон чата', children: [_Walls()]),
       _Pick(
         title: 'Тема',
         value: prefs.theme,
@@ -125,14 +124,14 @@ class LookSettingsPage extends StatelessWidget {
       Panel(
         children: [
           _Switch(
+            title: 'Объёмные эмодзи',
+            value: prefs.richEmoji,
+            onChanged: (v) => prefs.change(() => prefs.richEmoji = v),
+          ),
+          _Switch(
             title: 'Жирный текст',
             value: prefs.boldText,
             onChanged: (v) => prefs.change(() => prefs.boldText = v),
-          ),
-          _Switch(
-            title: 'Узор на фоне чата',
-            value: prefs.picture,
-            onChanged: (v) => prefs.change(() => prefs.picture = v),
           ),
           _Switch(
             title: 'Плотный список чатов',
@@ -540,13 +539,13 @@ class _TestPanelState extends State<_TestPanel> {
     note: _note,
     children: [
       GroupRow(
-        icon: Icons.notifications_active_rounded,
+        icon: Ic.bellRinging,
         color: const Color(0xFFE5484D),
         title: 'Проверить уведомление',
         onTap: _busy ? null : () => unawaited(_test(call: false)),
       ),
       GroupRow(
-        icon: Icons.call_rounded,
+        icon: Ic.call,
         color: const Color(0xFF2E9E4F),
         title: 'Проверить звонок',
         onTap: _busy ? null : () => unawaited(_test(call: true)),
@@ -598,12 +597,12 @@ class HelpSettingsPage extends StatelessWidget {
             'звук. Сообщений, имён, фото и ключей в нём нет.',
         children: [
           GroupRow(
-            icon: Icons.send_rounded,
+            icon: Ic.plane,
             title: 'Отправить отчёт родному',
             onTap: () => unawaited(sendReport(context, troubleReport())),
           ),
           GroupRow(
-            icon: Icons.copy_rounded,
+            icon: Ic.copy,
             color: const Color(0xFF63636B),
             title: 'Скопировать отчёт',
             onTap: () async {
@@ -615,6 +614,74 @@ class HelpSettingsPage extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// Лента фонов: каждый показан как есть, последний без картинки.
+class _Walls extends StatelessWidget {
+  const _Walls();
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = Prefs.instance;
+    final scheme = Theme.of(context).colorScheme;
+    Widget card(String name, {required bool chosen, int? wall}) => Semantics(
+      button: true,
+      selected: chosen,
+      label: name,
+      excludeSemantics: true,
+      onTap: () => _choose(wall),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5),
+        child: GestureDetector(
+          onTap: () => _choose(wall),
+          child: Column(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 82,
+                height: 122,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: chosen ? scheme.primary : Colors.transparent,
+                    width: 2.5,
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: wall == null
+                      ? ColoredBox(
+                          color: scheme.surfaceContainerHighest,
+                          child: Icon(Ic.close, color: scheme.onSurfaceVariant),
+                        )
+                      : wallImage(context, wall),
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(name, style: const TextStyle(fontSize: 13)),
+            ],
+          ),
+        ),
+      ),
+    );
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(9, 14, 9, 12),
+      child: Row(
+        children: [
+          for (final (i, name) in Prefs.wallNames.indexed)
+            card(name, wall: i, chosen: prefs.picture && prefs.wall == i),
+          card('Без фона', chosen: !prefs.picture),
+        ],
+      ),
+    );
+  }
+
+  void _choose(int? wall) => Prefs.instance.change(() {
+    Prefs.instance.picture = wall != null;
+    if (wall != null) Prefs.instance.wall = wall;
+  });
 }
 
 /// Кусочек переписки, на котором сразу видно все изменения.
@@ -714,10 +781,7 @@ class _Pick<T> extends StatelessWidget {
           child: GroupRow(
             title: label,
             trailing: option == value
-                ? Icon(
-                    Icons.check_rounded,
-                    color: Theme.of(context).colorScheme.primary,
-                  )
+                ? Icon(Ic.check, color: Theme.of(context).colorScheme.primary)
                 : const SizedBox.shrink(),
             onTap: () => onChanged(option),
           ),

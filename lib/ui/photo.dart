@@ -15,6 +15,7 @@ import 'attachments.dart';
 import 'forward.dart';
 import 'pictures.dart' show captionOf;
 import 'widgets.dart';
+import 'icons.dart';
 
 String photoTag(Event event) => 'photo-${event.transactionId ?? event.eventId}';
 
@@ -183,7 +184,7 @@ class _PhotoPageState extends State<PhotoPage> {
                               tooltip: 'Закрыть',
                               color: Colors.white,
                               onPressed: () => Navigator.pop(context),
-                              icon: const Icon(Icons.arrow_back_rounded),
+                              icon: const Icon(Ic.left),
                             ),
                             const SizedBox(width: 4),
                             Expanded(
@@ -286,13 +287,13 @@ class _PhotoBar extends StatelessWidget {
                       TextButton.icon(
                         onPressed: () =>
                             unawaited(forwardMessage(context, event)),
-                        icon: const Icon(Icons.shortcut_rounded),
+                        icon: const Icon(Ic.forward),
                         label: const Text('Переслать'),
                       ),
                       TextButton.icon(
                         onPressed: () =>
                             unawaited(saveToGallery(context, [event])),
-                        icon: const Icon(Icons.download_rounded),
+                        icon: const Icon(Ic.download),
                         label: const Text('Сохранить'),
                       ),
                     ],
@@ -320,12 +321,12 @@ class SendingMark extends StatelessWidget {
       builder: (sheet) => SheetBody(
         children: [
           ListTile(
-            leading: const Icon(Icons.close_rounded),
+            leading: const Icon(Ic.close),
             title: const Text('Отменить отправку'),
             onTap: () => Navigator.pop(sheet, true),
           ),
           ListTile(
-            leading: const Icon(Icons.arrow_upward_rounded),
+            leading: const Icon(Ic.send),
             title: const Text('Пусть отправляется'),
             onTap: () => Navigator.pop(sheet, false),
           ),
@@ -368,7 +369,7 @@ class SendingMark extends StatelessWidget {
                       : progress.sent / progress.total,
                 ),
               ),
-              const Icon(Icons.close_rounded, size: 22, color: Colors.white),
+              const Icon(Ic.close, size: 22, color: Colors.white),
             ],
           ),
         ),
@@ -425,11 +426,7 @@ class _PhotoState extends State<Photo> {
           return Center(
             child: TextButton.icon(
               onPressed: () => setState(() => _bytes = _load(asked: true)),
-              icon: Icon(
-                snapshot.error is _OnHold
-                    ? Icons.download_rounded
-                    : Icons.refresh_rounded,
-              ),
+              icon: Icon(snapshot.error is _OnHold ? Ic.download : Ic.refresh),
               label: Text(
                 snapshot.error is _OnHold ? 'Показать' : 'Загрузить ещё раз',
               ),
@@ -445,7 +442,7 @@ class _PhotoState extends State<Photo> {
           gaplessPlayback: true,
           semanticLabel: 'Фото',
           errorBuilder: (_, _, _) =>
-              const Center(child: Icon(Icons.broken_image_outlined, size: 40)),
+              const Center(child: Icon(Ic.brokenImage, size: 40)),
         );
       },
     );

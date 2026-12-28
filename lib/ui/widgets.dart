@@ -50,13 +50,13 @@ class Avatar extends StatelessWidget {
   });
 
   static const _tones = [
-    (Color(0xFFFF885E), Color(0xFFFF516A)),
-    (Color(0xFFFFC55C), Color(0xFFF79A3E)),
-    (Color(0xFF82A9FF), Color(0xFF665FFF)),
-    (Color(0xFF8FD66B), Color(0xFF3DB757)),
-    (Color(0xFF4FE0C8), Color(0xFF1EB3A3)),
-    (Color(0xFF62CBFA), Color(0xFF2A8FEB)),
-    (Color(0xFFE09AF3), Color(0xFFC455DE)),
+    (Color(0xFFB4A2FF), Color(0xFF6D5BEE)),
+    (Color(0xFFFFB3A7), Color(0xFFF0647F)),
+    (Color(0xFFFFD48A), Color(0xFFF08A4B)),
+    (Color(0xFF9BE8CF), Color(0xFF26A58F)),
+    (Color(0xFFA0D8FF), Color(0xFF4185EA)),
+    (Color(0xFFF2B0EC), Color(0xFFB557D6)),
+    (Color(0xFFB3C3E8), Color(0xFF6679B5)),
   ];
 
   /// Цвет человека: кружок с буквой и шапка его карточки.
@@ -86,8 +86,8 @@ class Avatar extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
           colors: [tone.$1, tone.$2],
         ),
       ),
@@ -182,7 +182,7 @@ String preview(Event event) {
         'Реакция $emoji',
       _ => 'Реакция',
     },
-    CallEvents.join => 'Звонок',
+    CallEvents.join || CallEvents.move => 'Звонок',
     _ => '',
   };
 }
@@ -240,7 +240,10 @@ bool callMissed(Event event) =>
     const ['missed', 'busy'].contains(event.content['reason']);
 
 String callSummary(Event event) {
-  final what = event.content['video'] == true ? 'Видеозвонок' : 'Звонок';
+  final video = event.content['video'] == true;
+  final what = event.content['group'] == true
+      ? 'Групповой звонок'
+      : (video ? 'Видеозвонок' : 'Звонок');
   final seconds = event.content.tryGet<int>('seconds') ?? 0;
   return switch (event.content['reason']) {
     'missed' when callIsMine(event) ?? true => '$what, нет ответа',

@@ -5,6 +5,7 @@ import '../session.dart';
 import 'chat.dart';
 import 'glass.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// Выбор родных: один человек открывает личный чат, несколько собирают группу.
 class PeoplePage extends StatefulWidget {
@@ -149,7 +150,7 @@ class _PeoplePageState extends State<PeoplePage> {
                   : IconButton(
                       tooltip: 'Найти',
                       onPressed: _find,
-                      icon: const Icon(Icons.search_rounded),
+                      icon: const Icon(Ic.search),
                     ),
             ),
           ),
@@ -201,7 +202,7 @@ class _PeoplePageState extends State<PeoplePage> {
                 margin: const EdgeInsets.fromLTRB(16, 8, 16, 14),
                 children: [
                   GroupRow(
-                    icon: Icons.group_add_rounded,
+                    icon: Ic.groupAdd,
                     title: 'Создать группу',
                     onTap: () => setState(() => _group = true),
                   ),

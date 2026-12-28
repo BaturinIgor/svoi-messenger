@@ -10,6 +10,7 @@ import '../prefs.dart';
 import '../session.dart';
 import 'glass.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// Одноразовые приглашения. Видны только тому, кто следит за сервером.
 class InvitesPage extends StatefulWidget {
@@ -189,14 +190,14 @@ class _InvitesPageState extends State<InvitesPage> {
                       IconButton(
                         tooltip: 'Скопировать',
                         onPressed: () => _copy(invite),
-                        icon: const Icon(Icons.copy_rounded),
+                        icon: const Icon(Ic.copy),
                       ),
                       IconButton(
                         tooltip: 'Отозвать',
                         onPressed: _busy
                             ? null
                             : () => unawaited(_revoke(invite)),
-                        icon: const Icon(Icons.delete_outline_rounded),
+                        icon: const Icon(Ic.trash),
                       ),
                     ],
                   ),

@@ -10,6 +10,7 @@ import '../session.dart';
 import 'scene.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 class WelcomePage extends StatelessWidget {
   const WelcomePage({super.key});
@@ -437,9 +438,7 @@ class _PasswordFieldState extends State<PasswordField> {
       suffixIcon: IconButton(
         tooltip: _hidden ? 'Показать пароль' : 'Скрыть пароль',
         onPressed: () => setState(() => _hidden = !_hidden),
-        icon: Icon(
-          _hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-        ),
+        icon: Icon(_hidden ? Ic.eye : Ic.eyeOff),
       ),
     ),
   );
@@ -547,7 +546,7 @@ class RecoveryKeyCard extends StatelessWidget {
           await Media.copySecret(recoveryKey);
           if (context.mounted) showMessage(context, 'Ключ скопирован');
         },
-        icon: const Icon(Icons.copy_rounded),
+        icon: const Icon(Ic.copy),
         label: const Text('Скопировать'),
       ),
       if (!kIsWeb)
@@ -557,7 +556,7 @@ class RecoveryKeyCard extends StatelessWidget {
               ShareParams(text: 'Ключ восстановления «Свои»:\n$recoveryKey'),
             ),
           ),
-          icon: const Icon(Icons.ios_share_rounded),
+          icon: const Icon(Ic.share),
           label: const Text('Сохранить в заметки или файл'),
         ),
     ],
@@ -795,7 +794,7 @@ class _Kicked extends StatelessWidget {
           IconButton(
             tooltip: 'Скрыть',
             onPressed: Session.instance.forgetKicked,
-            icon: const Icon(Icons.close_rounded, color: Color(0xFF0B1130)),
+            icon: const Icon(Ic.close, color: Color(0xFF0B1130)),
           ),
         ],
       ),

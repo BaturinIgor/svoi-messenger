@@ -6,6 +6,7 @@ import '../calls.dart';
 import '../lock.dart';
 import 'scene.dart';
 import 'theme.dart';
+import 'icons.dart';
 
 /// Закрывает приложение, но не звонок: ответить можно и на заблокированном.
 class LockLayer extends StatelessWidget {
@@ -75,7 +76,7 @@ class _LockPageState extends State<_LockPage> {
             padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
             child: Column(
               children: [
-                const Icon(Icons.lock_rounded, size: 44, color: Colors.white),
+                const Icon(Ic.lock, size: 44, color: Colors.white),
                 const SizedBox(height: 16),
                 const Text(
                   'Это вы?',

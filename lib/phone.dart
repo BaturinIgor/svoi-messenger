@@ -10,7 +10,6 @@ import 'package:matrix/matrix.dart';
 import 'personal.dart';
 import 'calls.dart';
 import 'lock.dart';
-import 'ui/widgets.dart' show roomTitle;
 import 'prefs.dart';
 import 'session.dart';
 
@@ -317,12 +316,12 @@ class Phone {
 
   /// Будит закрытые телефоны собеседников. Обычный вызов уже ушёл в чат,
   /// поэтому неудача здесь звонку не мешает.
-  Future<void> ring(ActiveCall call) => _try(
+  Future<void> ring(ActiveCall call, Room room) => _try(
     () => _post('ring', {
-      'room_id': call.room.id,
+      'room_id': room.id,
       'call_id': call.id,
       'video': call.video,
-      if (!call.room.personal) 'name': call.room.getLocalizedDisplayname(),
+      if (!room.personal) 'name': room.getLocalizedDisplayname(),
     }),
   );
 
@@ -414,7 +413,7 @@ class Phone {
 
   Map<String, Object?> _about(ActiveCall call) => {
     'id': call.id,
-    'name': roomTitle(call.room),
+    'name': call.title,
     'video': call.video,
   };
 

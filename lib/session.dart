@@ -913,7 +913,83 @@ class Session extends ChangeNotifier {
         room,
   ];
 
+  /// Временные комнаты групповых звонков. В списках их быть не должно: там
+  /// сошлись бы люди из разных семей.
+  static const _hallType = 'ru.svoi.hall';
+  final _halls = <String>{};
+
+  bool _isHall(Room room) =>
+      _halls.contains(room.id) ||
+      room.getState(EventTypes.RoomCreate)?.content['type'] == _hallType;
+
+  Future<String> openHall() async {
+    final id = await client.createRoom(
+      preset: CreateRoomPreset.publicChat,
+      creationContent: const {'type': _hallType, 'm.federate': false},
+      initialState: [
+        StateEvent(
+          type: EventTypes.HistoryVisibility,
+          content: const {'history_visibility': 'joined'},
+        ),
+      ],
+    );
+    _halls.add(id);
+    return id;
+  }
+
+  /// Номер комнаты приходит в зашифрованном вызове, угадать его нельзя.
+  Future<void> enterHall(String id) async {
+    if (!_halls.add(id)) return;
+    try {
+      await client.joinRoomById(RoomId(id));
+    } catch (_) {
+      _halls.remove(id);
+      rethrow;
+    }
+  }
+
+  Future<void> leaveHall(String id) async {
+    try {
+      await client.leaveRoom(RoomId(id));
+      await client.forgetRoom(RoomId(id));
+    } catch (e) {
+      Logs().w('Комната звонка не закрылась', e);
+    }
+  }
+
+  /// Приложение могли закрыть посреди звонка: комнаты прошлых звонков больше
+  /// не нужны.
+  void _sweepHalls() {
+    for (final room in client.rooms.toList()) {
+      if (room.membership != Membership.join || _halls.contains(room.id)) {
+        continue;
+      }
+      final made = room.getState(EventTypes.RoomCreate);
+      if (made is! Event || made.content['type'] != _hallType) continue;
+      // Свежая комната может быть нужна: по ней сейчас говорит второй телефон
+      // этого же человека.
+      if (Net.now().difference(made.originServerTs).inHours >= 12) {
+        _halls.add(room.id);
+        unawaited(leaveHall(room.id));
+      }
+    }
+  }
+
+  /// Личный чат с этим человеком, если он есть.
+  Room? chatWith(String userId) =>
+      chats.where((r) => r.personal && r.peer == userId).firstOrNull;
+
+  Future<String> myName() async {
+    try {
+      final me = await client.fetchOwnProfile();
+      return me.displayName ?? client.userID!.localpart;
+    } catch (_) {
+      return client.userID!.localpart;
+    }
+  }
+
   bool _isService(Room room) {
+    if (_isHall(room)) return true;
     bool service(String? id) => id != null && UserId(id).localpart == 'conduit';
     return service(room.peer) ||
         service(room.getState(EventTypes.RoomCreate)?.senderId);
@@ -940,6 +1016,7 @@ class Session extends ChangeNotifier {
       });
     }
     _healPairs();
+    _sweepHalls();
   }
 
   /// Вход в чаты строго по одному. Список личных чатов на сервере один и
@@ -1004,20 +1081,23 @@ class Session extends ChangeNotifier {
   /// Кого человек может выбрать. Тот, кто следит за сервером, видит всех.
   /// Остальные видят только тех, с кем уже есть общий чат: нового человека
   /// находят по логину, см. [findByLogin].
-  Future<List<Profile>> people() async {
+  ///
+  /// [everyone]: нужен ли администратору весь сервер. Там живёт не одна семья,
+  /// поэтому в списке родных ему чужие ни к чему.
+  Future<List<Profile>> people({bool everyone = true}) async {
     try {
-      return await _loadPeople();
+      return await _loadPeople(everyone);
     } catch (e, s) {
       Logs().w('Список людей не загрузился', e, s);
       rethrow;
     }
   }
 
-  Future<List<Profile>> _loadPeople() async {
+  Future<List<Profile>> _loadPeople(bool everyone) async {
     await _adminChecked;
     final ids = <String>{};
     for (final room in client.rooms) {
-      if (room.membership != Membership.join) continue;
+      if (room.membership != Membership.join || _isService(room)) continue;
       if (room.peer case final peer?) {
         ids.add(peer);
         continue;
@@ -1032,7 +1112,8 @@ class Session extends ChangeNotifier {
         ids.addAll([for (final user in room.getParticipants(inside)) user.id]);
       }
     }
-    if (isAdmin) {
+    final near = {...ids};
+    if (everyone && isAdmin) {
       try {
         final answer = await _admin(
           'GET',
@@ -1055,10 +1136,15 @@ class Session extends ChangeNotifier {
     final found = await Future.wait([
       for (final id in ids) client.getProfileFromUserId(UserId(id)),
     ]);
-    return _people = found
-      ..sort(
-        (a, b) => nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase()),
-      );
+    found.sort(
+      (a, b) => nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase()),
+    );
+    // Запоминаются только знакомые: из этого списка берут поиск и «Родные».
+    _people = [
+      for (final p in found)
+        if (near.contains(p.userId)) p,
+    ];
+    return found;
   }
 
   /// Человек по точному логину. null, если такого на сервере нет.
@@ -1227,7 +1313,7 @@ class Session extends ChangeNotifier {
 
   /// Разовый пропуск в звонок. Сервер выдаёт его только участникам чата.
   Future<({String url, String token})> callAccess(
-    Room room,
+    String roomId,
     String callId,
   ) async {
     final transports = await client.request(
@@ -1245,7 +1331,7 @@ class Session extends ChangeNotifier {
       contentType: 'application/json',
       data: jsonEncode({
         'url': url,
-        'room_id': room.id,
+        'room_id': roomId,
         'slot_id': 'svoi#$callId',
         'member_id': client.generateUniqueTransactionId(),
       }),

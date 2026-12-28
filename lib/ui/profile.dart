@@ -14,6 +14,7 @@ import 'glass.dart';
 import 'theme.dart';
 import 'welcome.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -185,7 +186,7 @@ class _ProfilePageState extends State<ProfilePage> {
     builder: (sheet) => SheetBody(
       children: [
         ListTile(
-          leading: const Icon(Icons.photo_camera_rounded),
+          leading: const Icon(Ic.camera),
           title: const Text('Сменить фото'),
           onTap: () {
             Navigator.pop(sheet);
@@ -193,7 +194,7 @@ class _ProfilePageState extends State<ProfilePage> {
           },
         ),
         ListTile(
-          leading: const Icon(Icons.edit_rounded),
+          leading: const Icon(Ic.edit),
           title: const Text('Сменить имя'),
           onTap: () {
             Navigator.pop(sheet);
@@ -291,10 +292,10 @@ class _ProfilePageState extends State<ProfilePage> {
                     Panel(
                       children: [
                         GroupRow(
-                          icon: Icons.person_add_alt_1_rounded,
+                          icon: Ic.invite,
                           color: coral,
                           title: 'Пригласить родных',
-                          trailing: const Icon(Icons.chevron_right_rounded),
+                          trailing: const Icon(Ic.next),
                           onTap: () => _open(const InvitesPage()),
                         ),
                       ],
@@ -302,7 +303,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   Panel(
                     children: [
                       GroupRow(
-                        icon: Icons.lock_rounded,
+                        icon: Ic.lock,
                         color: const Color(0xFF2FA84F),
                         title: 'Приватность и защита',
                         value: !AppLock.instance.available
@@ -313,20 +314,20 @@ class _ProfilePageState extends State<ProfilePage> {
                         onTap: () => _open(const SafetySettingsPage()),
                       ),
                       GroupRow(
-                        icon: Icons.notifications_rounded,
+                        icon: Ic.bell,
                         color: const Color(0xFFE5484D),
                         title: 'Уведомления и звуки',
                         onTap: () => _open(const NoticeSettingsPage()),
                       ),
                       if (key != null)
                         GroupRow(
-                          icon: Icons.key_rounded,
+                          icon: Ic.key,
                           color: const Color(0xFFE08600),
                           title: 'Ключ восстановления',
                           onTap: () => _showKey(key),
                         ),
                       GroupRow(
-                        icon: Icons.devices_rounded,
+                        icon: Ic.devices,
                         color: const Color(0xFF0E8FA8),
                         title: 'Мои телефоны',
                         onTap: () => _open(const DevicesPage()),
@@ -336,7 +337,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   Panel(
                     children: [
                       GroupRow(
-                        icon: Icons.brush_rounded,
+                        icon: Ic.brush,
                         title: 'Оформление',
                         value: switch (prefs.theme) {
                           ThemeMode.system => 'как в телефоне',
@@ -346,19 +347,19 @@ class _ProfilePageState extends State<ProfilePage> {
                         onTap: () => _open(const LookSettingsPage()),
                       ),
                       GroupRow(
-                        icon: Icons.chat_bubble_rounded,
+                        icon: Ic.chat,
                         color: const Color(0xFF2FA84F),
                         title: 'Переписка',
                         onTap: () => _open(const ChatSettingsPage()),
                       ),
                       GroupRow(
-                        icon: Icons.call_rounded,
+                        icon: Ic.call,
                         color: const Color(0xFF0E8FA8),
                         title: 'Настройки звонков',
                         onTap: () => _open(const CallSettingsPage()),
                       ),
                       GroupRow(
-                        icon: Icons.favorite_rounded,
+                        icon: Ic.heart,
                         color: const Color(0xFF9A4FE0),
                         title: 'Реакции',
                         value: prefs.quickReaction.isEmpty
@@ -371,19 +372,19 @@ class _ProfilePageState extends State<ProfilePage> {
                   Panel(
                     children: [
                       GroupRow(
-                        icon: Icons.support_rounded,
+                        icon: Ic.help,
                         color: const Color(0xFF63636B),
                         title: 'Помощь и отчёт',
                         onTap: () => _open(const HelpSettingsPage()),
                       ),
                       GroupRow(
-                        icon: Icons.restart_alt_rounded,
+                        icon: Ic.reset,
                         color: const Color(0xFF63636B),
                         title: 'Вернуть настройки как были',
                         onTap: () => unawaited(resetSettings(context)),
                       ),
                       GroupRow(
-                        icon: Icons.logout_rounded,
+                        icon: Ic.logout,
                         color: const Color(0xFF63636B),
                         title: 'Выйти',
                         ink: scheme.error,

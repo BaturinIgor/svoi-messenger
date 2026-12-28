@@ -4,6 +4,7 @@ import 'package:matrix/matrix.dart';
 import '../session.dart';
 import 'attachments.dart';
 import 'photo.dart';
+import 'icons.dart';
 
 /// Общий номер снимков, выбранных за один раз. Едет внутри шифрования.
 const albumKey = 'ru.svoi.album';
@@ -144,7 +145,7 @@ class Pictures extends StatelessWidget {
                     child: Padding(
                       padding: EdgeInsets.all(4),
                       child: Icon(
-                        Icons.schedule_rounded,
+                        Ic.clock,
                         size: 16,
                         color: Colors.white,
                         semanticLabel: 'Ещё отправляется',
@@ -157,7 +158,7 @@ class Pictures extends StatelessWidget {
               const ColoredBox(
                 color: Color(0x66000000),
                 child: Icon(
-                  Icons.refresh_rounded,
+                  Ic.refresh,
                   size: 34,
                   color: Colors.white,
                   semanticLabel: 'Не отправлено. Повторить',

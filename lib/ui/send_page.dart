@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../media.dart';
 import '../photos.dart';
 import 'theme.dart';
+import 'icons.dart';
 
 /// Файл из галереи, камеры или папки, ещё не прочитанный в память.
 typedef Picked = ({
@@ -86,7 +87,7 @@ class _SendPageState extends State<_SendPage> {
             IconButton(
               tooltip: 'Убрать',
               onPressed: () => _remove(_at),
-              icon: const Icon(Icons.delete_outline_rounded),
+              icon: const Icon(Ic.trash),
             ),
           ],
         ),
@@ -175,7 +176,7 @@ class _SendPageState extends State<_SendPage> {
                         files: _files,
                         caption: _caption.text.trim(),
                       )),
-                      icon: const Icon(Icons.arrow_upward_rounded),
+                      icon: const Icon(Ic.send),
                     ),
                   ],
                 ),
@@ -212,7 +213,7 @@ class _Look extends StatelessWidget {
           const ColoredBox(color: callNight),
         if (video)
           Icon(
-            Icons.play_circle_fill_rounded,
+            Ic.playCircle,
             size: small ? 24 : 64,
             color: Colors.white,
             semanticLabel: 'Видео',

@@ -1,22 +1,68 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../prefs.dart';
 import 'theme.dart';
+import 'icons.dart';
 
 /// Перелив своих сообщений. К углу, где стоит время, цвет темнеет: на светлом
 /// конце белые время и галочки терялись.
-LinearGradient shine(Color base) {
-  final hsl = HSLColor.fromColor(base);
-  return LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [
-      base,
-      hsl
-          .withHue((hsl.hue + 5) % 360)
-          .withLightness((hsl.lightness - .03).clamp(0, 1))
-          .toColor(),
-    ],
+LinearGradient shine(Color base) => LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: _flow(base),
+);
+
+List<Color> _flow(Color base) {
+  final i = Prefs.bubbles.indexOf(base);
+  return i < 0 ? [base, base] : Prefs.flows[i];
+}
+
+/// Свои сообщения окрашены одним переливом на весь экран: при прокрутке
+/// пузырь проплывает сквозь него и меняет оттенок.
+class Tide extends StatelessWidget {
+  final Color base;
+  final Widget child;
+  const Tide({super.key, required this.base, required this.child});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _TidePainter(
+      context,
+      _flow(base),
+      MediaQuery.sizeOf(context),
+      Scrollable.maybeOf(context)?.position,
+    ),
+    child: child,
   );
+}
+
+class _TidePainter extends CustomPainter {
+  final BuildContext context;
+  final List<Color> colors;
+  final Size screen;
+  final ScrollPosition? scroll;
+  _TidePainter(this.context, this.colors, this.screen, this.scroll)
+    : super(repaint: scroll);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached) return;
+    final at = box.localToGlobal(Offset.zero);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: colors,
+        ).createShader(Offset(0, -at.dy) & screen),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TidePainter old) =>
+      old.colors != colors || old.screen != screen || old.scroll != scroll;
 }
 
 /// Скруглённая карточка с несколькими строками: настройки, карточка человека.
@@ -35,7 +81,7 @@ class Panel extends StatelessWidget {
 
   static Color fill(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xFF1C1C1E)
+      ? const Color(0xFF181A24)
       : Colors.white;
 
   @override
@@ -62,18 +108,7 @@ class Panel extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (i, child) in children.indexed) ...[
-                  if (i > 0)
-                    Divider(
-                      height: .7,
-                      thickness: .7,
-                      indent: 16,
-                      color: scheme.outlineVariant,
-                    ),
-                  child,
-                ],
-              ],
+              children: [...children],
             ),
           ),
           if (note != null)
@@ -118,11 +153,11 @@ class GroupRow extends StatelessWidget {
     final big = MediaQuery.textScalerOf(context).scale(10) > 13;
     final under = subtitle ?? (big ? value : null);
     return ListTile(
-      minTileHeight: 52,
+      minTileHeight: 58,
       minVerticalPadding: 9,
       contentPadding: const EdgeInsets.only(left: 14, right: 14),
       horizontalTitleGap: 14,
-      minLeadingWidth: 30,
+      minLeadingWidth: 36,
       leading: icon == null ? null : RowIcon(icon!, color),
       title: Text(
         title,
@@ -158,13 +193,21 @@ class RowIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    width: 30,
-    height: 30,
+    width: 36,
+    height: 36,
     decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(8),
+      color: color.withValues(
+        alpha: Theme.of(context).brightness == Brightness.dark ? .24 : .13,
+      ),
+      borderRadius: BorderRadius.circular(12),
     ),
-    child: Icon(icon, size: 19, color: Colors.white),
+    child: Icon(
+      icon,
+      size: 21,
+      color: Theme.of(context).brightness == Brightness.dark
+          ? Color.lerp(color, Colors.white, .45)
+          : color,
+    ),
   );
 }
 
@@ -248,7 +291,9 @@ class GlassWord extends StatelessWidget {
 class GlassTabs extends StatelessWidget {
   final int index;
   final ValueChanged<int> onChanged;
-  final List<(IconData, String)> tabs;
+
+  /// Раздел: значок линией, он же залитый для открытого раздела, подпись.
+  final List<(IconData, IconData, String)> tabs;
 
   /// Сколько непрочитанного под значком раздела.
   final List<int> badges;
@@ -279,9 +324,16 @@ class GlassTabs extends StatelessWidget {
                   padding: const EdgeInsets.all(4),
                   child: Row(
                     children: [
-                      for (final (i, (icon, label)) in tabs.indexed)
+                      for (final (i, (line, full, label)) in tabs.indexed)
                         Expanded(
-                          child: _tab(context, scheme, scaler, i, icon, label),
+                          child: _tab(
+                            context,
+                            scheme,
+                            scaler,
+                            i,
+                            i == index ? full : line,
+                            label,
+                          ),
                         ),
                     ],
                   ),
@@ -297,7 +349,7 @@ class GlassTabs extends StatelessWidget {
                   tooltip: 'Найти чат',
                   onPressed: onSearch,
                   color: scheme.onSurface,
-                  icon: const Icon(Icons.search_rounded, size: 27),
+                  icon: const Icon(Ic.search, size: 27),
                 ),
               ),
             ),
@@ -315,7 +367,9 @@ class GlassTabs extends StatelessWidget {
     IconData icon,
     String label,
   ) {
-    final color = i == index ? chosenInk(scheme) : scheme.onSurface;
+    final color = i == index
+        ? chosenInk(scheme)
+        : scheme.onSurface.withValues(alpha: .72);
     return Semantics(
       button: true,
       selected: i == index,
@@ -355,7 +409,9 @@ class GlassTabs extends StatelessWidget {
                     textScaler: scaler,
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: i == index
+                          ? FontWeight.w600
+                          : FontWeight.w500,
                       letterSpacing: -.1,
                       color: color,
                     ),
@@ -364,6 +420,42 @@ class GlassTabs extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Круглая кнопка действия в строке: значок на бледной подложке.
+class SoftButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  const SoftButton(
+    this.icon, {
+    super.key,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+      icon: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: scheme.primary.withValues(
+            alpha: scheme.brightness == Brightness.dark ? .22 : .1,
+          ),
+        ),
+        child: SizedBox.square(
+          dimension: 40,
+          child: Icon(icon, size: 21, color: chosenInk(scheme)),
         ),
       ),
     );

@@ -9,6 +9,7 @@ import 'chat.dart';
 import 'info.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// Имя присылает сервер: в вопросе о доверии оно не должно ни растянуть
 /// строку, ни изобразить чужой логин переводом строки или невидимым знаком.
@@ -49,7 +50,7 @@ class _MembersListState extends State<MembersList> {
     final ids = {for (final user in inside) user.id};
     try {
       final others = [
-        for (final p in await Session.instance.people())
+        for (final p in await Session.instance.people(everyone: false))
           if (!ids.contains(p.userId)) p,
       ];
       if (!mounted) return;
@@ -146,7 +147,7 @@ class _MembersListState extends State<MembersList> {
                 contentPadding: const EdgeInsets.symmetric(horizontal: 20),
                 leading: const SizedBox.square(
                   dimension: 46,
-                  child: Icon(Icons.person_add_alt_1_rounded),
+                  child: Icon(Ic.invite),
                 ),
                 title: const Text('Добавить человека'),
                 onTap: () => _add(people),
@@ -179,9 +180,9 @@ class _MembersListState extends State<MembersList> {
                       ? IconButton(
                           tooltip: 'Убрать из группы',
                           onPressed: () => unawaited(_remove(user)),
-                          icon: const Icon(Icons.person_remove_outlined),
+                          icon: const Icon(Ic.removePerson),
                         )
-                      : const Icon(Icons.chevron_right_rounded),
+                      : const Icon(Ic.next),
                   onTap: () => _open(user),
                 ),
             const SizedBox(height: 8),
@@ -207,7 +208,7 @@ class _MembersListState extends State<MembersList> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.chat_bubble_rounded),
+                leading: const Icon(Ic.chat),
                 title: Text('Написать: $name'),
                 onTap: () async {
                   Navigator.of(sheet).pop();
@@ -226,7 +227,7 @@ class _MembersListState extends State<MembersList> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.verified_user_rounded),
+                leading: const Icon(Ic.verified),
                 title: const Text('Сверить код'),
                 onTap: () {
                   Navigator.of(sheet).pop();

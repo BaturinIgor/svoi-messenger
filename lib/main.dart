@@ -15,6 +15,7 @@ import 'prefs.dart';
 import 'session.dart';
 import 'stickers.dart';
 import 'trouble.dart';
+import 'ui/party.dart';
 import 'ui/call.dart';
 import 'ui/chat.dart';
 import 'ui/chats.dart';
@@ -160,7 +161,14 @@ class _SvoiAppState extends State<SvoiApp> {
           Prefs.instance.textScale,
         ),
       ),
-      child: CallLayer(child: LockLayer(child: child!)),
+      child: CallLayer(
+        onInvite: () => _navigator.currentState?.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const PartyPage(adding: true),
+          ),
+        ),
+        child: LockLayer(child: child!),
+      ),
     ),
     home: ListenableBuilder(
       listenable: Session.instance,
