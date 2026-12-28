@@ -7,6 +7,7 @@ import '../lock.dart';
 import '../phone.dart';
 import '../prefs.dart';
 import '../trouble.dart';
+import 'forward.dart';
 import 'scene.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -154,6 +155,12 @@ class SettingsPage extends StatelessWidget {
               },
               icon: const Icon(Icons.copy_rounded),
               label: const Text('Скопировать отчёт'),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              onPressed: () => unawaited(sendReport(context, troubleReport())),
+              icon: const Icon(Icons.send_rounded),
+              label: const Text('Отправить отчёт родному'),
             ),
           ],
         );

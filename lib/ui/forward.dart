@@ -50,8 +50,46 @@ Future<void> forwardMessage(
   }
 }
 
+/// Отчёт о неполадках одним касанием: выбрать родного, который следит за
+/// приложением. Уходит обычным зашифрованным сообщением.
+Future<void> sendReport(BuildContext context, String report) async {
+  final room = await showModalBottomSheet<Room>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => const _Targets(title: 'Кому отправить отчёт'),
+  );
+  if (room == null || !context.mounted) return;
+  try {
+    if (!(await Session.instance.guard.check(room, opened: true)).ok) {
+      if (context.mounted) {
+        showMessage(context, 'Сначала ответьте на вопрос внизу того чата');
+      }
+      return;
+    }
+    // Длинный журнал в одном сообщении сервер может не принять.
+    final text = report.length > 12000
+        ? '${report.substring(0, 12000)}\n…'
+        : report;
+    final sent = await room.sendTextEvent('Отчёт «Своих»\n\n$text');
+    if (context.mounted) {
+      showMessage(
+        context,
+        sent == null
+            ? 'Нет связи. Отправим, когда она появится'
+            : 'Отчёт отправлен: ${roomTitle(room)}',
+      );
+    }
+  } catch (e) {
+    Logs().w('Отчёт не отправился', e);
+    if (context.mounted) showMessage(context, 'Не получилось отправить отчёт');
+  }
+}
+
 class _Targets extends StatelessWidget {
-  const _Targets();
+  const _Targets({this.title = 'Кому переслать'});
+
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -64,10 +102,10 @@ class _Targets extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(
-                'Кому переслать',
+                title,
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
               ),
             ),

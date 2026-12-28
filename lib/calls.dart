@@ -139,10 +139,21 @@ class Calls extends ChangeNotifier {
   bool _muted = false;
 
   /// У кого-то из говорящих слабая связь.
-  bool weak = false;
+  bool get weak => weakMine || weakWho != null;
 
   /// Слабая связь именно у нас: тогда поможет выключить своё видео.
-  bool weakMine = false;
+  bool get weakMine => _poorMine || _strain >= 3;
+
+  /// Оценка сервера звонков: приходит с опозданием и только по потерям.
+  bool _poorMine = false;
+
+  /// Сколько замеров подряд голос опаздывал или терялся, и сколько подряд
+  /// связь была чистой. Свои замеры замечают беду раньше оценки сервера.
+  int _strain = 0;
+  int _calm = 0;
+
+  /// Связь держит полную картинку: проверено несколькими замерами.
+  bool _fullOk = false;
 
   /// У кого из собеседников слабая связь: в группе без имени эта надпись
   /// висела бы у всех, и каждый думал бы на свою сеть.
@@ -1058,28 +1069,14 @@ class Calls extends ChangeNotifier {
         }.contains(p?.connectionQuality);
         final mine = poor(media.localParticipant);
         final others = media.remoteParticipants.values.where(poor).toList();
-        final now = mine || others.isNotEmpty;
         final who = others.isEmpty
             ? null
             : others.length == 1
             ? nameOf(others.first)
             : '${nameOf(others.first)} и ещё ${others.length - 1}';
-        final changed = mine != weakMine || who != weakWho || now != weak;
-        if (mine != weakMine) {
-          weakMine = mine;
-          _tuneIncoming(call);
-          // В отчёт идёт только своя слабая связь: по чужой не понять, чья
-          // сеть подвела.
-          final since = _weakSince;
-          if (mine) {
-            _weakSince = DateTime.now();
-          } else if (since != null) {
-            _weakSeconds += DateTime.now().difference(since).inSeconds;
-            _weakSince = null;
-          }
-        }
+        final changed = mine != _poorMine || who != weakWho;
         weakWho = who;
-        weak = now;
+        _weakMineChanges(call, () => _poorMine = mine);
         if (changed) notifyListeners();
       });
     _watchScreen();
@@ -1307,6 +1304,26 @@ class Calls extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Своя слабая связь складывается из оценки сервера и своих замеров.
+  /// Возвращает, поменялся ли итог.
+  bool _weakMineChanges(ActiveCall call, void Function() change) {
+    final before = weakMine;
+    change();
+    final mine = weakMine;
+    if (mine == before) return false;
+    _tuneIncoming(call);
+    // В отчёт идёт только своя слабая связь: по чужой не понять, чья сеть
+    // подвела.
+    final since = _weakSince;
+    if (mine) {
+      _weakSince = DateTime.now();
+    } else if (since != null) {
+      _weakSeconds += DateTime.now().difference(since).inSeconds;
+      _weakSince = null;
+    }
+    return true;
+  }
+
   /// На мобильной сети и при слабой связи просим у сервера картинку полегче:
   /// облегчать только свою отправку мало, приём забивает канал так же.
   void _tuneIncoming(ActiveCall call) {
@@ -1340,7 +1357,9 @@ class Calls extends ChangeNotifier {
   bool _lightApplied = false;
 
   bool get _light {
-    if (weakMine || _slow) {
+    // Два плохих замера подряд уже облегчают картинку, подсказка на экране
+    // появляется после третьего.
+    if (weakMine || _slow || _strain >= 2) {
       _lightUntil = DateTime.now().add(const Duration(seconds: 20));
       return true;
     }
@@ -1351,9 +1370,14 @@ class Calls extends ChangeNotifier {
   /// При слабой связи легче становится и своя картинка: она занимает тот же
   /// канал, по которому уходит голос.
   Future<void> _tuneOutgoing(ActiveCall call) async {
-    const limit = 300 * 1000;
-    final want = _light;
-    if (!want && _fullRates.isEmpty) return;
+    // Три ступени: слабая связь, обычная и проверенная хорошая. Разговор
+    // начинается со средней: полная картинка на непроверенной сети копит
+    // очередь, и опаздывать начинает голос.
+    final cap = _light
+        ? 300 * 1000
+        : _fullOk
+        ? null
+        : 800 * 1000;
     final sender = call
         .media
         ?.localParticipant
@@ -1366,18 +1390,17 @@ class Calls extends ChangeNotifier {
       final params = sender.parameters;
       var changed = false;
       for (final layer in params.encodings ?? const []) {
-        final id = layer.rid ?? '';
-        final now = layer.maxBitrate;
-        if (want && (now == null || now > limit)) {
-          _fullRates[id] = now;
-          layer.maxBitrate = limit;
-          changed = true;
-        } else if (!want && _fullRates.containsKey(id)) {
-          layer.maxBitrate = _fullRates[id];
+        // Маленький добавочный слой и так легче потолка: его не трогаем.
+        final full = _fullRates.putIfAbsent(
+          layer.rid ?? '',
+          () => layer.maxBitrate,
+        );
+        final want = cap == null || (full != null && full <= cap) ? full : cap;
+        if (layer.maxBitrate != want) {
+          layer.maxBitrate = want;
           changed = true;
         }
       }
-      if (!want) _fullRates.clear();
       if (changed) await sender.setParameters(params);
     } catch (e) {
       Logs().v('Своя картинка не облегчилась', e);
@@ -1392,6 +1415,8 @@ class Calls extends ChangeNotifier {
     _fullRates.clear();
     _lightUntil = null;
     _lightApplied = false;
+    _strain = _calm = 0;
+    _fullOk = false;
     Future<void> once() async {
       final media = call.media;
       if (current != call || media == null) return;
@@ -1404,7 +1429,35 @@ class Calls extends ChangeNotifier {
       if (current != call) return;
       _judgeSound(call, stats);
       _slow = stats.path.startsWith('tcp') || stats.path.contains('relay');
+      // Запас звука больше четверти секунды слышен как опоздание голоса.
+      final delay = stats.audioDelayMs ?? 0;
+      final rtt = stats.rttMs ?? 0;
+      final bad =
+          delay > 250 ||
+          rtt > 500 ||
+          stats.lossUp > .08 ||
+          stats.lossDown > .08;
+      final clean =
+          delay < 150 &&
+          rtt < 200 &&
+          stats.lossUp < .02 &&
+          stats.lossDown < .02 &&
+          stats.limit != 'bandwidth';
+      final shown = _weakMineChanges(
+        call,
+        () => _strain = bad ? _strain + 1 : 0,
+      );
+      _calm = clean ? _calm + 1 : 0;
       final light = _light;
+      // Полную картинку получает только Wi-Fi, который её держит; после
+      // слабой связи она возвращается заново проверенной.
+      if (light) {
+        _fullOk = false;
+        _calm = 0;
+      } else if (!_cellular && _calm >= 2) {
+        _fullOk = true;
+      }
+      if (shown) notifyListeners();
       // На узком канале и файлы идут медленнее, даже по Wi-Fi.
       Net.callOnCellular = _cellular || light;
       if (light != _lightApplied) {
@@ -1606,7 +1659,8 @@ class Calls extends ChangeNotifier {
     _ringTimer?.cancel();
     _lostTimer?.cancel();
     _names.clear();
-    _muted = weak = weakMine = false;
+    _muted = _poorMine = false;
+    _strain = _calm = 0;
     weakWho = null;
     minimized = false;
     banner = null;
