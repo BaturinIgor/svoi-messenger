@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../media.dart';
+import '../net.dart';
 import '../photos.dart';
 import '../voice.dart';
 import 'photo.dart';
@@ -532,6 +533,22 @@ class _Loading extends StatelessWidget {
             style: const TextStyle(fontSize: 16, color: Colors.white),
           ),
         ],
+        // Без этих слов медленная загрузка посреди разговора выглядит
+        // поломкой.
+        ValueListenableBuilder(
+          valueListenable: Net.inCall,
+          builder: (context, talking, _) => talking
+              ? const Padding(
+                  padding: EdgeInsets.fromLTRB(24, 10, 24, 0),
+                  child: Text(
+                    'Идёт звонок: файл загружается медленнее, чтобы не '
+                    'мешать голосу',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 14, color: Colors.white),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
       ],
     ),
   );

@@ -81,7 +81,14 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _showKey(String key) async {
-    if (!await AppLock.instance.confirmIfEnabled('Показать ключ')) return;
+    if (!await AppLock.instance.confirmIfEnabled(
+      'Показать ключ',
+      onProblem: (text) {
+        if (mounted) showMessage(context, text);
+      },
+    )) {
+      return;
+    }
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,

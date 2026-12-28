@@ -31,14 +31,23 @@ class Net extends http.BaseClient {
 
   static final _progress = <String, ValueNotifier<Progress?>>{};
 
-  /// Идёт разговор. Файлы в это время идут не быстрее [_callPace]: на узком
+  /// Идёт разговор. Файлы в это время идут не быстрее заданного темпа: на узком
   /// канале они забирали бы его у голоса, и звук опаздывал бы.
   static final inCall = ValueNotifier(false);
-  static const _callPace = 32 * 1024;
+  static const _callPace = 48 * 1024;
+  static const _callPaceWifi = 256 * 1024;
+
+  /// Разговор идёт через мобильную сеть: там канал уже, и темп ниже.
+  static bool callOnCellular = true;
 
   /// Сколько подождать после куска такого размера, чтобы уложиться в темп.
-  static Duration _breath(int bytes) =>
-      Duration(milliseconds: bytes * 1000 ~/ _callPace);
+  /// Темп общий: несколько файлов сразу делят его между собой.
+  static Duration _breath(int bytes) {
+    final pace = callOnCellular ? _callPace : _callPaceWifi;
+    return Duration(
+      milliseconds: bytes * 1000 * max(1, _active.length) ~/ pace,
+    );
+  }
 
   static Stream<List<int>> _paced(Stream<List<int>> body) async* {
     await for (final piece in body) {

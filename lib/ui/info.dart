@@ -148,7 +148,14 @@ class _InfoPageState extends State<InfoPage> {
     if (sure != true || !mounted) return;
     // Открытый на минуту телефон администратора не должен выдавать чужие
     // пароли: спрашиваем хозяина так же, как перед показом ключа.
-    if (!await AppLock.instance.confirmIfEnabled('Сбросить пароль')) return;
+    if (!await AppLock.instance.confirmIfEnabled(
+      'Сбросить пароль',
+      onProblem: (text) {
+        if (mounted) showMessage(context, text);
+      },
+    )) {
+      return;
+    }
     if (!mounted) return;
     await _do(() async {
       final fresh = await Session.instance.resetPassword(person);

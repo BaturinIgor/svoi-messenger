@@ -119,6 +119,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               (sync.rooms?.join?[room.id]?.timeline?.events?.any(
                     (e) => e.type == EventTypes.RoomMember,
                   ) ??
+                  false) ||
+              // Вступление бывает и не в ленте, а в блоке состояния.
+              (sync.rooms?.join?[room.id]?.state?.any(
+                    (e) => e.type == EventTypes.RoomMember,
+                  ) ??
                   false),
         )
         .listen((_) => unawaited(_check()));
@@ -2335,10 +2340,10 @@ class _Bubble extends StatelessWidget {
                         _Pill(child: meta),
                       ],
                     ] else
-                      Wrap(
-                        alignment: WrapAlignment.end,
-                        crossAxisAlignment: WrapCrossAlignment.end,
-                        spacing: 10,
+                      // Время стоит в конце последней строки, как в привычных
+                      // мессенджерах: отдельная строка под него делала каждый
+                      // длинный пузырь выше.
+                      Stack(
                         children: [
                           _Words(
                             plain ? body : preview(event),
@@ -2348,8 +2353,9 @@ class _Bubble extends StatelessWidget {
                               height: 1.35,
                               color: plain ? text : muted,
                             ),
+                            tail: meta,
                           ),
-                          meta,
+                          Positioned(right: 0, bottom: 0, child: meta),
                         ],
                       ),
                     if (reactions.isNotEmpty && plain)
@@ -2407,7 +2413,15 @@ class _Words extends StatefulWidget {
   final String text;
   final bool links;
   final TextStyle style;
-  const _Words(this.text, {required this.links, required this.style});
+
+  /// Что встанет поверх конца последней строки: под него оставляем место.
+  final Widget? tail;
+  const _Words(
+    this.text, {
+    required this.links,
+    required this.style,
+    this.tail,
+  });
 
   @override
   State<_Words> createState() => _WordsState();
@@ -2472,6 +2486,19 @@ class _WordsState extends State<_Words> {
                     decoration: TextDecoration.underline,
                     decorationColor: widget.style.color,
                   ),
+          ),
+        if (widget.tail case final tail?)
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: ExcludeSemantics(
+              child: Opacity(
+                opacity: 0,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 10),
+                  child: tail,
+                ),
+              ),
+            ),
           ),
       ],
     ),

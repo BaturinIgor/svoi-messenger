@@ -864,11 +864,13 @@ class Calls extends ChangeNotifier {
     await keys.setSharedKey(call.key);
     final group = !call.room.personal;
     final cellular = _cellular = await onCellular();
+    Net.callOnCellular = cellular;
     // Wi-Fi может пропасть посреди разговора: приём облегчается и тогда.
     unawaited(_netWatch?.cancel());
     _netWatch = cellularChanges().listen((now) {
       if (now == _cellular || current != call) return;
       _cellular = now;
+      Net.callOnCellular = now;
       _tuneIncoming(call);
     });
     if (current != call) return;
@@ -1162,16 +1164,23 @@ class Calls extends ChangeNotifier {
     );
     final micOn =
         !_muted && (media.localParticipant?.isMicrophoneEnabled() ?? false);
-    _deaf = expected && (stats.audioIn == 0 || _cryptoBroken) ? _deaf + 1 : 0;
+    final engine = Phone.ios ? lk.AudioManager.instance.audioEngineState : null;
+    // Пакеты приходят и тогда, когда телефон их не воспроизводит: смотрим и
+    // на то, что дошло до динамика.
+    final silent =
+        stats.audioIn == 0 ||
+        _cryptoBroken ||
+        (stats.everPlayed && stats.audioPlayed == 0) ||
+        (engine != null && !engine.isPlayoutEnabled);
+    _deaf = expected && silent ? _deaf + 1 : 0;
     _mute = micOn && stats.audioOut == 0 ? _mute + 1 : 0;
-    if (Phone.ios) {
-      final engine = lk.AudioManager.instance.audioEngineState;
-      if (expected && !engine.isPlayoutEnabled) {
-        unawaited(_takeSound?.call('динамик молчал'));
-      }
-      if (micOn && !engine.isRecordingEnabled) {
-        unawaited(_takeSound?.call('микрофон молчал'));
-      }
+    if (engine != null) {
+      // Одна попытка на замер: их всего три.
+      final why = [
+        if (expected && !engine.isPlayoutEnabled) 'динамик молчал',
+        if (micOn && !engine.isRecordingEnabled) 'микрофон молчал',
+      ].join(', ');
+      if (why.isNotEmpty) unawaited(_takeSound?.call(why));
     }
     // Микрофон включён, а звук не уходит: один раз включаем его заново.
     if (_mute == 2 && !_micKicked) {

@@ -135,10 +135,19 @@ class Guard extends ChangeNotifier {
   /// Можно ли писать, не дожидаясь новой проверки. Ключи всё равно получат
   /// только закреплённые люди, поэтому проверка здесь для человека, а не для
   /// защиты.
-  bool ready(Room room) =>
-      room.encrypted &&
-      (_rooms[room.id]?.ok ?? true) &&
-      _book.isOpened(room.id);
+  bool ready(Room room) {
+    if (!room.encrypted ||
+        !(_rooms[room.id]?.ok ?? true) ||
+        !_book.isOpened(room.id)) {
+      return false;
+    }
+    // Вступление могло прийти так, что новой проверки ещё не было: тогда
+    // сначала проверка, потом отправка.
+    final here = room
+        .getParticipants([Membership.join, Membership.invite])
+        .map((user) => user.id);
+    return !_book.hasStrangers(room.id, here);
+  }
 
   /// Последний итог проверки, для показа на экране.
   RoomTrust? of(Room room) => _rooms[room.id];

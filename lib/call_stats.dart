@@ -80,6 +80,11 @@ class CallStats {
   int audioIn = 0;
   int audioOut = 0;
 
+  /// Сколько звука дошло до динамика за замер. Пакеты могут приходить и
+  /// тогда, когда телефон ничего не воспроизводит.
+  int audioPlayed = 0;
+  bool everPlayed = false;
+
   final _last = <String, num>{};
   DateTime? _at;
 
@@ -194,6 +199,8 @@ class CallStats {
     if (total > 0) patched = (concealed / total).clamp(0, 1).toDouble();
     audioIn = arrived.toInt();
     audioOut = spoken.toInt();
+    audioPlayed = emitted.toInt();
+    if (audioPlayed > 0) everPlayed = true;
     samples++;
   }
 

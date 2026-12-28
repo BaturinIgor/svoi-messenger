@@ -142,6 +142,12 @@ class TrustBook {
   /// Всем ли в чате уже можно отдавать ключи сообщений.
   /// В личном чате собеседник без ключа ещё не закончил регистрацию: прочитать
   /// он не сможет, поэтому ключ сначала спрашивают у сервера.
+  /// Есть ли среди [people] те, кого в этом чате ещё не проверяли.
+  bool hasStrangers(String roomId, Iterable<String> people) {
+    final known = _rooms[roomId];
+    return known == null || people.any((p) => !known.contains(p));
+  }
+
   bool isOpened(String roomId) {
     final people = _rooms[roomId];
     return people != null &&

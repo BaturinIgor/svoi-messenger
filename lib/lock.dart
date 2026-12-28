@@ -98,8 +98,16 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Просит подтвердить, что телефон в руках хозяина. Если блокировка
   /// выключена, спрашивать нечего.
-  Future<bool> confirmIfEnabled(String reason) async =>
-      !enabled || await confirm(reason);
+  /// [onProblem]: проверка не прошла не по воле человека. Без слов об этом
+  /// кнопка выглядела бы сломанной.
+  Future<bool> confirmIfEnabled(
+    String reason, {
+    void Function(String problem)? onProblem,
+  }) async {
+    if (!enabled || await confirm(reason)) return true;
+    if (problem case final text?) onProblem?.call(text);
+    return false;
+  }
 
   Future<bool> confirm(String reason) async {
     if (await _ask(reason)) return true;
