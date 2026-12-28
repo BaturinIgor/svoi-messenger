@@ -13,6 +13,7 @@ import 'package:matrix/matrix.dart';
 import 'package:mime/mime.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../emoji.dart';
 import '../personal.dart';
 import '../calls.dart';
 import '../guard.dart';
@@ -34,6 +35,7 @@ import 'info.dart';
 import 'pictures.dart';
 import 'scene.dart';
 import 'send_page.dart';
+import 'glass.dart';
 import 'theme.dart';
 import 'trust.dart';
 import 'widgets.dart';
@@ -646,6 +648,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  /// Эмодзи встаёт туда, где стоит курсор, а не всегда в конец.
+  void _typeEmoji(String emoji) {
+    final value = _input.value;
+    final at = value.selection.isValid
+        ? value.selection
+        : TextSelection.collapsed(offset: value.text.length);
+    _input.value = TextEditingValue(
+      text: value.text.replaceRange(at.start, at.end, emoji),
+      selection: TextSelection.collapsed(offset: at.start + emoji.length),
+    );
+  }
+
   void _pickSticker() {
     _focus.unfocus();
     showModalBottomSheet<void>(
@@ -653,6 +667,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (sheet) => _StickerSheet(
+        onEmoji: _typeEmoji,
         onPick: (id) {
           Navigator.pop(sheet);
           unawaited(_sendSticker(id));
@@ -2338,6 +2353,8 @@ class _Bubble extends StatelessWidget {
                 : mine
                 ? colors.mine
                 : colors.theirs,
+            // Свои сообщения с лёгким переливом: плоская заливка на
+            // стеклянном фоне выглядит наклейкой.
             // Белый входящий пузырь на светлом фоне держит край лёгкой
             // тенью, иначе короткие сообщения сливаются с фоном.
             elevation: bare || mine ? 0 : .6,
@@ -2350,220 +2367,225 @@ class _Bubble extends StatelessWidget {
               bottomRight: Radius.circular(mine ? (last ? 5 : 8) : 22),
             ),
             clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onLongPress: plain ? () => onLongPress(event) : null,
-              onDoubleTap: plain && !picture && event.status.isSynced
-                  ? () => onReact(Prefs.instance.quickReaction)
-                  : null,
-              onTap: (failed || waiting) && !picture
-                  ? () => onRetry(event)
-                  : null,
-              child: Padding(
-                padding: bare
-                    ? const EdgeInsets.symmetric(vertical: 4)
-                    : picture
-                    ? EdgeInsets.zero
-                    : const EdgeInsets.fromLTRB(14, 9, 12, 8),
-                child: Column(
-                  crossAxisAlignment: bare && mine
-                      ? CrossAxisAlignment.end
-                      : CrossAxisAlignment.start,
-                  children: [
-                    if (showName && !mine && !joined)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          picture ? 14 : 0,
-                          picture ? 8 : 0,
-                          8,
-                          picture ? 6 : 3,
-                        ),
-                        child: Text(
-                          sender,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: personColor(context, event.senderId),
+            child: Ink(
+              decoration: BoxDecoration(
+                gradient: mine && !bare ? shine(colors.mine) : null,
+              ),
+              child: InkWell(
+                onLongPress: plain ? () => onLongPress(event) : null,
+                onDoubleTap: plain && !picture && event.status.isSynced
+                    ? () => onReact(Prefs.instance.quickReaction)
+                    : null,
+                onTap: (failed || waiting) && !picture
+                    ? () => onRetry(event)
+                    : null,
+                child: Padding(
+                  padding: bare
+                      ? const EdgeInsets.symmetric(vertical: 4)
+                      : picture
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.fromLTRB(14, 9, 12, 8),
+                  child: Column(
+                    crossAxisAlignment: bare && mine
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.start,
+                    children: [
+                      if (showName && !mine && !joined)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            picture ? 14 : 0,
+                            picture ? 8 : 0,
+                            8,
+                            picture ? 6 : 3,
                           ),
-                        ),
-                      ),
-                    if (unsure)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          picture ? 14 : 0,
-                          picture ? 6 : 0,
-                          8,
-                          4,
-                        ),
-                        child: Text(
-                          'Отправитель не подтверждён',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: warning,
-                          ),
-                        ),
-                      ),
-                    if (plain && event.content[forwardedKey] is String)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          picture ? 14 : 0,
-                          picture ? 8 : 0,
-                          8,
-                          picture ? 6 : 4,
-                        ),
-                        child: Text(
-                          'Переслано: ${event.content[forwardedKey]}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: muted),
-                        ),
-                      ),
-                    if (event.inReplyToEventId() != null && plain)
-                      _Quote(
-                        editOf: editOf,
-                        inset: picture,
-                        onTap: onQuote,
-                        event: event,
-                        timeline: timeline,
-                        ink: onBubble ? colors.onMine : scheme.primary,
-                        text: text,
-                      ),
-                    if (picture) ...[
-                      Stack(
-                        alignment: Alignment.bottomRight,
-                        children: [
-                          Pictures(
-                            events: pictures,
-                            width: pictureWidth,
-                            maxHeight: pictureHeight,
-                            photos: photos,
-                            onLongPress: onLongPress,
-                            onRetry: onRetry,
-                          ),
-                          if (onPhoto)
-                            IgnorePointer(
-                              child: Container(
-                                margin: const EdgeInsets.all(8),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: const ShapeDecoration(
-                                  shape: StadiumBorder(),
-                                  color: Color(0x8C000000),
-                                ),
-                                child: meta,
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (!onPhoto)
-                        SizedBox(
-                          width: pictureWidth,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
-                            child: Wrap(
-                              alignment: caption.isEmpty
-                                  ? WrapAlignment.end
-                                  : WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.end,
-                              spacing: 10,
-                              children: [
-                                if (caption.isNotEmpty)
-                                  _Words(
-                                    caption,
-                                    links: true,
-                                    style: TextStyle(
-                                      fontSize: 17,
-                                      height: 1.35,
-                                      color: text,
-                                    ),
-                                  ),
-                                meta,
-                              ],
+                          child: Text(
+                            sender,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: personColor(context, event.senderId),
                             ),
                           ),
                         ),
-                    ] else if (file) ...[
-                      if (Voice.isVoice(event))
-                        VoiceTile(
-                          event,
-                          ink: text,
-                          fill: onBubble ? Colors.white : scheme.primary,
-                          onFill: onBubble ? colors.mine : scheme.onPrimary,
-                          meta: meta,
-                        )
-                      else
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            FileTile(event, ink: text),
-                            meta,
-                          ],
+                      if (unsure)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            picture ? 14 : 0,
+                            picture ? 6 : 0,
+                            8,
+                            4,
+                          ),
+                          child: Text(
+                            'Отправитель не подтверждён',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: warning,
+                            ),
+                          ),
                         ),
-                    ] else if (bare) ...[
-                      if (sticker != null)
+                      if (plain && event.content[forwardedKey] is String)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            picture ? 14 : 0,
+                            picture ? 8 : 0,
+                            8,
+                            picture ? 6 : 4,
+                          ),
+                          child: Text(
+                            'Переслано: ${event.content[forwardedKey]}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: muted),
+                          ),
+                        ),
+                      if (event.inReplyToEventId() != null && plain)
+                        _Quote(
+                          editOf: editOf,
+                          inset: picture,
+                          onTap: onQuote,
+                          event: event,
+                          timeline: timeline,
+                          ink: onBubble ? colors.onMine : scheme.primary,
+                          text: text,
+                        ),
+                      if (picture) ...[
                         Stack(
                           alignment: Alignment.bottomRight,
                           children: [
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 14),
-                              child: Image.asset(
-                                sticker,
-                                width: 176,
-                                height: 176,
-                                semanticLabel: 'Стикер',
+                            Pictures(
+                              events: pictures,
+                              width: pictureWidth,
+                              maxHeight: pictureHeight,
+                              photos: photos,
+                              onLongPress: onLongPress,
+                              onRetry: onRetry,
+                            ),
+                            if (onPhoto)
+                              IgnorePointer(
+                                child: Container(
+                                  margin: const EdgeInsets.all(8),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: const ShapeDecoration(
+                                    shape: StadiumBorder(),
+                                    color: Color(0x8C000000),
+                                  ),
+                                  child: meta,
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (!onPhoto)
+                          SizedBox(
+                            width: pictureWidth,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+                              child: Wrap(
+                                alignment: caption.isEmpty
+                                    ? WrapAlignment.end
+                                    : WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.end,
+                                spacing: 10,
+                                children: [
+                                  if (caption.isNotEmpty)
+                                    _Words(
+                                      caption,
+                                      links: true,
+                                      style: TextStyle(
+                                        fontSize: 17,
+                                        height: 1.35,
+                                        color: text,
+                                      ),
+                                    ),
+                                  meta,
+                                ],
                               ),
                             ),
-                            _Pill(child: meta),
-                          ],
-                        )
-                      else ...[
-                        Text(
-                          body,
-                          style: const TextStyle(fontSize: 56, height: 1.2),
-                        ),
-                        _Pill(child: meta),
-                      ],
-                    ] else
-                      // Время стоит в конце последней строки, как в привычных
-                      // мессенджерах: отдельная строка под него делала каждый
-                      // длинный пузырь выше.
-                      Stack(
-                        children: [
-                          _Words(
-                            plain ? body : preview(event),
-                            links: plain,
-                            style: TextStyle(
-                              fontSize: 17,
-                              height: 1.35,
-                              color: plain ? text : muted,
-                            ),
-                            tail: meta,
                           ),
-                          Positioned(right: 0, bottom: 0, child: meta),
+                      ] else if (file) ...[
+                        if (Voice.isVoice(event))
+                          VoiceTile(
+                            event,
+                            ink: text,
+                            fill: onBubble ? Colors.white : scheme.primary,
+                            onFill: onBubble ? colors.mine : scheme.onPrimary,
+                            meta: meta,
+                          )
+                        else
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              FileTile(event, ink: text),
+                              meta,
+                            ],
+                          ),
+                      ] else if (bare) ...[
+                        if (sticker != null)
+                          Stack(
+                            alignment: Alignment.bottomRight,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 14),
+                                child: Image.asset(
+                                  sticker,
+                                  width: 176,
+                                  height: 176,
+                                  semanticLabel: 'Стикер',
+                                ),
+                              ),
+                              _Pill(child: meta),
+                            ],
+                          )
+                        else ...[
+                          Text(
+                            body,
+                            style: const TextStyle(fontSize: 56, height: 1.2),
+                          ),
+                          _Pill(child: meta),
                         ],
-                      ),
-                    if (reactions.isNotEmpty && plain)
-                      _ReactionRow(
-                        inset: picture,
-                        onWho: () => onWhoReacted(reactions),
-                        reactions: reactions,
-                        me: event.room.client.userID!,
-                        light: onBubble,
-                        onReact: onReact,
-                      ),
-                    if ((failed || waiting) && !picture)
-                      Text(
-                        failed
-                            ? 'Не отправлено. Нажмите, чтобы повторить.'
-                            : 'Уйдёт само, когда появится связь',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: failed ? warning : muted,
+                      ] else
+                        // Время стоит в конце последней строки, как в привычных
+                        // мессенджерах: отдельная строка под него делала каждый
+                        // длинный пузырь выше.
+                        Stack(
+                          children: [
+                            _Words(
+                              plain ? body : preview(event),
+                              links: plain,
+                              style: TextStyle(
+                                fontSize: 17,
+                                height: 1.35,
+                                color: plain ? text : muted,
+                              ),
+                              tail: meta,
+                            ),
+                            Positioned(right: 0, bottom: 0, child: meta),
+                          ],
                         ),
-                      ),
-                  ],
+                      if (reactions.isNotEmpty && plain)
+                        _ReactionRow(
+                          inset: picture,
+                          onWho: () => onWhoReacted(reactions),
+                          reactions: reactions,
+                          me: event.room.client.userID!,
+                          light: onBubble,
+                          onReact: onReact,
+                        ),
+                      if ((failed || waiting) && !picture)
+                        Text(
+                          failed
+                              ? 'Не отправлено. Нажмите, чтобы повторить.'
+                              : 'Уйдёт само, когда появится связь',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: failed ? warning : muted,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -3057,7 +3079,7 @@ class _Composer extends StatelessWidget {
                     ),
                     if (onSticker != null)
                       IconButton(
-                        tooltip: 'Стикеры',
+                        tooltip: 'Эмодзи и стикеры',
                         onPressed: onSticker,
                         icon: const Icon(Icons.emoji_emotions_rounded),
                       ),
@@ -3138,80 +3160,213 @@ class _Composer extends StatelessWidget {
   }
 }
 
+/// Панель эмодзи и стикеров. Эмодзи вставляются в сообщение, и панель
+/// остаётся открытой; стикер уходит сразу.
 class _StickerSheet extends StatefulWidget {
   final ValueChanged<String> onPick;
-  const _StickerSheet({required this.onPick});
+  final ValueChanged<String> onEmoji;
+  const _StickerSheet({required this.onPick, required this.onEmoji});
 
   @override
   State<_StickerSheet> createState() => _StickerSheetState();
 }
 
 class _StickerSheetState extends State<_StickerSheet> {
-  final _packs = [
+  static bool _stickersLast = false;
+  bool _stickers = _stickersLast;
+  final _scroll = ScrollController();
+  final _anchors = <String, GlobalKey>{};
+
+  late final _packs = [
     // Стикер мог уйти из новой версии приложения.
     if (Prefs.instance.recentStickers.where(Stickers.instance.has).toList()
         case final recent when recent.isNotEmpty)
       StickerPack('recent', 'Недавние', recent),
     ...Stickers.instance.packs,
   ];
-  late StickerPack _pack = _packs.first;
+  late List<String> _recent = Prefs.instance.recentEmoji;
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: SizedBox(
-      height: MediaQuery.sizeOf(context).height * .5,
-      child: Column(
-        children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                for (final pack in _packs)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ChoiceChip(
-                      label: Text(pack.title),
-                      selected: pack == _pack,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() {
-                        _pack = pack;
-                      }),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: GridView.builder(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 130,
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-              ),
-              itemCount: _pack.stickers.length,
-              itemBuilder: (context, i) {
-                final id = _pack.stickers[i];
-                return Semantics(
-                  button: true,
-                  label: '${_pack.title}, стикер ${i + 1}',
-                  excludeSemantics: true,
-                  onTap: () => widget.onPick(id),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () => widget.onPick(id),
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Image.asset(Stickers.path(id), cacheWidth: 360),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _jump(String id) {
+    final target = _anchors[id]?.currentContext;
+    if (target == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  Widget _head(String id, String title) => Padding(
+    key: _anchors[id] ??= GlobalKey(),
+    padding: const EdgeInsets.fromLTRB(6, 14, 6, 6),
+    child: Text(
+      title,
+      style: TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w700,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
     ),
   );
+
+  Widget _emoji(String emoji) => Semantics(
+    button: true,
+    label: 'Эмодзи $emoji',
+    excludeSemantics: true,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () {
+        unawaited(HapticFeedback.selectionClick());
+        Prefs.instance.usedEmoji(emoji);
+        widget.onEmoji(emoji);
+      },
+      child: SizedBox(
+        width: 46,
+        height: 46,
+        child: Center(
+          child: Text(
+            emoji,
+            textScaler: TextScaler.noScaling,
+            style: const TextStyle(fontSize: 29),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * .52,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Эмодзи')),
+                  ButtonSegment(value: true, label: Text('Стикеры')),
+                ],
+                selected: {_stickers},
+                onSelectionChanged: (pick) => setState(() {
+                  _stickers = _stickersLast = pick.first;
+                  _recent = Prefs.instance.recentEmoji;
+                }),
+              ),
+            ),
+            // Быстрый переход к разделу.
+            SizedBox(
+              height: 52,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                children: [
+                  if (_stickers)
+                    for (final pack in _packs)
+                      IconButton(
+                        tooltip: pack.title,
+                        onPressed: () => _jump(pack.id),
+                        icon: pack.id == 'recent'
+                            ? const Icon(Icons.schedule_rounded)
+                            : Image.asset(
+                                Stickers.path(pack.stickers.first),
+                                width: 34,
+                                height: 34,
+                                cacheWidth: 102,
+                              ),
+                      )
+                  else ...[
+                    if (_recent.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Недавние',
+                        onPressed: () => _jump('e-recent'),
+                        icon: const Icon(Icons.schedule_rounded),
+                      ),
+                    for (final (icon, title, _) in emojiGroups)
+                      IconButton(
+                        tooltip: title,
+                        onPressed: () => _jump('e-$title'),
+                        icon: Text(
+                          icon,
+                          textScaler: TextScaler.noScaling,
+                          style: const TextStyle(fontSize: 24),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+            Divider(height: 1, color: scheme.outlineVariant),
+            Expanded(
+              child: SingleChildScrollView(
+                key: ValueKey(_stickers),
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: _stickers
+                      ? [
+                          for (final pack in _packs) ...[
+                            _head(pack.id, pack.title),
+                            GridView.count(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              crossAxisCount:
+                                  (MediaQuery.sizeOf(context).width / 96)
+                                      .floor()
+                                      .clamp(3, 8),
+                              mainAxisSpacing: 4,
+                              crossAxisSpacing: 4,
+                              children: [
+                                for (final (i, id) in pack.stickers.indexed)
+                                  Semantics(
+                                    button: true,
+                                    label: '${pack.title}, стикер ${i + 1}',
+                                    excludeSemantics: true,
+                                    onTap: () => widget.onPick(id),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(18),
+                                      onTap: () => widget.onPick(id),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(5),
+                                        child: Image.asset(
+                                          Stickers.path(id),
+                                          cacheWidth: 300,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ]
+                      : [
+                          if (_recent.isNotEmpty) ...[
+                            _head('e-recent', 'Недавние'),
+                            Wrap(children: _recent.map(_emoji).toList()),
+                          ],
+                          for (final (_, title, all) in emojiGroups) ...[
+                            _head('e-$title', title),
+                            Wrap(children: all.split(' ').map(_emoji).toList()),
+                          ],
+                        ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

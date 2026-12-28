@@ -271,7 +271,7 @@ class SkyField extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: dark
               ? const [Color(0xFF1B2FAE), Color(0xFF14206E)]
-              : const [Color(0xFF2745EE), Color(0xFF3A5BFF)],
+              : const [Color(0xFF3553FF), Color(0xFF6A4FE6)],
         ),
       ),
       child: DecoratedBox(

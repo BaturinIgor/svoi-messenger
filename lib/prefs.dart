@@ -57,6 +57,8 @@ class Prefs extends ChangeNotifier {
   int lockMinutes = 1;
   List<String> recentStickers = const [];
 
+  List<String> recentEmoji = const [];
+
   /// Недописанные сообщения по чатам.
   Map<String, String> drafts = {};
 
@@ -105,6 +107,10 @@ class Prefs extends ChangeNotifier {
       'stickers',
       const [],
     ).whereType<String>().take(recentLimit).toList();
+    recentEmoji = take<List<Object?>>(
+      'emoji',
+      const [],
+    ).whereType<String>().take(24).toList();
     drafts = {
       for (final MapEntry(:key, :value) in take<Map<String, Object?>>(
         'drafts',
@@ -150,6 +156,7 @@ class Prefs extends ChangeNotifier {
     'ringtone': ringtone,
     'lock': lockMinutes,
     'stickers': recentStickers,
+    'emoji': recentEmoji,
     'drafts': drafts,
     'pushNames': pushNames,
     'quiet': quietUntil,
@@ -191,12 +198,20 @@ class Prefs extends ChangeNotifier {
   /// После выхода из аккаунта от человека на телефоне ничего не остаётся.
   void forgetPerson() => change(() {
     recentStickers = const [];
+    recentEmoji = const [];
     drafts = {};
     quietUntil = {};
     quietSoft = {};
     nicknames = {};
     inviteNames = {};
   });
+
+  void usedEmoji(String emoji) => change(
+    () => recentEmoji = [
+      emoji,
+      ...recentEmoji.where((e) => e != emoji),
+    ].take(24).toList(),
+  );
 
   void usedSticker(String id) => change(
     () => recentStickers = [

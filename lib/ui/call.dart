@@ -949,7 +949,7 @@ class _Night extends StatelessWidget {
       gradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0xFF1B2FAE), Color(0xFF141E5E), callNight],
+        colors: [Color(0xFF4A66FF), Color(0xFF6548D8), Color(0xFF2A1F73)],
         stops: [0, .5, 1],
       ),
     ),

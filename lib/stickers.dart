@@ -16,14 +16,14 @@ class Stickers {
 
   static const messageType = 'ru.svoi.sticker';
   static const _titles = {
-    'cute': 'Милые',
-    'funny': 'Ржачные',
-    'cringe': 'Кринж',
-    'dogs': 'Собаки',
-    'cats': 'Кошки',
-    'glossy': 'Глянцевые',
+    'cute': 'Тюленёнок',
+    'cats': 'Хмурый кот',
+    'dogs': 'Корги',
+    'hamster': 'Вязаный хомяк',
+    'funny': 'Картошка',
     'dino': 'Динозаврик',
-    'hamster': 'Хомяк',
+    'cringe': 'Голубь-пижон',
+    'glossy': 'Смайлы и подарки',
   };
   static final _name = RegExp(r'^assets/stickers/([a-z]+)/(\d+)\.webp$');
 

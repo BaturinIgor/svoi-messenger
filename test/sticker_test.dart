@@ -10,7 +10,7 @@ void main() {
       'assets/stickers/unknown/1.webp',
       'assets/sounds/ring.mp3',
     ]);
-    expect(packs.map((p) => p.title), ['Милые', 'Собаки']);
+    expect(packs.map((p) => p.title), ['Тюленёнок', 'Корги']);
     expect(packs.last.stickers, ['dogs/2', 'dogs/10']);
   });
 }

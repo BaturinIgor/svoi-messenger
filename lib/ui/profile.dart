@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart';
 
 import '../lock.dart';
@@ -10,6 +9,7 @@ import 'crop.dart';
 import 'devices.dart';
 import 'invites.dart';
 import 'settings.dart';
+import 'glass.dart';
 import 'theme.dart';
 import 'welcome.dart';
 import 'widgets.dart';
@@ -172,152 +172,170 @@ class _ProfilePageState extends State<ProfilePage> {
       if (mounted) showMessage(context, 'Сервер не ответил');
     }
     // При удачном выходе окно закрывается вместе со всеми экранами.
-    Session.instance.client.isLogged()
-        ? navigator.pop()
-        : navigator.popUntil((route) => route.isFirst);
+    if (!Session.instance.client.isLogged()) {
+      navigator.popUntil((route) => route.isFirst);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final key = Session.instance.recoveryKey;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: FutureBuilder(
         future: _me,
         builder: (context, snapshot) {
           final name = snapshot.data == null
               ? _client.userID!.localpart
               : Session.nameOf(snapshot.data!);
-          return ListView(
-            padding: const EdgeInsets.only(bottom: 32),
-            children: [
-              SkyField(
-                child: Column(
-                  children: [
-                    AppBar(
-                      backgroundColor: Colors.transparent,
-                      foregroundColor: Colors.white,
-                      systemOverlayStyle: SystemUiOverlayStyle.light,
-                      title: const Text(
-                        'Профиль',
-                        style: TextStyle(color: Colors.white),
-                      ),
+          final rows = <Widget>[
+            if (Session.instance.isAdmin)
+              _Row(
+                icon: Icons.person_add_alt_1_rounded,
+                color: coral,
+                title: 'Пригласить родных',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const InvitesPage()),
+                ),
+              ),
+            _Row(
+              icon: Icons.photo_camera_rounded,
+              color: cobalt,
+              title: 'Сменить фото',
+              onTap: _changePhoto,
+            ),
+            _Row(
+              icon: Icons.edit_rounded,
+              color: const Color(0xFF7A55E0),
+              title: 'Сменить имя',
+              onTap: () => _rename(name),
+            ),
+            _Row(
+              icon: Icons.tune_rounded,
+              color: const Color(0xFF1F7083),
+              title: 'Настройки',
+              subtitle: 'Тема, фон, размер текста, приватность',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+              ),
+            ),
+            if (key != null)
+              _Row(
+                icon: Icons.key_rounded,
+                color: const Color(0xFFB56A12),
+                title: 'Ключ восстановления',
+                subtitle: 'Нужен для входа на новом телефоне',
+                onTap: () => _showKey(key),
+              ),
+            _Row(
+              icon: Icons.devices_rounded,
+              color: const Color(0xFF2F6F4F),
+              title: 'Мои телефоны',
+              subtitle: 'Отключить потерянный, сменить пароль',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const DevicesPage()),
+              ),
+            ),
+            if (AppLock.instance.available)
+              ListenableBuilder(
+                listenable: AppLock.instance,
+                builder: (context, _) => SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  secondary: const _Badge(Icons.fingerprint_rounded, mint),
+                  title: const Text('Блокировка'),
+                  subtitle: const Text('Отпечаток, лицо или код телефона'),
+                  value: AppLock.instance.enabled,
+                  onChanged: AppLock.instance.setEnabled,
+                ),
+              ),
+            _Row(
+              icon: Icons.logout_rounded,
+              color: const Color(0xFF5A6285),
+              title: 'Выйти',
+              onTap: _logout,
+            ),
+          ];
+          return SafeArea(
+            bottom: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 130),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 14, 4, 6),
+                  child: Text(
+                    'Профиль',
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(
+                      fontFamily: displayFont,
+                      fontSize: 32,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -1,
+                      color: scheme.onSurface,
                     ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Avatar(
-                        name: name,
-                        photo: snapshot.data?.avatarUrl,
-                        size: 116,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Text(
-                        name,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: nameHeadline(name)
-                            .copyWith(fontSize: 24, color: Colors.white),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Логин: ${_client.userID!.localpart}',
-                      style: const TextStyle(fontSize: 15, color: Colors.white),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          'Сервер: ${_client.homeserver?.host ?? ''}',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            color: Colors.white,
-                          ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: cobalt.withValues(alpha: .22),
+                          blurRadius: 30,
+                          offset: const Offset(0, 12),
                         ),
-                      ),
+                      ],
                     ),
-                    const SizedBox(height: 24),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (Session.instance.isAdmin)
-                _Row(
-                  icon: Icons.person_add_alt_1_rounded,
-                  color: coral,
-                  title: 'Пригласить родных',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const InvitesPage(),
+                    child: Avatar(
+                      name: name,
+                      photo: snapshot.data?.avatarUrl,
+                      size: 116,
                     ),
                   ),
                 ),
-              _Row(
-                icon: Icons.photo_camera_rounded,
-                color: cobalt,
-                title: 'Сменить фото',
-                onTap: _changePhoto,
-              ),
-              _Row(
-                icon: Icons.edit_rounded,
-                color: const Color(0xFF7A55E0),
-                title: 'Сменить имя',
-                onTap: () => _rename(name),
-              ),
-              _Row(
-                icon: Icons.tune_rounded,
-                color: const Color(0xFF1F7083),
-                title: 'Настройки',
-                subtitle: 'Тема, фон, размер текста, приватность',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+                const SizedBox(height: 14),
+                Text(
+                  name,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: nameHeadline(name).copyWith(fontSize: 24),
                 ),
-              ),
-              if (key != null)
-                _Row(
-                  icon: Icons.key_rounded,
-                  color: const Color(0xFFB56A12),
-                  title: 'Ключ восстановления',
-                  subtitle: 'Нужен для входа на новом телефоне',
-                  onTap: () => _showKey(key),
-                ),
-              _Row(
-                icon: Icons.devices_rounded,
-                color: const Color(0xFF2F6F4F),
-                title: 'Мои телефоны',
-                subtitle: 'Отключить потерянный, сменить пароль',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const DevicesPage()),
-                ),
-              ),
-              if (AppLock.instance.available)
-                ListenableBuilder(
-                  listenable: AppLock.instance,
-                  builder: (context, _) => SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                    secondary: const _Badge(Icons.fingerprint_rounded, mint),
-                    title: const Text('Блокировка'),
-                    subtitle: const Text('Отпечаток, лицо или код телефона'),
-                    value: AppLock.instance.enabled,
-                    onChanged: AppLock.instance.setEnabled,
+                const SizedBox(height: 4),
+                Text(
+                  'Логин: ${_client.userID!.localpart}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
-              _Row(
-                icon: Icons.logout_rounded,
-                color: const Color(0xFF5A6285),
-                title: 'Выйти',
-                onTap: _logout,
-              ),
-            ],
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'Сервер: ${_client.homeserver?.host ?? ''}',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Pane(
+                  radius: BorderRadius.circular(30),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Column(children: rows),
+                  ),
+                ),
+              ],
+            ),
           );
         },
       ),
