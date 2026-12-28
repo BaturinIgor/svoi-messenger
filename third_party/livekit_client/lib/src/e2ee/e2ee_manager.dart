@@ -170,6 +170,9 @@ class E2EEManager {
     );
   }
 
+  final Map<FrameCryptor, RTCRtpReceiver> _receivers = {};
+  final List<FrameCryptor> _replaced = [];
+
   FrameCryptor? _receiver(String identity, String sid) {
     for (final MapEntry(:key, :value) in _frameCryptors.entries) {
       if (key[identity] == sid) return value;
@@ -185,8 +188,17 @@ class E2EEManager {
     required String identity,
     required String sid,
   }) async {
-    if (_receiver(identity, sid) != null) return;
-    await _addRtpReceiver(receiver: receiver, identity: identity, sid: sid);
+    final old = _receiver(identity, sid);
+    if (old != null) {
+      if (identical(_receivers[old], receiver)) return;
+      // Номер дорожки называет сервер. Вторая с тем же номером идёт через
+      // другой приёмник, и прежний расшифровщик её не касается. Он остаётся
+      // работать, пока звучит старая дорожка.
+      _frameCryptors.removeWhere((_, cryptor) => cryptor == old);
+      _replaced.add(old);
+    }
+    final cryptor = await _addRtpReceiver(receiver: receiver, identity: identity, sid: sid);
+    _receivers[cryptor] = receiver;
   }
 
   Future<void> ratchetKey({String? participantId, int? keyIndex}) async {
@@ -204,6 +216,11 @@ class E2EEManager {
     for (var frameCryptor in _frameCryptors.values.toList()) {
       await frameCryptor.dispose();
     }
+    for (final frameCryptor in _replaced) {
+      await frameCryptor.dispose();
+    }
+    _replaced.clear();
+    _receivers.clear();
     _frameCryptors.clear();
     _earlyKeys.clear();
 

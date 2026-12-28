@@ -37,10 +37,22 @@ class Guard extends ChangeNotifier {
 
   Guard(this._client, this._secure);
 
+  /// Собеседник чата, который хозяин телефона начинал как личный.
+  String? soleOther(Room room) =>
+      _book.soleOther(room.id, _client.userID ?? '');
+
   Future<void> load() async {
     final saved = await _secure.read(key: _place);
     if (saved == null) return;
-    _book = TrustBook.fromJson(jsonDecode(saved) as Map<String, Object?>);
+    try {
+      _book = TrustBook.fromJson(jsonDecode(saved) as Map<String, Object?>);
+    } catch (e) {
+      // Запись испорчена. С пустой книгой приложение спросит о каждом заново,
+      // а без неё переписка не открылась бы совсем.
+      Logs().e('Книга ключей не прочиталась', e);
+      await _secure.write(key: '$_place-old', value: saved);
+      _book = TrustBook();
+    }
     if (_book.since == null) await _startNow();
   }
 

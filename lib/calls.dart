@@ -85,6 +85,10 @@ class ActiveCall {
   /// Кому итог звонка уже отправлен: вторая запись в чате ни к чему.
   final Set<String> told = {};
 
+  /// Срок каждого вызова по его чату. Позвали снова, значит, прежний срок
+  /// больше ничего не решает.
+  final Map<String, Timer> _asking = {};
+
   /// Когда разговор вдвоём перешёл в общую комнату.
   DateTime? movedAt;
 
@@ -331,7 +335,21 @@ class Calls extends ChangeNotifier {
   Future<void> catchUp() async {
     try {
       if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-        await _client.abortSync().timeout(const Duration(seconds: 3));
+        final stop = _client.abortSync();
+        // База ещё пишет прежнюю порцию: когда закончит, опрос встал бы
+        // совсем. Поэтому запускаем его ещё раз после остановки.
+        var late = false;
+        unawaited(
+          stop
+              .then((_) {
+                if (late) _client.backgroundSync = true;
+              })
+              .catchError((Object _) {}),
+        );
+        await stop.timeout(
+          const Duration(seconds: 3),
+          onTimeout: () => late = true,
+        );
       }
     } catch (e) {
       Logs().w('Прежний запрос не остановился', e);
@@ -495,8 +513,8 @@ class Calls extends ChangeNotifier {
       ..closed = call.closed
       ..came.addAll(call.came)
       ..refused.addAll(call.refused)
-      ..silent.addAll(call.silent)
-      ..pending.addAll(call.pending)
+      // Уходя, мы погасили вызов у всех, кто не успел ответить.
+      ..silent.addAll({...call.silent, ...call.pending})
       ..told.addAll(call.told);
     unawaited(Phone.instance.outgoing(joining));
     // Все уже разговаривают: показывать себя сразу человек не просил.
@@ -662,6 +680,7 @@ class Calls extends ChangeNotifier {
     call.refused.remove(room.id);
     call.silent.remove(room.id);
     call.told.remove(room.id);
+    call._asking.remove(room.id)?.cancel();
     Object? sent;
     try {
       final sending = room.sendEvent({
@@ -688,7 +707,8 @@ class Calls extends ChangeNotifier {
     if (call.outgoing) _dialing(call);
     if (call.hall != null) {
       // Его телефон к этому времени замолчит: можно позвать ещё раз.
-      Timer(ringTime, () {
+      call._asking[room.id] = Timer(ringTime, () {
+        call._asking.remove(room.id);
         if (!call.pending.remove(room.id)) return;
         call.silent.add(room.id);
         if (current != call) return;
@@ -753,6 +773,8 @@ class Calls extends ChangeNotifier {
         call.came.add(call.room.id);
         await _moveTo(call, hall, key);
         if (current != call) return;
+        // Гость попал бы не туда и получил бы ключ разговора вдвоём.
+        if (call.hall == null) throw Exception('переход не вышел');
       }
       for (final room in welcome) {
         if (!call.guests.contains(room)) call.guests.add(room);
@@ -782,6 +804,7 @@ class Calls extends ChangeNotifier {
     final call = current;
     return call != null &&
         !_inviting &&
+        !_moving &&
         call.phase == CallPhase.talking &&
         (call.hall != null || call.room.personal);
   }
@@ -797,6 +820,14 @@ class Calls extends ChangeNotifier {
       for (final room in call.guests)
         if (call.pending.contains(room.id)) ?room.peer,
     ],
+  };
+
+  /// Кто уже вошёл в разговор.
+  Set<String> get presentPeers => {
+    for (final p
+        in current?.media?.remoteParticipants.values ??
+            const <lk.RemoteParticipant>[])
+      ?_names[p.identity],
   };
 
   /// Идёт переход в общую комнату: пустой экран не значит, что все вышли.
@@ -867,10 +898,14 @@ class Calls extends ChangeNotifier {
       }
       if (current?.id == callId) return;
       _ended.add(callId);
-      if (_ongoing[event.room.id]?.id == callId) {
-        _ongoing.remove(event.room.id);
-        super.notifyListeners();
+      // Последний мог прийти не из того чата, под которым звонок записан.
+      final over = _ongoing.values.where((c) => c.id == callId).toList();
+      _ongoing.removeWhere((_, c) => c.id == callId);
+      // Гости знают только того, кто их собрал: остальным скажет он.
+      for (final room in {for (final c in over) ...c.guests}) {
+        if (room.id != event.room.id) _tellOver(over.first, room);
       }
+      if (over.isNotEmpty) super.notifyListeners();
       return;
     }
     final hall = event.content.tryGet<String>('hall');
@@ -895,7 +930,17 @@ class Calls extends ChangeNotifier {
 
   /// Гость отказался. Когда отказались все, ждать больше некого.
   void _refusedBy(ActiveCall call, Room room) {
-    if (!call.pending.remove(room.id)) return;
+    // Мог нажать «Ответить» и передумать, пока соединялся.
+    final left =
+        call.came.contains(room.id) &&
+        !(call.media?.remoteParticipants.values.any(
+              (p) => _names[p.identity] == room.peer,
+            ) ??
+            false);
+    if (!call.pending.remove(room.id) && !left) return;
+    call._asking.remove(room.id)?.cancel();
+    call.came.remove(room.id);
+    if (call.came.isEmpty) call.answered = false;
     call.refused.add(room.id);
     showBanner('${roomTitle(room)}: не может говорить');
     if (call.pending.isEmpty &&
@@ -909,6 +954,7 @@ class Calls extends ChangeNotifier {
 
   void _cameBy(ActiveCall call, Room room) {
     call.pending.remove(room.id);
+    call._asking.remove(room.id)?.cancel();
     call.silent.remove(room.id);
     call.came.add(room.id);
   }
@@ -1123,6 +1169,26 @@ class Calls extends ChangeNotifier {
   /// у остальных разговор продолжится без нас.
   void _endParty(ActiveCall call, {required bool alone, int seconds = 0}) {
     final talked = call.talkingSince != null;
+    // Входил в чужой или уже идущий разговор и не дошёл: остальные говорят,
+    // закрывать его нельзя, а вернуться можно.
+    if (!talked && !call.outgoing) {
+      _ongoing[call.room.id] = call;
+      // Вернувшегося хозяина ждать некому, а позвавший ждёт гостя.
+      if (call.guests.isEmpty) {
+        unawaited(
+          call.room
+              .sendEvent({
+                'call_id': call.id,
+                ...CallEvents.mark,
+              }, type: CallEvents.decline)
+              .catchError((Object e) {
+                Logs().w('Отказ не отправился', e);
+                return null;
+              }),
+        );
+      }
+      return;
+    }
     if (call.announced) {
       for (final room in call.guests) {
         if (call.told.contains(room.id)) {
@@ -1314,7 +1380,11 @@ class Calls extends ChangeNotifier {
     final goesOn = event.content['goes_on'] == true;
     if (goesOn && event.senderId == _client.userID) return;
     goesOn ? _elsewhere[callId] = event.originServerTs : _ended.add(callId);
-    if (_woken.remove(callId) case final timer?) {
+    // Номер у группового звонка один на все вызовы: следом может прийти
+    // новый, и его экран гасить нельзя.
+    if (goesOn) {
+      _dismissLater(callId);
+    } else if (_woken.remove(callId) case final timer?) {
       timer.cancel();
       unawaited(Phone.instance.ended(callId));
     }
@@ -1334,6 +1404,8 @@ class Calls extends ChangeNotifier {
         _ended.remove(callId);
         return;
       }
+      // Телефон смолкнет, но остальные говорят: войти ещё можно.
+      if (goesOn) _ongoing[event.room.id] = call;
     }
     // В группе ещё говорят: чужой «конец» пришёл по ошибке связи.
     if (call.group && (call.media?.remoteParticipants.isNotEmpty ?? false)) {
@@ -1364,7 +1436,9 @@ class Calls extends ChangeNotifier {
     final late = age > ringTime;
     // Старый групповой звонок может ещё идти: звонить уже поздно, а войти нет.
     if (late && (event.room.personal || age > const Duration(hours: 3))) {
-      return _dismiss(callId);
+      return event.content['hall'] == null
+          ? _dismiss(callId)
+          : _dismissLater(callId);
     }
     final refused = _refusedEarly.remove(callId);
     if (_ended.contains(callId) && !refused) return _dismiss(callId);
@@ -1447,6 +1521,11 @@ class Calls extends ChangeNotifier {
       if (_ended.contains(callId)) return;
       if (_elsewhere[callId] case final gone?
           when !event.originServerTs.isAfter(gone)) {
+        // Проспали и вызов, и его конец, а разговор ещё идёт.
+        if (call.group && current?.id != callId) {
+          _ongoing[call.room.id] = call;
+          super.notifyListeners();
+        }
         return;
       }
       final busy = current;
@@ -1494,6 +1573,14 @@ class Calls extends ChangeNotifier {
     if (_dismissed.length > 40) _dismissed.remove(_dismissed.first);
     _woken.remove(id)?.cancel();
     if (current?.id != id) unawaited(Phone.instance.ended(id));
+  }
+
+  /// Новый вызов с тем же номером приходит следом, часто в той же пачке.
+  void _dismissLater(String id) {
+    if (!_woken.containsKey(id)) return;
+    Timer(const Duration(seconds: 3), () {
+      if (current?.id != id && _woken.containsKey(id)) _dismiss(id);
+    });
   }
 
   void _whileBusy(ActiveCall mine, ActiveCall theirs) {

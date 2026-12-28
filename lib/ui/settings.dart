@@ -791,15 +791,13 @@ class _Pick<T> extends StatelessWidget {
     note: note,
     children: [
       for (final MapEntry(key: option, value: label) in options.entries)
-        Semantics(
+        GroupRow(
+          title: label,
           selected: option == value,
-          child: GroupRow(
-            title: label,
-            trailing: option == value
-                ? Icon(Ic.check, color: Theme.of(context).colorScheme.primary)
-                : const SizedBox.shrink(),
-            onTap: () => onChanged(option),
-          ),
+          trailing: option == value
+              ? Icon(Ic.check, color: Theme.of(context).colorScheme.primary)
+              : const SizedBox.shrink(),
+          onTap: () => onChanged(option),
         ),
     ],
   );

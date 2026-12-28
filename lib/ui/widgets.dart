@@ -51,13 +51,14 @@ class Avatar extends StatelessWidget {
   });
 
   static const _tones = [
+    // Белая буква читается на каждом: контраст в середине не ниже 3:1.
     (Color(0xFFB4A2FF), Color(0xFF6D5BEE)),
-    (Color(0xFFFFB3A7), Color(0xFFF0647F)),
-    (Color(0xFFFFD48A), Color(0xFFF08A4B)),
-    (Color(0xFF9BE8CF), Color(0xFF26A58F)),
-    (Color(0xFFA0D8FF), Color(0xFF4185EA)),
-    (Color(0xFFF2B0EC), Color(0xFFB557D6)),
-    (Color(0xFFB3C3E8), Color(0xFF6679B5)),
+    (Color(0xFFFF8572), Color(0xFFEC3D5F)),
+    (Color(0xFFFFA100), Color(0xFFBD5210)),
+    (Color(0xFF43D4A5), Color(0xFF1B7767)),
+    (Color(0xFF64BFFF), Color(0xFF1A6CE6)),
+    (Color(0xFFEE95E6), Color(0xFFAD45D2)),
+    (Color(0xFFA0B4E2), Color(0xFF5B6FAF)),
   ];
 
   /// Цвет человека: кружок с буквой и шапка его карточки.
@@ -258,19 +259,21 @@ String callSummary(Event event) {
 /// Выходит из аккаунта. Без связи ничего не стирает, пока человек не
 /// подтвердит. Возвращает, вышли ли.
 Future<bool> leaveAccount(BuildContext context) async {
+  final unsent = await Session.instance.unsentChats();
+  if (!context.mounted) return false;
+  if (unsent > 0 && !await _sureToLose(context, unsent)) return false;
+  if (!context.mounted) return false;
   try {
     await _whileLeaving(context, Session.instance.logout());
     return true;
   } on Unreachable {
     if (!context.mounted) return false;
-    final unsent = Session.instance.unsent;
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
         title: const Text('Нет связи с сервером'),
-        content: Text(
-          '${unsent > 0 ? 'Есть неотправленные сообщения, чатов с ними: $unsent. Они пропадут.\n\n' : ''}'
+        content: const Text(
           'Переписка пока на месте. Если выйти сейчас, она сотрётся с этого '
           'телефона, а войти снова получится, только когда сервер ответит.',
         ),
@@ -294,6 +297,33 @@ Future<bool> leaveAccount(BuildContext context) async {
     return true;
   }
 }
+
+Future<bool> _sureToLose(BuildContext context, int chats) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Есть неотправленное'),
+        content: Text(
+          'Сообщения ещё не ушли, чатов с ними: $chats. Если выйти сейчас, '
+          'они пропадут.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Остаться'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              'Всё равно выйти',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
+      ),
+    ) ??
+    false;
 
 /// На слабой связи выход занимает время: видно, что он идёт. Окно закрывается
 /// при любом исходе, иначе приложение осталось бы запертым под ним.
@@ -440,7 +470,9 @@ bool everyone(Room room, Set<String> who) =>
 /// Название чата. Пока второй человек не вошёл, показываем его, а не
 /// служебное «Empty chat» библиотеки.
 String roomTitle(Room room) {
-  final peer = room.peer;
+  // Пометку «личный чат» сервер может снять, а взамен поставить своё имя
+  // чата, например «Мама». Кто здесь на самом деле, помнит книга телефона.
+  final peer = room.peer ?? Session.instance.guard.soleOther(room);
   if (peer != null) {
     return room.unsafeGetUserFromMemoryOrFallback(UserId(peer)).shown;
   }

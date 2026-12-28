@@ -138,8 +138,9 @@ ThemeData buildTheme(Brightness brightness) {
         minimumSize: const Size.fromHeight(56),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         shape: const StadiumBorder(),
-        textStyle: const TextStyle(
+        textStyle: TextStyle(
           fontFamily: 'Inter',
+          fontFamilyFallback: Prefs.instance.emojiFont,
           fontSize: 17,
           fontWeight: FontWeight.w600,
         ),
@@ -148,8 +149,9 @@ ThemeData buildTheme(Brightness brightness) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(48, 48),
-        textStyle: const TextStyle(
+        textStyle: TextStyle(
           fontFamily: 'Inter',
+          fontFamilyFallback: Prefs.instance.emojiFont,
           fontSize: 16,
           fontWeight: FontWeight.w500,
         ),

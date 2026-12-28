@@ -822,6 +822,9 @@ class Room extends DisposableChangeNotifier with EventsEmittable<RoomEvent> {
     })
     ..on<EngineTrackAddedEvent>((event) async {
       logger.fine('EngineTrackAddedEvent trackSid:${event.track.id}');
+      // СВОИ: пока дорожка ждёт участника или номер, она молчит. Включит её
+      // track.start(), уже после расшифровщика.
+      if (e2eeManager != null) event.track.enabled = false;
 
       final idParts = unpackStreamId(event.stream.id);
       final participantSid = idParts[0];

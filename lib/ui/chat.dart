@@ -80,16 +80,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> _hold() async {
     _heldSince = DateTime.now();
+    _dropEarly = false;
     setState(() => _holding = true);
     await _record();
+    // Палец увели раньше, чем микрофон включился: писать уже нечего.
+    if (_dropEarly) {
+      _dropEarly = false;
+      if (_recorder.active) await _recorder.cancel();
+      return;
+    }
     // Отпустил раньше, чем пошла запись (например, телефон спросил про
     // микрофон): запись продолжается как обычная, с кнопками.
   }
 
+  bool _dropEarly = false;
+
   void _release({required bool send}) {
     if (!_holding) return;
     setState(() => _holding = false);
-    if (!_recorder.active) return;
+    if (!_recorder.active) {
+      _dropEarly = !send;
+      return;
+    }
     // Запись прервал звонок или наушники: обрывок сам не уходит, человек
     // решит кнопками, отправить его или продолжить.
     if (send && _recorder.paused) return;
@@ -257,7 +269,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final timeline = await room.getTimeline(onUpdate: _onUpdate);
     if (!mounted) return timeline.cancelSubscriptions();
     setState(() => _timeline = timeline);
-    if (_visible().length < 20) unawaited(_loadHistory());
+    unawaited(_fillScreen());
     // Пока чат не встал на место, где человек остановился, новое ещё никто
     // не видел.
     if (_hadUnread) await _showUnread();
@@ -296,7 +308,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _timeline?.cancelSubscriptions();
       setState(() => _timeline = fresh);
       Logs().i('Лента собрана заново после перерыва');
-      if (_visible().length < 20) unawaited(_loadHistory());
+      unawaited(_fillScreen());
       if (seen != null && fresh.events.every((e) => e.eventId != seen)) {
         // За перерыв пришло больше, чем отдал сервер: показываем черту и
         // встаём на первое непрочитанное, а не в самый низ.
@@ -432,6 +444,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _loadHistory() =>
       _history ??= _requestHistory().whenComplete(() => _history = null);
 
+  /// В чате, где в основном звонят, порции заняты скрытыми событиями. Список
+  /// короче экрана не прокрутить, поэтому старое догружаем сами.
+  Future<void> _fillScreen() async {
+    for (var tries = 0; tries < 8; tries++) {
+      if (!mounted || _visible().length >= 20) return;
+      if (!(_timeline?.canRequestHistory ?? false)) return;
+      await _loadHistory();
+      if (_historyFailed) return;
+    }
+  }
+
   Future<void> _requestHistory() async {
     final timeline = _timeline;
     if (timeline == null || !timeline.canRequestHistory) return;
@@ -442,7 +465,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     } catch (e) {
       _historyFailed = true;
       Logs().w('История не загрузилась', e);
-      if (mounted) {
+      // В пустом чате об этом говорит сам экран.
+      if (mounted && _visible().isNotEmpty) {
         showMessage(
           context,
           'Старые сообщения не загрузились. Проверьте интернет и '
@@ -837,7 +861,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       (2048.0, 85),
       (4096.0, 92),
     ][Prefs.instance.photoQuality];
+    // Галерея закрывается сразу, а снимки из облака ещё качаются.
+    final before = _preparing.value[room.id] ?? 0;
+    void waiting(int count) =>
+        _preparing.value = {..._preparing.value, room.id: count};
     try {
+      if (source == ImageSource.gallery && before == 0) waiting(1);
       final picked = switch (source) {
         ImageSource.camera => [
           ?film
@@ -859,6 +888,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           limit: 30,
         ),
       };
+      if (before == 0) waiting(0);
       final files = <Picked>[
         for (final file in picked)
           (
@@ -879,10 +909,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _sendFiles(chosen.files, caption: chosen.caption, shot: shot);
     } on PlatformException catch (e) {
       Logs().w('Камера или галерея не открылись', e);
+      if (before == 0) waiting(0);
       if (!mounted) return;
       showMessage(
         context,
-        source == ImageSource.camera
+        e.code == 'invalid_image'
+            ? 'Один из снимков не открылся: возможно, он ещё в iCloud. '
+                  'Проверьте интернет или выберите без него'
+            : source == ImageSource.camera
             ? 'Разрешите доступ к камере в настройках телефона'
             : 'Не получилось открыть галерею',
       );
@@ -1172,13 +1206,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ),
   );
 
-  Future<bool> _sureToDelete() async =>
+  Future<bool> _sureToDelete({int count = 1}) async =>
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
-          title: const Text('Удалить у всех?'),
-          content: const Text('Вернуть сообщение будет нельзя.'),
+          title: Text(
+            count > 1
+                ? 'Удалить весь альбом у всех: $count?'
+                : 'Удалить у всех?',
+          ),
+          content: Text(
+            count > 1
+                ? 'Вернуть снимки будет нельзя.'
+                : 'Вернуть сообщение будет нельзя.',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -1452,7 +1494,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               title: Text('Удалить весь альбом у всех: ${album.length}'),
               onTap: () async {
                 Navigator.pop(sheet);
-                if (!await _sureToDelete()) return;
+                if (!await _sureToDelete(count: album.length)) return;
                 try {
                   for (final picture in album) {
                     await picture.redactEvent();
@@ -1626,23 +1668,44 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 // История есть, но не пришла: звать «напишите первым» в
                 // чате с годом переписки нельзя.
                 ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 32),
-                          child: Text(
-                            'Сообщения пока не загрузились',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 17),
+                    child: SingleChildScrollView(
+                      child: Panel(
+                        margin: const EdgeInsets.symmetric(horizontal: 28),
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Ic.chat,
+                                  size: 52,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                                const SizedBox(height: 14),
+                                const Text(
+                                  'Сообщения пока не загрузились',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'Проверьте интернет',
+                                  style: TextStyle(fontSize: 16),
+                                ),
+                                const SizedBox(height: 18),
+                                FilledButton(
+                                  onPressed: () => unawaited(_fillScreen()),
+                                  child: const Text('Загрузить ещё раз'),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        FilledButton.tonal(
-                          onPressed: () => unawaited(_loadHistory()),
-                          child: const Text('Загрузить'),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   )
                 : events.isEmpty && !_loadingHistory
@@ -2092,7 +2155,7 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                     },
                   ),
                 ),
-                const SizedBox(width: 7),
+                const SizedBox(width: 5),
                 Expanded(
                   child: Glass(
                     radius: 25,
@@ -2104,7 +2167,7 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                         onTap: () => openRoomInfo(context, room),
                         child: Container(
                           constraints: const BoxConstraints(minHeight: 50),
-                          padding: EdgeInsets.fromLTRB(wide ? 6 : 14, 4, 12, 4),
+                          padding: EdgeInsets.fromLTRB(wide ? 6 : 14, 4, 8, 4),
                           child: MediaQuery.withClampedTextScaling(
                             maxScaleFactor: 1.15,
                             child: Row(
@@ -2118,7 +2181,7 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                                       size: 38,
                                     ),
                                   ),
-                                  const SizedBox(width: 9),
+                                  const SizedBox(width: 7),
                                 ],
                                 Expanded(
                                   child: Column(
@@ -2131,8 +2194,11 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                                         name,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 16.5,
+                                        style: TextStyle(
+                                          // Имя с фамилией важнее размера.
+                                          fontSize: name.length > 14
+                                              ? 15
+                                              : 16.5,
                                           height: 1.2,
                                           letterSpacing: -.3,
                                           fontWeight: FontWeight.w600,
@@ -2150,7 +2216,7 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 7),
+                const SizedBox(width: 5),
                 Glass(
                   radius: 25,
                   child: Row(
@@ -2697,7 +2763,10 @@ class _Bubble extends StatelessWidget {
     final sender = event.senderFromMemoryOrFallback.shown;
     final faces = showName && !mine;
     final screen = MediaQuery.sizeOf(context);
-    final widest = screen.width.clamp(0, 640) * .8 - (faces ? 20 : 0);
+    // Вдвоём лиц у сообщений нет: короткая фраза и время встают в строку.
+    final widest =
+        screen.width.clamp(0, 640) * (event.room.personal ? .86 : .8) -
+        (faces ? 20 : 0);
     final round = Prefs.corners[Prefs.instance.corner];
     final pictureHeight = screen.height * .44;
     final pictureWidth = picture

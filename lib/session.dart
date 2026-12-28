@@ -17,6 +17,7 @@ import 'personal.dart';
 import 'call_stats.dart';
 import 'calls.dart';
 import 'guard.dart';
+import 'held.dart';
 import 'lock.dart';
 import 'media.dart';
 import 'net.dart';
@@ -197,7 +198,7 @@ class Session extends ChangeNotifier {
       setupError =
           'Не получилось открыть переписку. Попробуйте ещё раз или '
           'перезапустите телефон.';
-      if (!_opened) _failedToOpen++;
+      _failedToOpen++;
       return notifyListeners();
     }
     if (!client.isLogged()) {
@@ -712,14 +713,34 @@ class Session extends ChangeNotifier {
 
   /// База не открылась и со второй попытки: файл испорчен или ключ к нему не
   /// подходит. Без этого выхода оставалось бы только удалить приложение.
-  bool get canStartFresh => !kIsWeb && !_opened && _failedToOpen > 1;
+  bool get canStartFresh => !kIsWeb && (!_made || _opened) && _failedToOpen > 1;
 
-  /// Во скольких чатах последнее своё сообщение ещё не ушло: при выходе они
-  /// пропадут.
-  int get unsent => client.rooms
-      .where((r) => r.lastEvent?.senderId == client.userID)
-      .where((r) => !(r.lastEvent?.status.isSent ?? true))
-      .length;
+  /// В скольких чатах есть своё, что ещё не ушло: при выходе оно пропадёт.
+  Future<int> unsentChats() async {
+    var count = 0;
+    try {
+      for (final room in client.rooms.toList()) {
+        final waiting = await client.database.getEventList(
+          room,
+          onlySending: true,
+        );
+        final mine = waiting.any(
+          (e) =>
+              e.senderId == client.userID &&
+              !e.status.isSent &&
+              const {
+                EventTypes.Message,
+                EventTypes.Encrypted,
+                EventTypes.Sticker,
+              }.contains(e.type),
+        );
+        if (mine || (await HeldVoices.of(room.id)).isNotEmpty) count++;
+      }
+    } catch (e) {
+      Logs().w('Неотправленное не сосчиталось', e);
+    }
+    return count;
+  }
 
   /// Прежний файл и ключ остаются на телефоне в стороне, приложение
   /// начинает с чистой базы и ведёт на вход.
@@ -735,6 +756,12 @@ class Session extends ChangeNotifier {
     }
     await secureStore.delete(key: _databaseKey);
     _failedToOpen = 0;
+    if (_made) {
+      // Открытую базу на ходу не сменить: новая заведётся при запуске.
+      setupError =
+          'Почти готово. Закройте приложение совсем и откройте его снова.';
+      return notifyListeners();
+    }
     await retrySetup();
   }
 
@@ -1002,7 +1029,8 @@ class Session extends ChangeNotifier {
     _halls.add(id);
     if (!_inside.add(id)) return;
     try {
-      await client.joinRoomById(RoomId(id));
+      // Зависший запрос ждал бы больше минуты, а в разговоре тишина.
+      await client.joinRoomById(RoomId(id)).timeout(const Duration(seconds: 8));
     } catch (_) {
       _inside.remove(id);
       rethrow;

@@ -766,7 +766,16 @@ class PresenceText extends StatefulWidget {
 
   /// В шапке чата: только главное, в одну строку.
   final bool short;
-  const PresenceText(this.person, {super.key, this.color, this.short = false});
+
+  /// В списке рядом стоят кнопки: время и «был(а)…» в одну строку не влезут.
+  final bool stacked;
+  const PresenceText(
+    this.person, {
+    super.key,
+    this.color,
+    this.short = false,
+    this.stacked = false,
+  });
 
   @override
   State<PresenceText> createState() => _PresenceTextState();
@@ -820,10 +829,10 @@ class _PresenceTextState extends State<PresenceText> {
             ? (line == 'в сети' ? line : there ?? line)
             : there == null
             ? line
-            : big
-            ? '$there\n$line'
+            : big || widget.stacked
+            ? '$line\n$there'
             : '$there · $line',
-        maxLines: widget.short || !big ? 1 : 2,
+        maxLines: widget.short || !big && !widget.stacked ? 1 : 2,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 14,
@@ -880,7 +889,7 @@ bool busyWithCall(BuildContext context) {
 Future<bool> okToWake(BuildContext context, List<Room> rooms) async {
   if (Prefs.instance.askCall == 2) return true;
   final asleep = <Room>[];
-  DateTime? clock;
+  final names = <String>[];
   for (final room in rooms) {
     final peer = room.peer;
     final there = peer == null ? null : Arrivals.instance.clockOf(peer);
@@ -891,16 +900,14 @@ Future<bool> okToWake(BuildContext context, List<Room> rooms) async {
     }
     if (await _awake(room, peer!)) continue;
     asleep.add(room);
-    clock ??= there;
+    names.add('${roomTitle(room)} (${shortClock(there)})');
   }
   if (asleep.isEmpty) return true;
   if (!context.mounted) return false;
   final sure = await _sureToCall(
     context,
-    title: 'Там сейчас ${shortClock(clock!)}',
-    text:
-        'Возможно, спят: ${asleep.map(roomTitle).join(', ')}. Телефон '
-        'зазвонит в полный звук.',
+    title: 'У родных сейчас ночь',
+    text: 'Возможно, спят: ${names.join(', ')}. Звонок может разбудить.',
     button: 'Всё равно позвать',
     video: false,
   );

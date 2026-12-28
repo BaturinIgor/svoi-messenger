@@ -878,6 +878,8 @@ class Engine extends Disposable with EventsEmittable<EngineEvent> {
 
   void _handleOnTrack(rtc.RTCTrackEvent event) {
     logger.fine('[WebRTC] pc.onTrack');
+    // СВОИ: ни одна дорожка не звучит раньше, чем её включит track.start().
+    event.track.enabled = false;
 
     final stream = event.streams.firstOrNull;
     if (stream == null) {

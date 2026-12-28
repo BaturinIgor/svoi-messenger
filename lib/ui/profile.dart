@@ -290,6 +290,12 @@ class _ProfilePageState extends State<ProfilePage> {
                         onTap: () => _open(const LookSettingsPage()),
                       ),
                       GroupRow(
+                        icon: Ic.bell,
+                        color: const Color(0xFFE5484D),
+                        title: 'Уведомления и звуки',
+                        onTap: () => _open(const NoticeSettingsPage()),
+                      ),
+                      GroupRow(
                         icon: Ic.chat,
                         color: const Color(0xFF2FA84F),
                         title: 'Переписка',
@@ -324,12 +330,6 @@ class _ProfilePageState extends State<ProfilePage> {
                             ? 'замок стоит'
                             : 'без замка',
                         onTap: () => _open(const SafetySettingsPage()),
-                      ),
-                      GroupRow(
-                        icon: Ic.bell,
-                        color: const Color(0xFFE5484D),
-                        title: 'Уведомления и звуки',
-                        onTap: () => _open(const NoticeSettingsPage()),
                       ),
                       if (key != null)
                         GroupRow(

@@ -172,6 +172,9 @@ class _RegisterPageState extends State<RegisterPage> {
   bool _busy = false;
   String? _error;
 
+  /// Ошибка вставки стоит у самого поля: внизу её под клавиатурой не видно.
+  String? _pasteError;
+
   @override
   void dispose() {
     for (final field in [_invite, _name, _login, _password]) {
@@ -185,7 +188,7 @@ class _RegisterPageState extends State<RegisterPage> {
     if (!mounted) return;
     final invite = Invite.parse(copied?.text ?? '');
     setState(() {
-      _error = invite == null
+      _pasteError = invite == null
           ? 'Сначала скопируйте сообщение с приглашением.'
           : null;
       // Логин пригласившего в конце нужен: с ним у новичка сразу есть чат.
@@ -246,13 +249,14 @@ class _RegisterPageState extends State<RegisterPage> {
         decoration: InputDecoration(
           labelText: 'Приглашение',
           helperText: 'Скопируйте сообщение от родных',
-          suffixIcon: Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: TextButton(onPressed: _paste, child: const Text('Вставить')),
-          ),
+          helperMaxLines: 3,
+          errorText: _pasteError,
+          errorMaxLines: 3,
+          suffixIcon: _pasteFits(context) ? _PasteInside(_paste) : null,
         ),
       ),
-      const SizedBox(height: 16),
+      if (!_pasteFits(context)) _PasteBelow(_paste),
+      const SizedBox(height: 24),
       TextField(
         controller: _name,
         textCapitalization: TextCapitalization.words,
@@ -262,7 +266,7 @@ class _RegisterPageState extends State<RegisterPage> {
         },
         decoration: const InputDecoration(labelText: 'Ваше имя'),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 24),
       TextField(
         controller: _login,
         autocorrect: false,
@@ -272,18 +276,47 @@ class _RegisterPageState extends State<RegisterPage> {
         decoration: const InputDecoration(
           labelText: 'Логин',
           helperText: 'Нужен, чтобы войти с другого телефона',
+          helperMaxLines: 3,
         ),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 24),
       PasswordField(
         controller: _password,
         onSubmitted: _submit,
-        help: 'Не короче $minPassword знаков',
+        help: 'Придумайте и запишите на бумаге. Не короче $minPassword знаков',
         fresh: true,
       ),
       ErrorText(_error),
       BusyButton(label: 'Создать аккаунт', busy: _busy, onPressed: _submit),
     ],
+  );
+}
+
+/// Помещается ли «Вставить» внутри поля: при крупном шрифте от названия и
+/// вставленного оставались бы обрывки.
+bool _pasteFits(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= 360 &&
+    MediaQuery.textScalerOf(context).scale(10) <= 13;
+
+class _PasteInside extends StatelessWidget {
+  final VoidCallback onTap;
+  const _PasteInside(this.onTap);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(right: 6),
+    child: TextButton(onPressed: onTap, child: const Text('Вставить')),
+  );
+}
+
+class _PasteBelow extends StatelessWidget {
+  final VoidCallback onTap;
+  const _PasteBelow(this.onTap);
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton(onPressed: onTap, child: const Text('Вставить')),
   );
 }
 
@@ -304,8 +337,14 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
-    // Телефон отключили, но чей он, известно: человеку остаётся пароль.
-    if (Session.instance.kicked) unawaited(_recall());
+    // Чей это телефон, известно и после выхода: человеку остаётся пароль.
+    unawaited(_recall());
+  }
+
+  Future<void> _paste() async {
+    final copied = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = copied?.text?.trim() ?? '';
+    if (text.isNotEmpty) _server.text = Invite.parse(text)?.server ?? text;
   }
 
   Future<void> _recall() async {
@@ -372,21 +411,10 @@ class _LoginPageState extends State<LoginPage> {
           labelText: 'Приглашение или адрес',
           helperText: 'Адрес есть у родных в «Настройках» под именем',
           helperMaxLines: 3,
-          suffixIcon: Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: TextButton(
-              onPressed: () async {
-                final copied = await Clipboard.getData(Clipboard.kTextPlain);
-                final text = copied?.text?.trim() ?? '';
-                if (text.isNotEmpty) {
-                  _server.text = Invite.parse(text)?.server ?? text;
-                }
-              },
-              child: const Text('Вставить'),
-            ),
-          ),
+          suffixIcon: _pasteFits(context) ? _PasteInside(_paste) : null,
         ),
       ),
+      if (!_pasteFits(context)) _PasteBelow(_paste),
       const SizedBox(height: 16),
       TextField(
         controller: _login,
@@ -469,114 +497,121 @@ class RecoveryKeyCard extends StatelessWidget {
       key.split(RegExp(r'\s+')).where((part) => part.isNotEmpty).toList();
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.primary.withValues(alpha: .12),
-          borderRadius: BorderRadius.circular(22),
-        ),
-        // Ключ переписывают на бумагу: ровная сетка по четыре знака не даёт
-        // сбиться со строки, а знаки одной ширины не путают «l» и «I».
-        child: Semantics(
-          label: 'Ключ восстановления',
-          value: recoveryKey,
-          child: ExcludeSemantics(
-            child: Table(
-              children: [
-                for (
-                  var row = 0;
-                  row < (_groups(recoveryKey).length / 3).ceil();
-                  row++
-                )
-                  TableRow(
-                    children: [
-                      for (var col = 0; col < 3; col++)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
-                                  // Номер показывает порядок: слева направо,
-                                  // строка за строкой, а не по столбцам.
-                                  if (row * 3 + col <
-                                      _groups(recoveryKey).length)
-                                    TextSpan(
-                                      text: '${row * 3 + col + 1} ',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        letterSpacing: 0,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurfaceVariant,
+  Widget build(BuildContext context) {
+    // Крупный шрифт выбирают те, кому мелкое не разобрать, а ключ надо
+    // переписать без ошибки: два столбца вместо трёх, и знаки крупнее.
+    final big = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final columns = big ? 2 : 3;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primary.withValues(alpha: .12),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          // Ключ переписывают на бумагу: ровная сетка по четыре знака не даёт
+          // сбиться со строки, а знаки одной ширины не путают «l» и «I».
+          child: Semantics(
+            label: 'Ключ восстановления',
+            value: recoveryKey,
+            child: ExcludeSemantics(
+              child: Table(
+                children: [
+                  for (
+                    var row = 0;
+                    row < (_groups(recoveryKey).length / columns).ceil();
+                    row++
+                  )
+                    TableRow(
+                      children: [
+                        for (var col = 0; col < columns; col++)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 7),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    // Номер показывает порядок: слева направо,
+                                    // строка за строкой, а не по столбцам.
+                                    if (row * columns + col <
+                                        _groups(recoveryKey).length)
+                                      TextSpan(
+                                        text: '${row * columns + col + 1} ',
+                                        style: TextStyle(
+                                          fontSize: big ? 16 : 12,
+                                          fontWeight: FontWeight.w500,
+                                          letterSpacing: 0,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        ),
                                       ),
+                                    TextSpan(
+                                      text:
+                                          row * columns + col <
+                                              _groups(recoveryKey).length
+                                          ? _groups(recoveryKey)[row * columns +
+                                                col]
+                                          : '',
                                     ),
-                                  TextSpan(
-                                    text:
-                                        row * 3 + col <
-                                            _groups(recoveryKey).length
-                                        ? _groups(recoveryKey)[row * 3 + col]
-                                        : '',
-                                  ),
-                                ],
-                              ),
-                              textScaler: TextScaler.noScaling,
-                              style: const TextStyle(
-                                fontFamily: 'Menlo',
-                                fontFamilyFallback: [
-                                  'monospace',
-                                  'Courier New',
-                                ],
-                                fontSize: 21,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 1.5,
+                                  ],
+                                ),
+                                textScaler: TextScaler.noScaling,
+                                style: TextStyle(
+                                  fontFamily: 'Menlo',
+                                  fontFamilyFallback: const [
+                                    'monospace',
+                                    'Courier New',
+                                  ],
+                                  fontSize: big ? 28 : 21,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 1.5,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-              ],
+                      ],
+                    ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-      const SizedBox(height: 10),
-      Text(
-        'Переписывайте по номерам, строка за строкой. Большие и маленькие '
-        'буквы различаются.',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 14,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        const SizedBox(height: 10),
+        Text(
+          'Переписывайте по номерам, строка за строкой. Большие и маленькие '
+          'буквы различаются.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 14,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
-      ),
-      const SizedBox(height: 4),
-      TextButton.icon(
-        onPressed: () async {
-          await Media.copySecret(recoveryKey);
-          if (context.mounted) showMessage(context, 'Ключ скопирован');
-        },
-        icon: const Icon(Ic.copy),
-        label: const Text('Скопировать'),
-      ),
-      if (!kIsWeb)
+        const SizedBox(height: 4),
         TextButton.icon(
-          onPressed: () => unawaited(
-            SharePlus.instance.share(
-              ShareParams(text: 'Ключ восстановления «Свои»:\n$recoveryKey'),
-            ),
-          ),
-          icon: const Icon(Ic.share),
-          label: const Text('Сохранить в заметки или файл'),
+          onPressed: () async {
+            await Media.copySecret(recoveryKey);
+            if (context.mounted) showMessage(context, 'Ключ скопирован');
+          },
+          icon: const Icon(Ic.copy),
+          label: const Text('Скопировать'),
         ),
-    ],
-  );
+        if (!kIsWeb)
+          TextButton.icon(
+            onPressed: () => unawaited(
+              SharePlus.instance.share(
+                ShareParams(text: 'Ключ восстановления «Свои»:\n$recoveryKey'),
+              ),
+            ),
+            icon: const Icon(Ic.share),
+            label: const Text('Сохранить в заметки или файл'),
+          ),
+      ],
+    );
+  }
 }
 
 class ShowKeyPage extends StatefulWidget {
@@ -762,21 +797,14 @@ class _RestoreKeyPageState extends State<RestoreKeyPage> {
           letterSpacing: .6,
           fontFeatures: steadyDigits,
         ),
-        decoration: InputDecoration(
-          labelText: 'Ключ восстановления',
-          suffixIcon: Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: TextButton(
-              onPressed: () async {
-                final copied = await Clipboard.getData(Clipboard.kTextPlain);
-                final key = copied?.text?.trim() ?? '';
-                if (key.isNotEmpty) _key.text = key;
-              },
-              child: const Text('Вставить'),
-            ),
-          ),
-        ),
+        decoration: InputDecoration(labelText: 'Ключ восстановления'),
       ),
+      // Ключу нужна вся ширина: его сверяют с бумагой по четвёркам.
+      _PasteBelow(() async {
+        final copied = await Clipboard.getData(Clipboard.kTextPlain);
+        final key = copied?.text?.trim() ?? '';
+        if (key.isNotEmpty) _key.text = key;
+      }),
       ErrorText(_error),
       BusyButton(
         label: 'Продолжить',

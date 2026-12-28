@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:local_auth_android/local_auth_android.dart';
+import 'package:matrix/matrix.dart' show Logs;
 
 import 'calls.dart';
 import 'phone.dart';
@@ -70,8 +71,13 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   /// После первого входа блокировка включается сама, если телефон её умеет.
   Future<void> enableByDefault() async {
     if (!available && !kIsWeb) available = await _supported();
-    if (!available || await secureStore.read(key: _place) != null) return;
-    await _write(true);
+    try {
+      if (!available || await secureStore.read(key: _place) != null) return;
+      await _write(true);
+    } catch (e) {
+      // Из-за замка вход срываться не должен: его можно включить потом.
+      Logs().w('Замок сам не включился', e);
+    }
   }
 
   Future<void> forget() async {

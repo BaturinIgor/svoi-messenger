@@ -260,7 +260,7 @@ class _PartyPageState extends State<PartyPage> {
     final big = MediaQuery.textScalerOf(context).scale(10) > 13;
     return MergeSemantics(
       child: ListTile(
-        contentPadding: const EdgeInsets.fromLTRB(14, 3, 6, 3),
+        contentPadding: const EdgeInsets.fromLTRB(16, 3, 6, 3),
         horizontalTitleGap: big ? 10 : 14,
         leading: Avatar(
           id: guest.id,

@@ -134,7 +134,11 @@ class GroupRow extends StatelessWidget {
   final Color? ink;
   final Widget? trailing;
   final VoidCallback? onTap;
+
+  /// Для строк с выбором: диктор говорит, что выбрано.
+  final bool? selected;
   const GroupRow({
+    this.selected,
     super.key,
     this.icon,
     this.color = cobalt,
@@ -153,9 +157,10 @@ class GroupRow extends StatelessWidget {
     final big = MediaQuery.textScalerOf(context).scale(10) > 13;
     final under = subtitle ?? (big ? value : null);
     return ListTile(
+      selected: selected ?? false,
       minTileHeight: 58,
       minVerticalPadding: 9,
-      contentPadding: const EdgeInsets.only(left: 14, right: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       horizontalTitleGap: 14,
       minLeadingWidth: 36,
       leading: icon == null ? null : RowIcon(icon!, color),

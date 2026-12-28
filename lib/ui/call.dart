@@ -8,6 +8,7 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../calls.dart';
 import '../personal.dart';
+import '../touch.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'icons.dart';
@@ -41,13 +42,36 @@ class CallLayer extends StatelessWidget {
                 children: [
                   Expanded(
                     // Место под часами уже занято полоской.
-                    child: MediaQuery.removePadding(
-                      context: context,
-                      removeTop: small,
-                      child: child!,
+                    // Чат под ней съезжает плавно, а не рывком.
+                    child: TweenAnimationBuilder(
+                      tween: Tween(end: small ? 0.0 : 1.0),
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: child,
+                      builder: (context, t, child) {
+                        final media = MediaQuery.of(context);
+                        return MediaQuery(
+                          data: media.copyWith(
+                            padding: media.padding.copyWith(
+                              top: media.padding.top * t,
+                            ),
+                            viewPadding: media.viewPadding.copyWith(
+                              top: media.viewPadding.top * t,
+                            ),
+                          ),
+                          child: child!,
+                        );
+                      },
                     ),
                   ),
-                  small ? _Strip(call) : const SizedBox.shrink(),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: small
+                        ? _Strip(call)
+                        : const SizedBox(width: double.infinity),
+                  ),
                 ],
               ),
             ),
@@ -279,8 +303,22 @@ class _CallScreenState extends State<_CallScreen> {
     final group = call.group;
     final incoming = call.phase == CallPhase.incoming;
     // Пока никто не ответил, видно каждого, кого зовём, а не одно лицо.
-    final calling =
-        call.guests.length > 1 && !incoming && call.pending.length > 1;
+    // Ответивший остаётся на своём месте, пока соединяется.
+    final here = calls.presentPeers;
+    final waiting = [
+      if (group && !incoming)
+        for (final room in call.guests)
+          if (!here.contains(room.peer) &&
+              (call.pending.contains(room.id) ||
+                  call.talkingSince == null && call.came.contains(room.id)))
+            room,
+    ];
+    final calling = call.guests.length > 1 && waiting.isNotEmpty;
+    // Подсказка стоит под именем: сетка уступает ей место.
+    final hinted =
+        calls.banner != null ||
+        calls.soundTrouble != SoundTrouble.none ||
+        calls.weak;
     final grid = group && (others.isNotEmpty || calling);
     // Экранному диктору прятать нечего: он кнопок просто не найдёт.
     // Отсчёт идёт с появления лица: после долгих гудков кнопки иначе гасли
@@ -335,19 +373,17 @@ class _CallScreenState extends State<_CallScreen> {
                     Positioned.fill(
                       left: group ? 6 : 0,
                       right: group ? 6 : 0,
-                      top: group ? MediaQuery.paddingOf(context).top + 92 : 0,
+                      top: group
+                          ? MediaQuery.paddingOf(context).top +
+                                (hinted ? 154 : 92)
+                          : 0,
                       bottom: group
                           ? math.max(12, MediaQuery.paddingOf(context).bottom) +
                                 (small ? 110 : 134)
                           : 0,
                       child: _Grid(
                         others,
-                        waiting: group
-                            ? [
-                                for (final room in call.guests)
-                                  if (call.pending.contains(room.id)) room,
-                              ]
-                            : const [],
+                        waiting: waiting,
                         me: group && cameraOn ? _videoOf(me!) : null,
                       ),
                     ),
@@ -876,10 +912,14 @@ class _StatusState extends State<_Status> {
             ? ''
             : duration(DateTime.now().difference(since).inSeconds),
     };
-    return Text(
-      status,
-      style: (widget.style ?? const TextStyle()).copyWith(
-        fontFeatures: const [FontFeature.tabularFigures()],
+    return Semantics(
+      // Ответили, соединяемся, связь пропала: это надо услышать. Секунды нет.
+      liveRegion: call.phase != CallPhase.talking,
+      child: Text(
+        status,
+        style: (widget.style ?? const TextStyle()).copyWith(
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
     );
   }
@@ -1013,30 +1053,47 @@ class _Waiting extends StatelessWidget {
   const _Waiting(this.room);
 
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.all(4),
-    decoration: BoxDecoration(
-      color: const Color(0x12FFFFFF),
-      borderRadius: BorderRadius.circular(24),
-    ),
-    child: LayoutBuilder(
-      builder: (context, box) => Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+  Widget build(BuildContext context) {
+    final rings = Calls.instance.current?.pending.contains(room.id) ?? false;
+    return Container(
+      margin: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0x1FFFFFFF),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      // Лицо и подпись там же, где у ответившего: плитка не прыгает.
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          Opacity(
-            opacity: .55,
-            child: Avatar(
-              id: room.peer ?? room.id,
-              name: roomTitle(room),
-              photo: room.avatar,
-              size: (box.maxHeight * .4).clamp(32.0, 92.0),
+          LayoutBuilder(
+            builder: (context, box) => Padding(
+              padding: EdgeInsets.only(bottom: box.maxHeight < 170 ? 22 : 0),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: const Color(0x80FFFFFF),
+                      width: 2,
+                    ),
+                  ),
+                  child: Avatar(
+                    id: room.peer ?? room.id,
+                    name: roomTitle(room),
+                    photo: room.avatar,
+                    size: (box.maxHeight * .46).clamp(36.0, 104.0) - 12,
+                  ),
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+          Positioned(
+            left: 14,
+            right: 14,
+            bottom: 11,
             child: Text(
-              'Зовём: ${roomTitle(room)}',
+              '${rings ? 'Зовём' : 'Отвечает'}: ${roomTitle(room)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
@@ -1044,8 +1101,8 @@ class _Waiting extends StatelessWidget {
           ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Своё видео в общей сетке группового звонка.
@@ -1213,12 +1270,18 @@ class _Round extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = big ? 76.0 : 64.0;
+    // Телефон у уха или взгляд на лице: нажатие надо почувствовать.
+    void press() {
+      unawaited(color == null ? Touch.click() : Touch.medium());
+      onTap();
+    }
+
     return Semantics(
       button: true,
       toggled: color == null ? active : null,
       label: label,
       excludeSemantics: true,
-      onTap: onTap,
+      onTap: press,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1227,7 +1290,7 @@ class _Round extends StatelessWidget {
             shape: const CircleBorder(),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: onTap,
+              onTap: press,
               child: SizedBox.square(
                 dimension: size,
                 child: Icon(

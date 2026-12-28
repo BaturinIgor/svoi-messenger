@@ -252,11 +252,16 @@ class RemoteParticipant extends Participant<RemoteTrackPublication> {
 
     // СВОИ: до расшифровщика дорожка молчит.
     final encryption = room.e2eeManager;
-    if (encryption != null && receiver != null) {
+    if (encryption != null) {
       mediaTrack.enabled = false;
-      if (!isAV1Codec(pub.mimeType.split('/').last)) {
-        await encryption.protectReceiver(receiver: receiver, identity: identity, sid: pub.sid);
+      // Вид и кодек называет сервер. Видео AV1 расшифровать нечем, поэтому
+      // такая дорожка не включается совсем, а звук защищается всегда.
+      final av1 = pub.kind == TrackType.VIDEO && isAV1Codec(pub.mimeType.split('/').last);
+      if (receiver == null || av1) {
+        logger.warning('track ${pub.sid} cannot be decrypted, leaving it off');
+        return;
       }
+      await encryption.protectReceiver(receiver: receiver, identity: identity, sid: pub.sid);
     }
 
     await pub.updateTrack(track);
