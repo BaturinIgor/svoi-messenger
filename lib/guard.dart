@@ -403,7 +403,12 @@ class Guard extends ChangeNotifier {
     final sender = event.senderId;
     if (sender == _client.userID) return found;
     if (!_book.knows(room.id)) await check(room, opened: false);
-    if (room.personal) return sender == room.peer ? found : Origin.fake;
+    // Чат на двоих по своей книге остаётся личным, даже если сервер снял
+    // пометку: третий в нём не «не подтверждён», а чужой.
+    final sole = _book.soleOther(room.id, _client.userID!);
+    if (room.personal || sole != null) {
+      return sender == (sole ?? room.peer) ? found : Origin.fake;
+    }
     if (_book.hasPerson(room.id, sender)) return found;
     // Старые сообщения того, кто потом вышел из группы. Запись «вышел»
     // на сервере открытая, поэтому верим своей книге: человек должен был

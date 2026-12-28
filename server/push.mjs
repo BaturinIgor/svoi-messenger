@@ -5,6 +5,7 @@
 // POST /svoi/voip                телефон называет адрес для звонков
 // POST /svoi/voip/remove         телефон вышел из аккаунта
 // POST /svoi/ring                звонящий просит разбудить участников чата
+// POST /svoi/quiet               телефон просит не звенеть о чате до срока
 import http from 'node:http';
 import http2 from 'node:http2';
 import fs from 'node:fs';
@@ -32,6 +33,29 @@ const save = () => {
   fs.writeFileSync(`${STORE}.new`, JSON.stringify(voip), { mode: 0o600 });
   fs.renameSync(`${STORE}.new`, STORE);
 };
+
+/** @type {Record<string, Record<string, number>>} адрес → чат → до какого времени молчать */
+const QUIET = `${env.DATA ?? '/data'}/quiet.json`;
+let quiet = {};
+try {
+  quiet = JSON.parse(fs.readFileSync(QUIET, 'utf8'));
+} catch {
+  // Никто ещё не просил тишины.
+}
+const saveQuiet = () => {
+  fs.writeFileSync(`${QUIET}.new`, JSON.stringify(quiet), { mode: 0o600 });
+  fs.renameSync(`${QUIET}.new`, QUIET);
+};
+/** Срок следит сервер: закрытое приложение само звук не вернёт. */
+function isQuiet(token, room) {
+  const until = quiet[token]?.[room];
+  if (!until) return false;
+  if (until > Date.now()) return true;
+  delete quiet[token][room];
+  if (!Object.keys(quiet[token]).length) delete quiet[token];
+  saveQuiet();
+  return false;
+}
 
 // Пропуск для Apple живёт час, выпускать его чаще раза в 20 минут нельзя.
 let pass = { at: 0, text: '' };
@@ -128,7 +152,7 @@ async function notify({ notification: n }) {
     (n.devices ?? []).map(async ({ pushkey, data }) => {
       if (!isToken(pushkey)) return rejected.push(pushkey);
       const aps = { badge: unread };
-      const loud = Boolean(n.event_id);
+      const loud = Boolean(n.event_id) && !isQuiet(pushkey, n.room_id);
       if (loud) {
         const name = data?.names ? n.sender_display_name : undefined;
         const group = data?.names ? n.room_name : undefined;
@@ -153,7 +177,13 @@ async function notify({ notification: n }) {
         },
         { aps, room_id: n.room_id },
       );
-      if (alive === false) rejected.push(pushkey);
+      if (alive === false) {
+        rejected.push(pushkey);
+        if (quiet[pushkey]) {
+          delete quiet[pushkey];
+          saveQuiet();
+        }
+      }
     }),
   );
   return { rejected };
@@ -235,6 +265,27 @@ async function register({ token }, auth) {
   return {};
 }
 
+/** Тишина в одном чате до срока. until 0 возвращает звук. */
+async function hush({ token, room_id, until }, auth) {
+  if (!isToken(token) || !isId(room_id) || !Number.isFinite(until)) {
+    throw Object.assign(new Error('что заглушить?'), { code: 400 });
+  }
+  await matrix('/account/whoami', auth);
+  // Дольше месяца тишину на время не держим: это уже «пока не включу».
+  const limit = Date.now() + 31 * 86400_000;
+  if (until > Date.now()) {
+    if (Object.keys(quiet[token] ?? {}).length >= 200) {
+      throw Object.assign(new Error('слишком много'), { code: 400 });
+    }
+    (quiet[token] ??= {})[room_id] = Math.min(until, limit);
+  } else if (quiet[token]) {
+    delete quiet[token][room_id];
+    if (!Object.keys(quiet[token]).length) delete quiet[token];
+  }
+  saveQuiet();
+  return {};
+}
+
 function remove({ token }) {
   if (isToken(token) && Object.hasOwn(voip, token)) {
     delete voip[token];
@@ -248,6 +299,7 @@ const routes = {
   '/svoi/voip': register,
   '/svoi/voip/remove': remove,
   '/svoi/ring': ring,
+  '/svoi/quiet': hush,
 };
 
 http

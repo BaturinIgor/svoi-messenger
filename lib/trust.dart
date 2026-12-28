@@ -116,6 +116,13 @@ class TrustBook {
 
   bool knows(String roomId) => _rooms.containsKey(roomId);
 
+  /// Единственный собеседник, если хозяин телефона принял в чат только его.
+  /// Пометку «личный чат» сервер может снять, а эту книгу он не меняет.
+  String? soleOther(String roomId, String me) {
+    final others = _rooms[roomId]?.where((p) => p != me).toList();
+    return others != null && others.length == 1 ? others.single : null;
+  }
+
   /// Принят ли человек в этот чат: сам хозяин согласился на него.
   bool hasPerson(String roomId, String person) =>
       _rooms[roomId]?.contains(person) ?? false;

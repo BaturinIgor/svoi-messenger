@@ -63,6 +63,9 @@ class Prefs extends ChangeNotifier {
   /// Чаты, заглушённые на время: до какого момента (мс).
   Map<String, int> quietUntil = {};
 
+  /// Чаты, срок тишины которых держит служба уведомлений на сервере.
+  Set<String> quietSoft = {};
+
   /// Для кого выписано приглашение: по его коду. Знает только этот телефон.
   Map<String, String> inviteNames = {};
 
@@ -112,6 +115,10 @@ class Prefs extends ChangeNotifier {
       ).entries)
         if (value is int) key: value,
     };
+    quietSoft = take<List<Object?>>(
+      'quietSoft',
+      const [],
+    ).whereType<String>().toSet();
     inviteNames = {
       for (final MapEntry(:key, :value) in take<Map<String, Object?>>(
         'inviteNames',
@@ -135,6 +142,7 @@ class Prefs extends ChangeNotifier {
     'drafts': drafts,
     'pushNames': pushNames,
     'quiet': quietUntil,
+    'quietSoft': quietSoft.toList(),
     'inviteNames': inviteNames,
   };
 
@@ -157,15 +165,17 @@ class Prefs extends ChangeNotifier {
     _save();
   }
 
-  void setQuiet(String room, int? until) => change(
-    () => until == null ? quietUntil.remove(room) : quietUntil[room] = until,
-  );
+  void setQuiet(String room, int? until, {bool soft = false}) => change(() {
+    until == null ? quietUntil.remove(room) : quietUntil[room] = until;
+    until != null && soft ? quietSoft.add(room) : quietSoft.remove(room);
+  });
 
   /// После выхода из аккаунта от человека на телефоне ничего не остаётся.
   void forgetPerson() => change(() {
     recentStickers = const [];
     drafts = {};
     quietUntil = {};
+    quietSoft = {};
     inviteNames = {};
   });
 

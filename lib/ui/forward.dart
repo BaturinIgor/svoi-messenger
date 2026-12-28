@@ -3,6 +3,7 @@ import 'package:matrix/matrix.dart';
 
 import '../personal.dart';
 import '../session.dart';
+import 'pictures.dart' show albumKey;
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -40,17 +41,34 @@ Future<void> forwardMessage(
       return;
     }
     String? sent;
+    var done = 0;
+    // Пересланный альбом получает свой номер: с прежним два одинаковых
+    // альбома в одном чате слиплись бы в одну плитку.
+    final album = 'f${DateTime.now().microsecondsSinceEpoch}';
+    if (all.length > 1 && context.mounted) {
+      showMessage(context, 'Пересылаем: ${all.length}');
+    }
     for (final event in all) {
-      sent = await room.sendEvent({
-        for (final MapEntry(:key, :value) in event.content.entries)
-          if (!const {'m.relates_to', 'm.new_content'}.contains(key))
-            key: value,
-        if (event.messageType == MessageTypes.Text)
-          'body': edited ?? event.body,
-        forwardedKey:
-            event.content[forwardedKey] ??
-            event.senderFromMemoryOrFallback.calcDisplayname(),
-      });
+      try {
+        sent = await room.sendEvent({
+          for (final MapEntry(:key, :value) in event.content.entries)
+            if (!const {'m.relates_to', 'm.new_content'}.contains(key))
+              key: key == albumKey ? album : value,
+          if (event.messageType == MessageTypes.Text)
+            'body': edited ?? event.body,
+          forwardedKey:
+              event.content[forwardedKey] ??
+              event.senderFromMemoryOrFallback.calcDisplayname(),
+        });
+        done++;
+      } catch (e) {
+        if (done == 0) rethrow;
+        Logs().w('Альбом переслался не весь', e);
+        if (context.mounted) {
+          showMessage(context, 'Переслано не всё: $done из ${all.length}');
+        }
+        return;
+      }
     }
     if (context.mounted) {
       showMessage(

@@ -224,6 +224,21 @@ class Phone {
     );
   }
 
+  /// Просит службу уведомлений молчать о чате до срока. Срок держит сервер:
+  /// закрытое приложение на iPhone само звук не вернёт. false: служба этого
+  /// не умеет (сервер не обновлён) или телефон не получает уведомлений.
+  Future<bool> quiet(String room, int until) async {
+    final token = _token;
+    if (!ios || token == null) return false;
+    try {
+      await _post('quiet', {'token': token, 'room_id': room, 'until': until});
+      return true;
+    } catch (e) {
+      Logs().w('Служба уведомлений не взяла срок тишины', e);
+      return false;
+    }
+  }
+
   /// Переключатель «Имя в уведомлении» действует сразу.
   Future<void> refresh() => _registerPusher();
 

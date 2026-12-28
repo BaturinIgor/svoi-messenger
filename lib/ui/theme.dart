@@ -25,29 +25,17 @@ const headline = TextStyle(
   fontFamilyFallback: ['Golos'],
 );
 
-/// Имя человека или чата крупно. В Unbounded нет казахских букв (Ә, Ғ, Қ,
-/// Ң, Ө, Ұ, Ү, Һ): слово с ними набралось бы двумя шрифтами вперемешку,
-/// поэтому такое имя целиком набирается жирным «Голосом».
-TextStyle nameHeadline(String name) {
-  for (final rune in name.runes) {
-    final known =
-        rune < 0x250 ||
-        (rune >= 0x400 && rune <= 0x45F) ||
-        rune == 0x490 ||
-        rune == 0x491 ||
-        rune >= 0x2000;
-    if (!known) {
-      return const TextStyle(
-        fontFamily: 'Golos',
-        fontSize: 22,
-        height: 1.2,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -.2,
-      );
-    }
-  }
-  return headline;
-}
+/// Имя человека или чата крупно: всегда жирным «Голосом». В Unbounded нет
+/// казахских букв (Ә, Ғ, Қ, Ң, Ө, Ұ, Ү, Һ), а два разных шрифта для имён
+/// родных на одном экране выглядят ошибкой. Unbounded остаётся заголовкам
+/// экранов и слову «Свои».
+TextStyle nameHeadline(String name) => const TextStyle(
+  fontFamily: 'Golos',
+  fontSize: 22,
+  height: 1.2,
+  fontWeight: FontWeight.w700,
+  letterSpacing: -.2,
+);
 
 /// Часы, счётчики и длительности: цифры одной ширины не прыгают.
 const steadyDigits = [FontFeature.tabularFigures()];

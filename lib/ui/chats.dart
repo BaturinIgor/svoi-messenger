@@ -8,6 +8,7 @@ import '../personal.dart';
 import '../calls.dart';
 import '../phone.dart';
 import '../prefs.dart';
+import '../quiet.dart';
 import '../session.dart';
 import 'attachments.dart' show VoiceLine;
 import 'chat.dart';
@@ -631,7 +632,7 @@ class _ChatRow extends StatelessWidget {
     final last = room.lastEvent;
     final name = roomTitle(room);
     final unread = room.notificationCount;
-    final muted = room.pushRuleState == PushRuleState.dontNotify;
+    final muted = Quiet.isMuted(room);
     final draft = Prefs.instance.drafts[room.id];
     final call = last?.type == CallEvents.end;
     final missed = call && !mineOf(last!) && last.content['reason'] == 'missed';
@@ -825,7 +826,7 @@ class _ChatRow extends StatelessWidget {
         }
       }
 
-      final muted = room.pushRuleState == PushRuleState.dontNotify;
+      final muted = Quiet.isMuted(room);
       return SheetBody(
         children: [
           ListTile(

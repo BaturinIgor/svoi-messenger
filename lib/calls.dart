@@ -727,7 +727,11 @@ class Calls extends ChangeNotifier {
       unawaited(
         _sendEnd(
           call,
-          talked == null && call.outgoing ? 'missed' : 'ended',
+          talked != null
+              ? 'ended'
+              : call.outgoing && !call.answered
+              ? 'missed'
+              : 'failed',
           seconds: talked == null
               ? 0
               : DateTime.now().difference(talked).inSeconds,

@@ -70,7 +70,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// Палец держит микрофон: отпустит, и голосовое уйдёт.
   bool _holding = false;
 
+  DateTime _heldSince = DateTime.now();
+
   Future<void> _hold() async {
+    _heldSince = DateTime.now();
     setState(() => _holding = true);
     await _record();
     // Отпустил раньше, чем пошла запись (например, телефон спросил про
@@ -84,7 +87,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // Запись прервал звонок или наушники: обрывок сам не уходит, человек
     // решит кнопками, отправить его или продолжить.
     if (send && _recorder.paused) return;
-    unawaited(send ? _sendVoice() : _recorder.cancel());
+    // Нажал медленно, а не держал: обрывок не уходит и не пропадает, запись
+    // идёт дальше как обычная, с кнопками «Удалить» и «Отправить».
+    if (send &&
+        DateTime.now().difference(_heldSince) <
+            const Duration(milliseconds: 1500)) {
+      return;
+    }
+    if (send) {
+      unawaited(_sendVoice());
+    } else {
+      unawaited(HapticFeedback.mediumImpact());
+      unawaited(_recorder.cancel());
+      showMessage(context, 'Запись удалена');
+    }
   }
 
   /// Записанное и снятое, что пока нельзя отправить: чат ждёт ответа о новом
@@ -1134,7 +1150,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             title: Text(title),
             onTap: () {
               Navigator.pop(sheet);
-              unawaited(Calls.instance.start(room, video: video));
+              unawaited(startCall(context, room, video: video));
             },
           ),
       ],
@@ -2448,7 +2464,7 @@ class _Bubble extends StatelessWidget {
                           event,
                           ink: text,
                           fill: onBubble ? Colors.white : scheme.primary,
-                          onFill: onBubble ? colors.mine : Colors.white,
+                          onFill: onBubble ? colors.mine : scheme.onPrimary,
                           meta: meta,
                         )
                       else
@@ -3036,6 +3052,9 @@ class _Composer extends StatelessWidget {
                         // и ушло, увёл влево, и отменил.
                         // Обычные полсекунды удержания съедают начало
                         // фразы, поэтому запись стартует быстрее.
+                        // С текстом в поле это кнопка «Отправить»: медленное
+                        // нажатие не должно уходить в удержание.
+                        if (!empty || editing) return button;
                         return RawGestureDetector(
                           gestures: {
                             LongPressGestureRecognizer:
@@ -3046,9 +3065,7 @@ class _Composer extends StatelessWidget {
                                     duration: const Duration(milliseconds: 220),
                                   ),
                                   (hold) {
-                                    hold.onLongPressStart = empty && !editing
-                                        ? (_) => onHold()
-                                        : null;
+                                    hold.onLongPressStart = (_) => onHold();
                                     hold.onLongPressMoveUpdate = (d) {
                                       if (d.offsetFromOrigin.dx < -90) {
                                         onRelease(send: false);

@@ -134,9 +134,12 @@ class _InfoPageState extends State<InfoPage> {
           'Появится новый временный пароль, старый перестанет '
           'подходить. Сообщения он не откроет: для них нужен ключ '
           'восстановления.\n\n'
-          'Если телефон потерян или украден, отключите и его: он выйдет '
-          'из аккаунта, как только окажется в сети. Чтобы прочитать старые '
-          'сообщения на новом телефоне, понадобится ключ восстановления.',
+          'Отключайте телефоны, только если телефон потерян или украден. '
+          'Он выйдет из аккаунта, и переписка на нём сотрётся. Вернуть её '
+          'на новом телефоне можно только ключом восстановления: если '
+          'человек его не записал, старые сообщения пропадут.\n\n'
+          'Человек просто забыл пароль, а телефон у него в руках? '
+          'Выбирайте «Только пароль».',
         ),
         actionsOverflowAlignment: OverflowBarAlignment.end,
         actions: [
@@ -257,7 +260,7 @@ class _InfoPageState extends State<InfoPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final peer = room.peer;
-    final muted = room.pushRuleState == PushRuleState.dontNotify;
+    final muted = Quiet.isMuted(room);
     final canEdit =
         peer == null && room.canChangeStateEvent(EventTypes.RoomName);
     return Scaffold(
@@ -688,7 +691,8 @@ Future<void> startCall(
   Room room, {
   required bool video,
 }) async {
-  if (!room.personal) {
+  // В группе уже разговаривают: это вход в разговор, никто не зазвонит.
+  if (!room.personal && Calls.instance.ongoingIn(room) == null) {
     final people = (room.summary.mJoinedMemberCount ?? 1) - 1;
     final sure = await showModalBottomSheet<bool>(
       context: context,
@@ -795,6 +799,12 @@ Future<void> toggleQuiet(BuildContext context, Room room) async {
   );
   if (time == null) return;
   await run(() => Quiet.mute(room, time == forever ? null : time));
+  if (context.mounted && Quiet.needsOpening(room)) {
+    showMessage(
+      context,
+      'Звук вернётся, когда вы откроете «Свои» после срока.',
+    );
+  }
 }
 
 /// «Без звука до 21:30» или «до 30 декабря».

@@ -330,7 +330,11 @@ class SendingMark extends StatelessWidget {
         ],
       ),
     );
-    if (stop == true) Session.instance.outbox.cancel(event);
+    if (stop != true) return;
+    final stopped = await Session.instance.outbox.cancel(event);
+    if (!stopped && context.mounted) {
+      showMessage(context, 'Уже отправлено. Отменить не получилось.');
+    }
   }
 
   @override

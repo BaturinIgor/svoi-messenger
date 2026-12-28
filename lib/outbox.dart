@@ -143,9 +143,14 @@ class Outbox {
   }
 
   /// Убирает сообщение, которое ещё не ушло.
-  Future<void> cancel(Event event) async {
+  /// false: сообщение успело уйти, пока человек решал, и отменять нечего.
+  Future<bool> cancel(Event event) async {
+    // У ушедшего сообщения уже другой номер: под прежним его в базе нет.
+    final now = await _client.database.getEventById(event.eventId, event.room);
+    if (now == null || now.status.isSent) return false;
     Net.cancel(_idOf(event));
-    await _drop(event);
+    await _drop(now);
+    return true;
   }
 
   Future<void> _drop(Event event) async {

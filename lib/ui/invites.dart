@@ -22,6 +22,35 @@ class _InvitesPageState extends State<InvitesPage> {
   late Future<List<IssuedInvite>> _invites = Session.instance.invites();
   bool _busy = false;
 
+  Future<void> _revoke(IssuedInvite invite) async {
+    final name = Prefs.instance.inviteNames[invite.code];
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          name == null
+              ? 'Отозвать приглашение?'
+              : 'Отозвать приглашение: $name?',
+        ),
+        content: const Text(
+          'Оно перестанет работать, даже если вы его уже отправили.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Оставить'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Отозвать'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    await _change(() => Session.instance.revokeInvite(invite));
+  }
+
   Future<void> _change(Future<void> Function() action) async {
     setState(() => _busy = true);
     try {
@@ -163,9 +192,7 @@ class _InvitesPageState extends State<InvitesPage> {
                         tooltip: 'Отозвать',
                         onPressed: _busy
                             ? null
-                            : () => _change(
-                                () => Session.instance.revokeInvite(invite),
-                              ),
+                            : () => unawaited(_revoke(invite)),
                         icon: const Icon(Icons.delete_outline_rounded),
                       ),
                     ],
