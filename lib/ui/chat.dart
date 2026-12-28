@@ -1537,7 +1537,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         a.senderId == b.senderId &&
         a.type != CallEvents.end &&
         b.type != CallEvents.end &&
-        DateUtils.isSameDay(a.originServerTs, b.originServerTs);
+        DateUtils.isSameDay(a.originServerTs, b.originServerTs) &&
+        // Утреннее и вечернее сообщения одного человека написаны не
+        // подряд: между ними полный зазор и отдельные «хвосты».
+        a.originServerTs.difference(b.originServerTs).inMinutes.abs() <= 10;
     final event = events[i];
     final older = i + 1 < events.length ? events[i + 1] : null;
     final newDay =
@@ -2286,6 +2289,11 @@ class _Bubble extends StatelessWidget {
                 : mine
                 ? colors.mine
                 : colors.theirs,
+            // Белый входящий пузырь на светлом фоне держит край лёгкой
+            // тенью, иначе короткие сообщения сливаются с фоном.
+            elevation: bare || mine ? 0 : .6,
+            shadowColor: const Color(0x660E1433),
+            surfaceTintColor: Colors.transparent,
             borderRadius: BorderRadius.only(
               topLeft: Radius.circular(!mine && joined ? 8 : 22),
               topRight: Radius.circular(mine && joined ? 8 : 22),
