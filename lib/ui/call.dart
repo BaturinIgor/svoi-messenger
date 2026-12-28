@@ -243,21 +243,35 @@ class _CallScreenState extends State<_CallScreen> {
                           const _Hint('У собеседника выключен микрофон')
                         else if (calls.soundTrouble == SoundTrouble.cantHear)
                           _Hint(
-                            small
-                                ? 'Не слышно собеседника. Перезвоните'
-                                : 'Звук собеседника не доходит. Завершите и '
-                                      'позвоните ещё раз',
+                            group
+                                ? (small
+                                      ? 'Не слышно других. Войдите заново'
+                                      : 'Звук не доходит. Завершите и войдите '
+                                            'в звонок ещё раз')
+                                : (small
+                                      ? 'Не слышно собеседника'
+                                      : 'Звук собеседника не доходит. Новый '
+                                            'звонок обычно помогает'),
                             warn: true,
-                            beside: small && cameraOn,
+                            beside: small,
+                            action: group ? null : 'Перезвонить',
+                            onAction: () => unawaited(calls.redial()),
                           )
                         else if (calls.soundTrouble == SoundTrouble.cantBeHeard)
                           _Hint(
-                            small
-                                ? 'Вас не слышат. Перезвоните'
-                                : 'Вас могут не слышать. Завершите и '
-                                      'позвоните ещё раз',
+                            group
+                                ? (small
+                                      ? 'Вас не слышат. Войдите заново'
+                                      : 'Вас могут не слышать. Завершите и '
+                                            'войдите в звонок ещё раз')
+                                : (small
+                                      ? 'Вас не слышат'
+                                      : 'Вас могут не слышать. Новый звонок '
+                                            'обычно помогает'),
                             warn: true,
-                            beside: small && cameraOn,
+                            beside: small,
+                            action: group ? null : 'Перезвонить',
+                            onAction: () => unawaited(calls.redial()),
                           )
                         else if (calls.weak)
                           _Hint(
@@ -487,8 +501,11 @@ class _Hint extends StatelessWidget {
             style: FilledButton.styleFrom(
               minimumSize: const Size(44, 48),
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              backgroundColor: const Color(0xFFFFC9A8),
-              foregroundColor: const Color(0xFF0B1130),
+              // На персиковой плашке кнопка тёмная, иначе её не видно.
+              backgroundColor: warn
+                  ? const Color(0xFF0B1130)
+                  : const Color(0xFFFFC9A8),
+              foregroundColor: warn ? Colors.white : const Color(0xFF0B1130),
               shape: const StadiumBorder(),
             ),
             child: Text(

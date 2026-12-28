@@ -354,9 +354,24 @@ class Calls extends ChangeNotifier {
     }
   }
 
+  /// Когда пометку «идёт звонок» увидели впервые. Последний участник мог
+  /// закрыть приложение, не попрощавшись: вечной пометка быть не должна.
+  final _ongoingSince = <String, DateTime>{};
+  static const _ongoingLife = Duration(hours: 3);
+
   /// Звонок, который сейчас идёт в этой группе.
-  ActiveCall? ongoingIn(Room room) =>
-      current == null ? _ongoing[room.id] : null;
+  ActiveCall? ongoingIn(Room room) {
+    if (current != null) return null;
+    final call = _ongoing[room.id];
+    if (call == null) return null;
+    final since = _ongoingSince.putIfAbsent(call.id, DateTime.now);
+    if (DateTime.now().difference(since) > _ongoingLife) {
+      _ongoing.remove(room.id);
+      _ongoingSince.remove(call.id);
+      return null;
+    }
+    return call;
+  }
 
   Future<void> joinOngoing(Room room) async {
     final call = ongoingIn(room);
@@ -427,7 +442,7 @@ class Calls extends ChangeNotifier {
         return await _close('Сначала ответьте на вопрос внизу чата');
       }
       unawaited(Phone.instance.outgoing(call));
-      await _connect(call);
+      await _connectTwice(call);
       if (current != call) return;
       call.announced = true;
       final sent = await room.sendEvent({
@@ -458,6 +473,26 @@ class Calls extends ChangeNotifier {
     }
   }
 
+  /// Сеть в момент звонка часто только поднимается: телефон проснулся или
+  /// перешёл с Wi-Fi на мобильную. Одна неудача ещё не повод сдаваться.
+  Future<void> _connectTwice(ActiveCall call, {bool camera = true}) async {
+    try {
+      await _connect(call, camera: camera);
+    } catch (e) {
+      final denied = RegExp('permission|notallowed', caseSensitive: false);
+      if (current != call || e is UserError || denied.hasMatch('$e')) rethrow;
+      Logs().w('Вторая попытка войти в звонок', e);
+      final media = call.media;
+      call.media = null;
+      _soundWatch?.call();
+      _soundWatch = null;
+      await _leave(media).catchError((Object _) {});
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (current != call) return;
+      await _connect(call, camera: camera);
+    }
+  }
+
   /// [camera]: на видеозвонок можно ответить, не показывая себя.
   Future<void> accept({bool camera = true}) async {
     final call = current;
@@ -471,22 +506,8 @@ class Calls extends ChangeNotifier {
     try {
       // Человек ответил сам, теперь собеседник может читать этот чат.
       final checked = _session.guard.check(call.room, opened: true)..ignore();
-      try {
-        await _connect(call, camera: camera);
-      } catch (e) {
-        // Телефон только проснулся, и сеть могла ещё не подняться.
-        final denied = RegExp('permission|notallowed', caseSensitive: false);
-        if (current != call || e is UserError || denied.hasMatch('$e')) rethrow;
-        Logs().w('Вторая попытка войти в звонок', e);
-        final media = call.media;
-        call.media = null;
-        _soundWatch?.call();
-        _soundWatch = null;
-        await _leave(media).catchError((Object _) {});
-        await Future<void>.delayed(const Duration(seconds: 1));
-        if (current != call) return;
-        await _connect(call, camera: camera);
-      }
+      await _connectTwice(call, camera: camera);
+      if (current != call) return;
       if (!(await checked.timeout(const Duration(seconds: 20))).ok) {
         throw const UserError('Сначала ответьте на вопрос внизу чата');
       }
@@ -544,6 +565,21 @@ class Calls extends ChangeNotifier {
       Logs().w('Ключи перед отказом не проверились', e);
     }
     await _sendEnd(call, 'declined');
+  }
+
+  /// Звук в разговоре вдвоём не чинится на ходу: помогает новый звонок.
+  /// Одной кнопкой, чтобы человеку не искать, куда нажимать.
+  Future<void> redial() async {
+    final call = current;
+    if (call == null || !call.room.personal) return;
+    final room = call.room;
+    final video = call.video;
+    Logs().w('Перезвон из-за звука');
+    await hangUp();
+    // Собеседнику нужно мгновение, чтобы его экран звонка закрылся.
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    if (current != null) return;
+    await start(room, video: video);
   }
 
   Future<void> hangUp({String reason = 'ended'}) async {
