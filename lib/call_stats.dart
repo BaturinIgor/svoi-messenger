@@ -35,6 +35,21 @@ Stream<bool> cellularChanges() {
       .handleError((Object _) {});
 }
 
+/// Сообщает, что телефон вышел в сеть другим путём: с Wi-Fi на мобильную,
+/// обратно или после пропажи связи.
+Stream<void> networkChanges() {
+  if (kIsWeb) return const Stream.empty();
+  String? last;
+  return Connectivity().onConnectivityChanged
+      .map((now) => (now.map((e) => e.name).toList()..sort()).join(','))
+      .where((now) {
+        final changed = last != null && now != last;
+        last = now;
+        return changed && now != ConnectivityResult.none.name;
+      })
+      .handleError((Object _) {});
+}
+
 /// Как шла связь в звонке. Нужна, чтобы разобрать жалобу «не слышно» или
 /// «подлагивает» по отчёту: телефон человека нам не виден.
 class CallStats {

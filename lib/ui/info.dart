@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../lock.dart';
 import '../media.dart';
 import '../calls.dart';
 import '../session.dart';
@@ -144,6 +145,10 @@ class _InfoPageState extends State<InfoPage> {
       ),
     );
     if (sure != true || !mounted) return;
+    // Открытый на минуту телефон администратора не должен выдавать чужие
+    // пароли: спрашиваем хозяина так же, как перед показом ключа.
+    if (!await AppLock.instance.confirmIfEnabled('Сбросить пароль')) return;
+    if (!mounted) return;
     await _do(() async {
       final fresh = await Session.instance.resetPassword(person);
       if (!mounted) return;
@@ -434,7 +439,8 @@ class _Action extends StatelessWidget {
       child: Semantics(
         button: true,
         child: Material(
-          color: const Color(0x33FFFFFF),
+          // Тёмная плашка: белая подпись на светлой не читалась на солнце.
+          color: const Color(0x590B1130),
           borderRadius: BorderRadius.circular(20),
           clipBehavior: Clip.antiAlias,
           child: InkWell(

@@ -68,6 +68,17 @@ class Phone {
 
   Future<void> fix() => trouble.value == 'server' ? look() : _tell('fix');
 
+  /// Android: снимает пометку о зависшем запросе отпечатка. true, если можно
+  /// спросить ещё раз.
+  Future<bool> unstickLock() async {
+    if (!android) return false;
+    try {
+      return await _channel.invokeMethod<bool>('unstick') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Адреса этого телефона, которые сервер ещё не принял.
   final _refused = <String>{};
 

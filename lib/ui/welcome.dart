@@ -37,6 +37,12 @@ class WelcomePage extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            ListenableBuilder(
+                              listenable: Session.instance,
+                              builder: (context, _) => Session.instance.kicked
+                                  ? const _Kicked()
+                                  : const SizedBox.shrink(),
+                            ),
                             const Text(
                               'Свои',
                               textScaler: TextScaler.noScaling,
@@ -648,5 +654,46 @@ class _RestoreKeyPageState extends State<RestoreKeyPage> {
         child: const Text('Выйти из аккаунта'),
       ),
     ],
+  );
+}
+
+/// Почему человек снова на экране входа, хотя сам не выходил.
+class _Kicked extends StatelessWidget {
+  const _Kicked();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFC9A8),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Expanded(
+            child: Text(
+              'Сервер отключил этот телефон, поэтому переписка с него убрана. '
+              'Войдите снова: сообщения вернутся, если под рукой ключ '
+              'восстановления или второй телефон.',
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.35,
+                color: Color(0xFF0B1130),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Скрыть',
+            onPressed: Session.instance.forgetKicked,
+            icon: const Icon(Icons.close_rounded, color: Color(0xFF0B1130)),
+          ),
+        ],
+      ),
+    ),
   );
 }

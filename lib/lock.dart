@@ -6,6 +6,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:local_auth_android/local_auth_android.dart';
 
 import 'calls.dart';
+import 'phone.dart';
 import 'prefs.dart';
 import 'store.dart';
 
@@ -101,6 +102,21 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
       !enabled || await confirm(reason);
 
   Future<bool> confirm(String reason) async {
+    if (await _ask(reason)) return true;
+    if (!_stuck) return false;
+    // Запрос завис вместе с прошлым экраном: снимаем его и спрашиваем ещё
+    // раз, один раз.
+    _stuck = false;
+    await _auth.stopAuthentication().catchError((Object _) => false);
+    if (!await Phone.instance.unstickLock()) return false;
+    final ok = await _ask(reason);
+    _stuck = false;
+    return ok;
+  }
+
+  bool _stuck = false;
+
+  Future<bool> _ask(String reason) async {
     if (_asking) return false;
     _asking = true;
     problem = null;
@@ -123,14 +139,15 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
         LocalAuthExceptionCode.systemCanceled ||
         LocalAuthExceptionCode.timeout => null,
         LocalAuthExceptionCode.authInProgress =>
-          'Прошлая проверка не закончилась. Смахните «Свои» в списке '
-              'приложений и откройте снова.',
+          'Прошлая проверка не закончилась. Перезагрузите телефон и '
+              'откройте «Свои» снова.',
         LocalAuthExceptionCode.temporaryLockout ||
         LocalAuthExceptionCode.biometricLockout =>
           'Слишком много попыток. Подождите минуту или разблокируйте '
               'телефон кодом.',
         _ => 'Телефон не смог проверить, что это вы. Попробуйте ещё раз.',
       };
+      _stuck = e.code == LocalAuthExceptionCode.authInProgress;
       return false;
     } catch (_) {
       problem = 'Телефон не смог проверить, что это вы. Попробуйте ещё раз.';

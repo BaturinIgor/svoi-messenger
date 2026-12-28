@@ -219,6 +219,14 @@ class Guard extends ChangeNotifier {
     _book.acceptPerson(room.id, person);
     await _save();
     await check(room, opened: true);
+    _freshOrigins();
+  }
+
+  /// До согласия сообщения человека помечены «Отправитель не подтверждён».
+  /// После него их надо проверить заново: пометка осталась бы до перезапуска.
+  void _freshOrigins() {
+    _forgetOrigins();
+    notifyListeners();
   }
 
   /// Человек посмотрел на список группы и узнал всех.
@@ -228,6 +236,7 @@ class Guard extends ChangeNotifier {
     }
     await _save();
     await check(room, opened: true);
+    _freshOrigins();
   }
 
   Future<void> removePerson(Room room, String person) async {

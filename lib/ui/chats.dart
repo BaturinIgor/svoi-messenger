@@ -533,20 +533,16 @@ class _NoticeLineState extends State<NoticeLine> with WidgetsBindingObserver {
                 color: scheme.secondaryContainer,
                 child: Padding(
                   padding: const EdgeInsets.only(left: 20, right: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Text(
-                            text,
-                            style: TextStyle(
-                              color: scheme.onSecondaryContainer,
-                            ),
-                          ),
+                  child: Builder(
+                    builder: (context) {
+                      final words = Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Text(
+                          text,
+                          style: TextStyle(color: scheme.onSecondaryContainer),
                         ),
-                      ),
-                      TextButton(
+                      );
+                      final button = TextButton(
                         onPressed: () => trouble == 'key'
                             ? session.showKeyAgain()
                             : unawaited(Phone.instance.fix()),
@@ -555,8 +551,34 @@ class _NoticeLineState extends State<NoticeLine> with WidgetsBindingObserver {
                           'key' => 'Сохранить',
                           _ => 'Исправить',
                         }),
-                      ),
-                    ],
+                      );
+                      // Рядом с кнопкой крупному тексту остаётся узкий
+                      // столбик: тогда кнопка встаёт под ним.
+                      final tight =
+                          MediaQuery.textScalerOf(context).scale(10) > 13 ||
+                          MediaQuery.sizeOf(context).width < 340;
+                      if (tight) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: words,
+                            ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: button,
+                            ),
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: words),
+                          button,
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),

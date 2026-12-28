@@ -1587,67 +1587,84 @@ class _TopBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final name = roomTitle(room);
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final haze = dark ? const Color(0xFF0A0F22) : const Color(0xFFE9ECFA);
     return AnnotatedRegion(
       value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-          child: Glass(
-            radius: 30,
-            child: Row(
-              children: [
-                const BackButton(),
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    container: true,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(24),
-                      onTap: () => openRoomInfo(context, room),
-                      child: Row(
-                        children: [
-                          Avatar(name: name, photo: room.avatar, size: 42),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: MediaQuery.withClampedTextScaling(
-                              maxScaleFactor: 1.3,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 17,
-                                      height: 1.2,
-                                      fontWeight: FontWeight.w700,
+      // Лента уходит под шапку. Дымка закрывает её над шапкой и по бокам:
+      // иначе обрезки сообщений видны под часами и зарядом телефона.
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              haze,
+              haze.withValues(alpha: 0.92),
+              haze.withValues(alpha: 0),
+            ],
+            stops: const [0, 0.6, 1],
+          ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+            child: Glass(
+              radius: 30,
+              child: Row(
+                children: [
+                  const BackButton(),
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      container: true,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(24),
+                        onTap: () => openRoomInfo(context, room),
+                        child: Row(
+                          children: [
+                            Avatar(name: name, photo: room.avatar, size: 42),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: MediaQuery.withClampedTextScaling(
+                                maxScaleFactor: 1.3,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 17,
+                                        height: 1.2,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                                  ),
-                                  _Status(room),
-                                ],
+                                    _Status(room),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Позвонить',
-                  onPressed: () => Calls.instance.start(room, video: false),
-                  icon: const Icon(Icons.call_rounded),
-                ),
-                IconButton(
-                  tooltip: 'Видеозвонок',
-                  onPressed: () => Calls.instance.start(room, video: true),
-                  icon: const Icon(Icons.videocam_rounded, size: 27),
-                ),
-                const SizedBox(width: 6),
-              ],
+                  IconButton(
+                    tooltip: 'Позвонить',
+                    onPressed: () => Calls.instance.start(room, video: false),
+                    icon: const Icon(Icons.call_rounded),
+                  ),
+                  IconButton(
+                    tooltip: 'Видеозвонок',
+                    onPressed: () => Calls.instance.start(room, video: true),
+                    icon: const Icon(Icons.videocam_rounded, size: 27),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ),
             ),
           ),
         ),
@@ -2457,6 +2474,8 @@ class _ReactionRow extends StatelessWidget {
               selected: reactions[me] == emoji,
               label: count == 1 ? 'Реакция $emoji' : 'Реакция $emoji, $count',
               excludeSemantics: true,
+              onTap: () => onReact(emoji),
+              onLongPress: onWho,
               child: InkWell(
                 customBorder: const StadiumBorder(),
                 onTap: () => onReact(emoji),

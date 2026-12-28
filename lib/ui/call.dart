@@ -61,7 +61,8 @@ class _Strip extends StatelessWidget {
   Widget build(BuildContext context) => AnnotatedRegion(
     value: SystemUiOverlayStyle.light,
     child: Material(
-      color: mint,
+      // Темнее обычного зелёного: белый текст на нём читается и на солнце.
+      color: const Color(0xFF14785A),
       textStyle: const TextStyle(
         color: Colors.white,
         fontFamily: 'Golos',
@@ -94,9 +95,9 @@ class _Strip extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    _Status(call),
+                    Flexible(child: _Status(call)),
                     const SizedBox(width: 10),
-                    const Text('Вернуться'),
+                    const Text('Вернуться', maxLines: 1),
                   ],
                 ),
               ),
@@ -229,7 +230,7 @@ class _CallScreenState extends State<_CallScreen> {
                           ),
                           const SizedBox(height: 8),
                         ],
-                        _fading(away, _Title(call)),
+                        _fading(away, _Title(call, small: small)),
                         if (calls.banner != null)
                           _Hint(calls.banner!)
                         else if (!micOn)
@@ -250,16 +251,19 @@ class _CallScreenState extends State<_CallScreen> {
                           _Hint(
                             !calls.weakMine
                                 ? (group
-                                      ? 'У кого-то слабая связь'
+                                      ? 'Слабая связь: ${calls.weakWho ?? 'у кого-то'}'
                                       : 'У собеседника слабая связь')
-                                : cameraOn
+                                : cameraOn && !small
                                 ? 'У вас слабая связь. Без видео голос '
                                       'будет чище'
                                 : 'У вас слабая связь',
                             action: calls.weakMine && cameraOn
-                                ? 'Выключить видео'
+                                ? (small ? 'Без видео' : 'Выключить видео')
                                 : null,
                             onAction: calls.toggleCamera,
+                            // На низком экране рядом стоит окошко своего
+                            // видео: подсказка не должна под него уходить.
+                            beside: small && cameraOn,
                           ),
                         const Spacer(flex: 2),
                         if (cameraOn && _videoOf(me!) != null)
@@ -438,13 +442,16 @@ class _Hint extends StatelessWidget {
   /// Что можно сделать прямо сейчас, одной кнопкой.
   final String? action;
   final VoidCallback? onAction;
-  const _Hint(this.text, {this.action, this.onAction});
+
+  /// Справа оставить место окошку своего видео.
+  final bool beside;
+  const _Hint(this.text, {this.action, this.onAction, this.beside = false});
 
   @override
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
     child: Container(
-      margin: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+      margin: EdgeInsets.fromLTRB(beside ? 16 : 24, 12, beside ? 138 : 24, 0),
       padding: EdgeInsets.fromLTRB(14, 7, 14, action == null ? 7 : 10),
       decoration: BoxDecoration(
         color: const Color(0xB30B1130),
@@ -570,7 +577,10 @@ class _StatusState extends State<_Status> {
 
 class _Title extends StatelessWidget {
   final ActiveCall call;
-  const _Title(this.call);
+
+  /// На низком экране имя в одну строку: место нужно подсказке и кнопкам.
+  final bool small;
+  const _Title(this.call, {this.small = false});
 
   @override
   Widget build(BuildContext context) {
@@ -582,10 +592,10 @@ class _Title extends StatelessWidget {
           Text(
             roomTitle(call.room),
             textAlign: TextAlign.center,
-            maxLines: 2,
+            maxLines: small ? 1 : 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 32,
+            style: TextStyle(
+              fontSize: small ? 24 : 32,
               fontWeight: FontWeight.w700,
               shadows: shadow,
             ),

@@ -30,7 +30,9 @@ import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugins.localauth.LocalAuthPlugin
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 /// Уведомления и вызовы без Google: приложение само остаётся на связи с
 /// семейным сервером. Экран может быть закрыт, приложение при этом одно.
@@ -74,6 +76,8 @@ object Phone {
             setMethodCallHandler { call, result ->
                 if (call.method == "trouble") {
                     result.success(trouble())
+                } else if (call.method == "unstick") {
+                    result.success(unstick())
                 } else {
                     handle(call)
                     result.success(null)
@@ -201,11 +205,13 @@ object Phone {
     /// предлагает один раз: без него вызов может опоздать.
     private fun ask() {
         val activity = screen.get() ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
+        // Без доступа к Bluetooth звонок не уйдёт в беспроводные наушники,
+        // слуховой аппарат или машину. Оба вопроса система задаёт подряд.
+        val wanted = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(Manifest.permission.BLUETOOTH_CONNECT)
+        }.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+        if (wanted.isNotEmpty()) activity.requestPermissions(wanted.toTypedArray(), 1)
         val asked = OnlineService.settings(context)
         val power = context.getSystemService(PowerManager::class.java)
         if (asked.getBoolean("asked", false) || power.isIgnoringBatteryOptimizations(context.packageName)) return
@@ -220,6 +226,24 @@ object Phone {
         } catch (e: Exception) {
             // На некоторых телефонах такого экрана нет.
         }
+    }
+
+    /// Запрос отпечатка, прерванный вместе с экраном, плагин считает
+    /// незаконченным и больше не спрашивает, пока жив процесс. А процесс держит
+    /// служба связи. Снимаем эту пометку сами; поле ищем по типу, имя могло
+    /// смениться при сборке.
+    private fun unstick(): Boolean = try {
+        val plugin = engine?.plugins?.get(LocalAuthPlugin::class.java)
+        val flag = plugin?.javaClass?.declaredFields?.firstOrNull { it.type == AtomicBoolean::class.java }
+        if (plugin == null || flag == null) {
+            false
+        } else {
+            flag.isAccessible = true
+            (flag.get(plugin) as AtomicBoolean).set(false)
+            true
+        }
+    } catch (e: Exception) {
+        false
     }
 
     /// Что мешает узнать о сообщении или звонке. null, если всё разрешено.

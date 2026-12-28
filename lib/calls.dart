@@ -143,6 +143,10 @@ class Calls extends ChangeNotifier {
   /// Слабая связь именно у нас: тогда поможет выключить своё видео.
   bool weakMine = false;
 
+  /// У кого из собеседников слабая связь: в группе без имени эта надпись
+  /// висела бы у всех, и каждый думал бы на свою сеть.
+  String? weakWho;
+
   /// Замеры связи идущего звонка: в конце попадают в отчёт об ошибках.
   CallStats? _stats;
   Timer? _statsTimer;
@@ -354,7 +358,7 @@ class Calls extends ChangeNotifier {
               .ok;
       if (current != call) return;
       if (!ok) {
-        return await _close('Сначала подтвердите человека внизу чата');
+        return await _close('Сначала ответьте на вопрос внизу чата');
       }
       unawaited(Phone.instance.outgoing(call));
       await _connect(call);
@@ -418,7 +422,7 @@ class Calls extends ChangeNotifier {
         await _connect(call, camera: camera);
       }
       if (!(await checked.timeout(const Duration(seconds: 20))).ok) {
-        throw const UserError('Сначала подтвердите человека внизу чата');
+        throw const UserError('Сначала ответьте на вопрос внизу чата');
       }
       if (current != call) return;
       unawaited(
@@ -634,7 +638,7 @@ class Calls extends ChangeNotifier {
         if (origin == Origin.unsure && !late) {
           final name = event.senderFromMemoryOrFallback.calcDisplayname();
           notice.value =
-              '$name звонит с нового телефона. Откройте чат и подтвердите';
+              '$name звонит с нового телефона. Ответьте на вопрос внизу чата';
         }
         return;
       }
@@ -642,7 +646,7 @@ class Calls extends ChangeNotifier {
         _dismiss(callId);
         final name = event.senderFromMemoryOrFallback.calcDisplayname();
         notice.value =
-            'Вам звонит $name. Откройте чат и подтвердите человека внизу';
+            'Вам звонит $name. Сначала ответьте на вопрос внизу чата';
         return;
       }
     } catch (e) {
@@ -912,22 +916,30 @@ class Calls extends ChangeNotifier {
           lk.ConnectionQuality.lost,
         }.contains(p?.connectionQuality);
         final mine = poor(media.localParticipant);
-        final now = mine || media.remoteParticipants.values.any(poor);
+        final others = media.remoteParticipants.values.where(poor).toList();
+        final now = mine || others.isNotEmpty;
+        final who = others.isEmpty
+            ? null
+            : others.length == 1
+            ? nameOf(others.first)
+            : '${nameOf(others.first)} и ещё ${others.length - 1}';
+        final changed = mine != weakMine || who != weakWho || now != weak;
         if (mine != weakMine) {
           weakMine = mine;
           _tuneIncoming(call);
-          if (now == weak) notifyListeners();
+          // В отчёт идёт только своя слабая связь: по чужой не понять, чья
+          // сеть подвела.
+          final since = _weakSince;
+          if (mine) {
+            _weakSince = DateTime.now();
+          } else if (since != null) {
+            _weakSeconds += DateTime.now().difference(since).inSeconds;
+            _weakSince = null;
+          }
         }
-        if (now == weak) return;
+        weakWho = who;
         weak = now;
-        final since = _weakSince;
-        if (now) {
-          _weakSince = DateTime.now();
-        } else if (since != null) {
-          _weakSeconds += DateTime.now().difference(since).inSeconds;
-          _weakSince = null;
-        }
-        notifyListeners();
+        if (changed) notifyListeners();
       });
     _watchScreen();
     _cameraAway = false;
@@ -1346,6 +1358,7 @@ class Calls extends ChangeNotifier {
     _lostTimer?.cancel();
     _names.clear();
     _muted = weak = weakMine = false;
+    weakWho = null;
     minimized = false;
     banner = null;
     unawaited(_silence());

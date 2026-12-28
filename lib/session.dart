@@ -11,6 +11,7 @@ import 'package:matrix/matrix.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 
+import 'call_stats.dart';
 import 'calls.dart';
 import 'guard.dart';
 import 'lock.dart';
@@ -216,6 +217,21 @@ class Session extends ChangeNotifier {
       onSoftLogout: (client) => client.refreshAccessToken(),
     );
     _made = true;
+    // Запрос новостей висит на старом соединении до минуты. После смены сети
+    // это минута без сообщений и вызовов, поэтому спрашиваем сервер заново.
+    networkChanges().listen((_) {
+      _netKick?.cancel();
+      _netKick = Timer(const Duration(seconds: 2), () async {
+        if (!client.isLogged() || stage == Stage.loading) return;
+        Logs().i('Сеть сменилась: спрашиваем сервер заново');
+        try {
+          await client.abortSync();
+          client.backgroundSync = true;
+        } catch (e) {
+          Logs().w('Не удалось перезапустить связь', e);
+        }
+      });
+    });
     Net.onBusy = Media.busy;
     client.onUiaRequest.stream.listen(_confirmWithPassword);
     client.onSync.stream.listen((_) => _acceptInvites());
@@ -227,6 +243,9 @@ class Session extends ChangeNotifier {
       }
       // Телефон могли отключить с другого: следов остаться не должно и тогда.
       if (state == LoginState.loggedOut && stage != Stage.loading) {
+        // Человек сам не выходил: без объяснения это выглядит как пропажа
+        // всей переписки.
+        if (!_leaving) kicked = true;
         unawaited(_wipe());
       }
     });
@@ -264,6 +283,7 @@ class Session extends ChangeNotifier {
   }
 
   void _go(Stage next) {
+    if (next != Stage.welcome) kicked = false;
     stage = next;
     notifyListeners();
   }
@@ -657,11 +677,24 @@ class Session extends ChangeNotifier {
   static bool _isNetwork(Object e) =>
       e is http.ClientException || e is IOException || e is TimeoutException;
 
+  /// Сервер сам отключил этот телефон: об этом сказано на экране входа.
+  bool kicked = false;
+  bool _leaving = false;
+  Timer? _netKick;
+
+  void forgetKicked() {
+    if (!kicked) return;
+    kicked = false;
+    notifyListeners();
+  }
+
   Future<void> logout() async {
+    _leaving = true;
     await Phone.instance.leave();
     try {
       await client.logout();
     } finally {
+      _leaving = false;
       // Библиотека стирает переписку, даже если сервер не ответил. Ключ от неё
       // остаться не должен.
       if (!client.isLogged()) await _wipe();

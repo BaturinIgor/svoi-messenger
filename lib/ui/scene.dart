@@ -28,11 +28,21 @@ class Wall extends StatelessWidget {
         color: dark ? const Color(0xFF0A0F22) : const Color(0xFFE9ECFA),
       );
     }
-    return Image.asset(
+    final picture = Image.asset(
       'assets/images/wall-${dark ? 'dark' : 'light'}.webp',
       fit: BoxFit.cover,
       excludeFromSemantics: true,
       gaplessPlayback: true,
+    );
+    if (!dark) return picture;
+    // Ночная картинка местами светлее чужого пузыря: без затемнения его край
+    // растворялся в фоне.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        picture,
+        const ColoredBox(color: Color(0xB30A0F22)),
+      ],
     );
   }
 }

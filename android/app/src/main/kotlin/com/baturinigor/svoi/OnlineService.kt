@@ -9,8 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -19,6 +22,45 @@ import androidx.core.content.ContextCompat
 /// вызове узнать неоткуда.
 class OnlineService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /// Телефон во сне перешёл с Wi-Fi на мобильную сеть или обратно. Процессору
+    /// нужно несколько секунд бодрствования, чтобы приложение заново связалось
+    /// с сервером: иначе связь молчит, пока не включат экран.
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            try {
+                getSystemService(PowerManager::class.java)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "svoi:network")
+                    .acquire(20_000)
+            } catch (e: Exception) {
+                // Без этого связь вернётся позже, при включении экрана.
+            }
+        }
+    }
+    private var watching = false
+
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        try {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+            watching = true
+        } catch (e: Exception) {
+            // Система не дала следить за сетью: работаем как раньше.
+        }
+    }
+
+    override fun onDestroy() {
+        if (watching) {
+            try {
+                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
+            } catch (e: Exception) {
+                // Уже снято.
+            }
+            watching = false
+        }
+        super.onDestroy()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
