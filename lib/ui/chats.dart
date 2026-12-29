@@ -239,7 +239,6 @@ class _ChatsPageState extends State<ChatsPage> {
 
   /// Родной, с которым чата ещё нет: он заведётся по касанию.
   Widget _newcomer(Profile person) => ListTile(
-    key: ValueKey(person.userId),
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
     leading: Avatar(
       id: person.userId,
@@ -345,12 +344,24 @@ class _ChatsPageState extends State<ChatsPage> {
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       itemCount: rooms.length + others.length,
                       itemBuilder: (context, i) => i < rooms.length
-                          ? _ChatRow(
-                              rooms[i],
+                          ? _Cell(
                               key: ValueKey(rooms[i].id),
-                              editing: _editing,
+                              first:
+                                  i == 0 ||
+                                  rooms[i].isFavourite !=
+                                      rooms[i - 1].isFavourite,
+                              last:
+                                  i == rooms.length - 1 ||
+                                  rooms[i].isFavourite !=
+                                      rooms[i + 1].isFavourite,
+                              child: _ChatRow(rooms[i], editing: _editing),
                             )
-                          : _newcomer(others[i - rooms.length]),
+                          : _Cell(
+                              key: ValueKey(others[i - rooms.length].userId),
+                              first: i == rooms.length,
+                              last: i == rooms.length + others.length - 1,
+                              child: _newcomer(others[i - rooms.length]),
+                            ),
                     ),
                   ),
           ),
@@ -1408,10 +1419,99 @@ class _Empty extends StatelessWidget {
   );
 }
 
+/// Лицо в строке чата: меньше в плотном списке и при крупном шрифте.
+double _faceSize(BuildContext context) => Prefs.instance.denseList
+    ? 44
+    : MediaQuery.textScalerOf(context).scale(10) > 13
+    ? 48
+    : 60;
+
+/// Место строки в карточке: закреплённые лежат в своей, остальные в общей,
+/// между соседями тонкая линия от имени.
+class _Cell extends StatelessWidget {
+  final bool first, last;
+  final Widget child;
+  const _Cell({
+    super.key,
+    required this.first,
+    required this.last,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(10, 0, 10, last ? 14 : 0),
+      child: CustomPaint(
+        foregroundPainter: _Edge(
+          first: first,
+          last: last,
+          color: dark ? const Color(0x1FFFFFFF) : const Color(0x1412131C),
+        ),
+        child: Material(
+          color: Panel.fill(context),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(first ? 26 : 0),
+            bottom: Radius.circular(last ? 26 : 0),
+          ),
+          clipBehavior: first || last ? Clip.antiAlias : Clip.hardEdge,
+          child: Stack(
+            children: [
+              child,
+              if (!last)
+                Positioned(
+                  left: 14 + _faceSize(context) + 12,
+                  right: 14,
+                  bottom: 0,
+                  height: 1,
+                  child: ColoredBox(
+                    color: dark
+                        ? const Color(0xFF3A3D49)
+                        : const Color(0xFFD2D2DA),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Тонкий контур карточки, собранной из отдельных строк: у средних строк
+/// рисуются только бока.
+class _Edge extends CustomPainter {
+  final bool first, last;
+  final Color color;
+  const _Edge({required this.first, required this.last, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        .5,
+        first ? .5 : -40,
+        size.width - .5,
+        last ? size.height - .5 : size.height + 40,
+        const Radius.circular(25.5),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Edge old) =>
+      old.first != first || old.last != last || old.color != color;
+}
+
 class _ChatRow extends StatelessWidget {
   final Room room;
   final bool editing;
-  const _ChatRow(this.room, {super.key, required this.editing});
+  const _ChatRow(this.room, {required this.editing});
 
   /// Прочитали ли моё последнее сообщение. В группе: все ли.
   bool _seen(Event last) =>
@@ -1475,7 +1575,7 @@ class _ChatRow extends StatelessWidget {
           color: scheme.onSurfaceVariant,
           semanticLabel: 'Отправляется',
         ),
-      const SizedBox(width: 4),
+      if (!big || (mine && !call)) const SizedBox(width: 4),
       if (last != null)
         Text(
           shortTime(last.originServerTs),
@@ -1494,24 +1594,20 @@ class _ChatRow extends StatelessWidget {
         onTap: () => editing ? _menu(context) : openChat(context, room),
         onLongPress: () => _menu(context),
         child: Padding(
-          padding: const EdgeInsets.only(left: 18, right: 4),
+          padding: const EdgeInsets.only(left: 14),
           child: Row(
             children: [
               Avatar(
                 id: room.peer ?? room.id,
                 name: name,
                 photo: roomPhoto(room),
-                size: dense
-                    ? 44
-                    : big
-                    ? 48
-                    : 60,
+                size: _faceSize(context),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Container(
-                  constraints: BoxConstraints(minHeight: dense ? 58 : 78),
-                  padding: const EdgeInsets.fromLTRB(0, 10, 14, 8),
+                  constraints: BoxConstraints(minHeight: dense ? 58 : 80),
+                  padding: const EdgeInsets.fromLTRB(0, 10, 14, 10),
                   child: Row(
                     children: [
                       Expanded(
