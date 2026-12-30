@@ -141,16 +141,21 @@ class _ChatsPageState extends State<ChatsPage> {
                   IndexedStack(
                     index: _tab,
                     children: [
-                      ListenableBuilder(
-                        listenable: Listenable.merge([
-                          Prefs.instance,
-                          Arrivals.instance,
-                        ]),
-                        builder: (context, _) => _chats(context, rooms),
-                      ),
-                      _CallsTab(rooms, shown: _tab == 1),
-                      _KinTab(rooms),
-                      const ProfilePage(),
+                      // Скрытые разделы не должны ничего крутить: из-за этого
+                      // весь экран рисовался заново без остановки.
+                      for (final (i, page) in <Widget>[
+                        ListenableBuilder(
+                          listenable: Listenable.merge([
+                            Prefs.instance,
+                            Arrivals.instance,
+                          ]),
+                          builder: (context, _) => _chats(context, rooms),
+                        ),
+                        _CallsTab(rooms, shown: _tab == 1),
+                        _KinTab(rooms),
+                        const ProfilePage(),
+                      ].indexed)
+                        TickerMode(enabled: i == _tab, child: page),
                     ],
                   ),
                   // Под панелью список тает: строки не торчат обрезками.
@@ -797,7 +802,11 @@ class _CallsTabState extends State<_CallsTab> {
           ),
           Expanded(
             child: calls == null
-                ? const Center(child: CircularProgressIndicator())
+                ? Center(
+                    child: widget.shown
+                        ? const CircularProgressIndicator()
+                        : null,
+                  )
                 : calls.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.all(32),

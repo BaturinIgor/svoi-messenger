@@ -13,6 +13,57 @@ import 'theme.dart';
 import 'widgets.dart';
 import 'icons.dart';
 
+/// Приложение под экраном звонка. Его не видно, поэтому и рисовать его вместе
+/// с каждым кадром видео незачем: от этого телефон греется.
+class _Behind extends StatefulWidget {
+  final bool covered;
+  final Widget child;
+  const _Behind({required this.covered, required this.child});
+
+  @override
+  State<_Behind> createState() => _BehindState();
+}
+
+class _BehindState extends State<_Behind> {
+  Timer? _timer;
+  bool _asleep = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.covered) _wait();
+  }
+
+  /// Экран звонка появляется плавно, до конца под ним видно приложение.
+  void _wait() => _timer = Timer(const Duration(milliseconds: 300), () {
+    if (mounted) setState(() => _asleep = true);
+  });
+
+  @override
+  void didUpdateWidget(_Behind old) {
+    super.didUpdateWidget(old);
+    if (widget.covered == old.covered) return;
+    _timer?.cancel();
+    _asleep = false;
+    if (widget.covered) _wait();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ExcludeFocus(
+    excluding: widget.covered,
+    child: TickerMode(
+      enabled: !_asleep,
+      child: Offstage(offstage: _asleep, child: widget.child),
+    ),
+  );
+}
+
 /// Экран звонка. Лежит поверх всего приложения, пока звонок идёт.
 class CallLayer extends StatelessWidget {
   final Widget child;
@@ -31,8 +82,8 @@ class CallLayer extends StatelessWidget {
       final hidden = call != null && !small;
       return Stack(
         children: [
-          ExcludeFocus(
-            excluding: hidden,
+          _Behind(
+            covered: hidden,
             child: ExcludeSemantics(
               excluding: hidden,
               // Полоска рисуется последней: иначе экран приложения прятал бы
