@@ -53,6 +53,7 @@ abstract final class Ic {
   static const groupAdd = IconData(0xe68e, fontFamily: 'PhosphorFill');
   static const hangUp = IconData(0xe3bc, fontFamily: 'PhosphorFill');
   static const heart = IconData(0xe2a8, fontFamily: 'PhosphorFill');
+  static const gift = IconData(0xe276, fontFamily: 'PhosphorFill');
   static const help = IconData(0xe63a, fontFamily: 'PhosphorFill');
   static const invite = IconData(0xe4d0, fontFamily: 'PhosphorFill');
   static const key = IconData(0xe2d6, fontFamily: 'PhosphorFill');

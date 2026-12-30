@@ -1681,230 +1681,235 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         fit: StackFit.expand,
         children: [
           const Wall(),
-          Scaffold(
-            backgroundColor: Colors.transparent,
-            extendBody: true,
-            extendBodyBehindAppBar: true,
-            appBar: _TopBar(room),
-            // Нижняя панель сама поднимается над клавиатурой.
-            bottomNavigationBar: _AboveKeyboard(
-              child: !_recorder.active && _guard.of(room)?.ok == false
-                  ? TrustBanner(room, waiting: _held[room.id]?.length ?? 0)
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _BottomPadding(
-                          remove: _panel,
-                          child: Stack(
-                            alignment: Alignment.bottomCenter,
-                            children: [
-                              // Поле остаётся на месте и под записью: иначе палец,
-                              // который держит микрофон, потерял бы свою кнопку.
-                              Opacity(
-                                opacity: _recorder.active ? 0 : 1,
-                                child: IgnorePointer(
-                                  ignoring: _recorder.active,
-                                  child: ExcludeSemantics(
-                                    excluding: _recorder.active,
-                                    child: _Composer(
-                                      input: _input,
-                                      focus: _focus,
-                                      replyTo: _replyTo,
-                                      editOf: _editOf,
-                                      editing: _editing != null,
-                                      onCancelReply: () => setState(() {
-                                        if (_editing != null) {
-                                          _input.text = _beforeEdit;
-                                        }
-                                        _replyTo = _editing = null;
-                                      }),
-                                      onChanged: _onTyping,
-                                      onPhoto: _attach,
-                                      onVoice: () => unawaited(_record()),
-                                      onHold: () => unawaited(_hold()),
-                                      onRelease: _release,
-                                      panel: _panel,
-                                      onPanel: _togglePanel,
-                                      onSend: _send,
+          BackdropGroup(
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              extendBody: true,
+              extendBodyBehindAppBar: true,
+              appBar: _TopBar(room),
+              // Нижняя панель сама поднимается над клавиатурой.
+              bottomNavigationBar: _AboveKeyboard(
+                child: !_recorder.active && _guard.of(room)?.ok == false
+                    ? TrustBanner(room, waiting: _held[room.id]?.length ?? 0)
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _BottomPadding(
+                            remove: _panel,
+                            child: Stack(
+                              alignment: Alignment.bottomCenter,
+                              children: [
+                                // Поле остаётся на месте и под записью: иначе палец,
+                                // который держит микрофон, потерял бы свою кнопку.
+                                Opacity(
+                                  opacity: _recorder.active ? 0 : 1,
+                                  child: IgnorePointer(
+                                    ignoring: _recorder.active,
+                                    child: ExcludeSemantics(
+                                      excluding: _recorder.active,
+                                      child: _Composer(
+                                        input: _input,
+                                        focus: _focus,
+                                        replyTo: _replyTo,
+                                        editOf: _editOf,
+                                        editing: _editing != null,
+                                        onCancelReply: () => setState(() {
+                                          if (_editing != null) {
+                                            _input.text = _beforeEdit;
+                                          }
+                                          _replyTo = _editing = null;
+                                        }),
+                                        onChanged: _onTyping,
+                                        onPhoto: _attach,
+                                        onVoice: () => unawaited(_record()),
+                                        onHold: () => unawaited(_hold()),
+                                        onRelease: _release,
+                                        panel: _panel,
+                                        onPanel: _togglePanel,
+                                        onSend: _send,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              if (_recorder.active)
-                                ListenableBuilder(
-                                  listenable: _recorder,
-                                  builder: (context, _) => RecordingBar(
-                                    recorder: _recorder,
-                                    holding: _holding,
-                                    onCancel: () => unawaited(_dropRecording()),
-                                    onSend: () => unawaited(_sendVoice()),
+                                if (_recorder.active)
+                                  ListenableBuilder(
+                                    listenable: _recorder,
+                                    builder: (context, _) => RecordingBar(
+                                      recorder: _recorder,
+                                      holding: _holding,
+                                      onCancel: () =>
+                                          unawaited(_dropRecording()),
+                                      onSend: () => unawaited(_sendVoice()),
+                                    ),
                                   ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        if (_panel)
-                          _Rise(
-                            child: _EmojiPanel(
-                              onEmoji: _typeEmoji,
-                              onErase: _eraseOne,
-                              onPick: (id) => unawaited(_sendSticker(id)),
-                            ),
-                          ),
-                      ],
-                    ),
-            ),
-            body: _timeline == null
-                ? const Center(child: CircularProgressIndicator())
-                : events.isEmpty && !_loadingHistory && _historyFailed
-                // История есть, но не пришла: звать «напишите первым» в
-                // чате с годом переписки нельзя.
-                ? Center(
-                    child: SingleChildScrollView(
-                      child: Panel(
-                        margin: const EdgeInsets.symmetric(horizontal: 28),
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Ic.chat,
-                                  size: 52,
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                                const SizedBox(height: 14),
-                                const Text(
-                                  'Сообщения пока не загрузились',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                const Text(
-                                  'Проверьте интернет',
-                                  style: TextStyle(fontSize: 16),
-                                ),
-                                const SizedBox(height: 18),
-                                FilledButton(
-                                  onPressed: () => unawaited(_fillScreen()),
-                                  child: const Text('Загрузить ещё раз'),
-                                ),
                               ],
                             ),
                           ),
+                          if (_panel)
+                            _Rise(
+                              child: _EmojiPanel(
+                                onEmoji: _typeEmoji,
+                                onErase: _eraseOne,
+                                onPick: (id) => unawaited(_sendSticker(id)),
+                              ),
+                            ),
                         ],
                       ),
-                    ),
-                  )
-                : events.isEmpty && !_loadingHistory
-                ? _NoMessages(
-                    room,
-                    onHello: () {
-                      if (_input.text.trim().isNotEmpty) return;
-                      _input.text = 'Привет! 👋';
-                      unawaited(_send());
-                    },
-                  )
-                : Builder(
-                    builder: (context) => Stack(
-                      children: [
-                        NotificationListener<ScrollStartNotification>(
-                          onNotification: (start) {
-                            if (start.dragDetails != null) _closePanel();
-                            return false;
-                          },
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onTap: _closePanel,
-                            child: ListView.builder(
-                              controller: _scroll,
-                              reverse: true,
-                              // На iPhone нет кнопки «назад»: клавиатуру убирает
-                              // движение по ленте, как в привычных мессенджерах.
-                              keyboardDismissBehavior:
-                                  ScrollViewKeyboardDismissBehavior.onDrag,
-                              padding:
-                                  MediaQuery.paddingOf(context) +
-                                  const EdgeInsets.fromLTRB(10, 12, 10, 8),
-                              itemCount:
-                                  events.length +
-                                  (_loadingHistory || _historyFailed ? 1 : 0),
-                              // Без этого новое сообщение сбивало бы играющее
-                              // голосовое и открытое фото в соседних строках.
-                              findChildIndexCallback: (key) {
-                                final i = events.indexWhere(
-                                  (e) => _keyOf(e) == key,
-                                );
-                                return i < 0 ? null : i;
-                              },
-                              itemBuilder: (context, i) => i == events.length
-                                  ? _historyFailed && !_loadingHistory
-                                        ? Center(
-                                            child: TextButton.icon(
-                                              onPressed: () =>
-                                                  unawaited(_loadHistory()),
-                                              icon: const Icon(Ic.refresh),
-                                              label: const Text(
-                                                'Загрузить старые сообщения',
-                                              ),
-                                            ),
-                                          )
-                                        : const Padding(
-                                            padding: EdgeInsets.all(16),
-                                            child: Center(
-                                              child:
-                                                  CircularProgressIndicator(),
-                                            ),
-                                          )
-                                  : _message(
-                                      events,
-                                      i,
-                                      readFrom,
-                                      newestMine,
-                                      reactions,
-                                      albums,
+              ),
+              body: _timeline == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : events.isEmpty && !_loadingHistory && _historyFailed
+                  // История есть, но не пришла: звать «напишите первым» в
+                  // чате с годом переписки нельзя.
+                  ? Center(
+                      child: SingleChildScrollView(
+                        child: Panel(
+                          margin: const EdgeInsets.symmetric(horizontal: 28),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Ic.chat,
+                                    size: 52,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                  ),
+                                  const SizedBox(height: 14),
+                                  const Text(
+                                    'Сообщения пока не загрузились',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w600,
                                     ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'Проверьте интернет',
+                                    style: TextStyle(fontSize: 16),
+                                  ),
+                                  const SizedBox(height: 18),
+                                  FilledButton(
+                                    onPressed: () => unawaited(_fillScreen()),
+                                    child: const Text('Загрузить ещё раз'),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
+                          ],
                         ),
-                        Positioned(
-                          top: MediaQuery.paddingOf(context).top + 8,
-                          left: 12,
-                          right: 12,
-                          child: _OngoingCall(room),
-                        ),
-                        Positioned(
-                          bottom: MediaQuery.paddingOf(context).bottom + 12,
-                          left: 72,
-                          right: 72,
-                          child: ValueListenableBuilder(
-                            valueListenable: _preparing,
-                            builder: (_, all, _) =>
-                                _Preparing(all[room.id] ?? 0),
-                          ),
-                        ),
-                        if (_farDown)
-                          Positioned(
-                            right: 12,
-                            bottom: MediaQuery.paddingOf(context).bottom + 12,
-                            child: _ToBottom(
-                              count: room.notificationCount,
-                              onTap: () => unawaited(
-                                _scroll.animateTo(
-                                  0,
-                                  duration: const Duration(milliseconds: 300),
-                                  curve: Curves.easeOutCubic,
-                                ),
+                      ),
+                    )
+                  : events.isEmpty && !_loadingHistory
+                  ? _NoMessages(
+                      room,
+                      onHello: () {
+                        if (_input.text.trim().isNotEmpty) return;
+                        _input.text = 'Привет! 👋';
+                        unawaited(_send());
+                      },
+                    )
+                  : Builder(
+                      builder: (context) => Stack(
+                        children: [
+                          NotificationListener<ScrollStartNotification>(
+                            onNotification: (start) {
+                              if (start.dragDetails != null) _closePanel();
+                              return false;
+                            },
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onTap: _closePanel,
+                              child: ListView.builder(
+                                controller: _scroll,
+                                reverse: true,
+                                // На iPhone нет кнопки «назад»: клавиатуру убирает
+                                // движение по ленте, как в привычных мессенджерах.
+                                keyboardDismissBehavior:
+                                    ScrollViewKeyboardDismissBehavior.onDrag,
+                                padding:
+                                    MediaQuery.paddingOf(context) +
+                                    const EdgeInsets.fromLTRB(10, 12, 10, 8),
+                                itemCount:
+                                    events.length +
+                                    (_loadingHistory || _historyFailed ? 1 : 0),
+                                // Без этого новое сообщение сбивало бы играющее
+                                // голосовое и открытое фото в соседних строках.
+                                findChildIndexCallback: (key) {
+                                  final i = events.indexWhere(
+                                    (e) => _keyOf(e) == key,
+                                  );
+                                  return i < 0 ? null : i;
+                                },
+                                itemBuilder: (context, i) => i == events.length
+                                    ? _historyFailed && !_loadingHistory
+                                          ? Center(
+                                              child: TextButton.icon(
+                                                onPressed: () =>
+                                                    unawaited(_loadHistory()),
+                                                icon: const Icon(Ic.refresh),
+                                                label: const Text(
+                                                  'Загрузить старые сообщения',
+                                                ),
+                                              ),
+                                            )
+                                          : const Padding(
+                                              padding: EdgeInsets.all(16),
+                                              child: Center(
+                                                child:
+                                                    CircularProgressIndicator(),
+                                              ),
+                                            )
+                                    : _message(
+                                        events,
+                                        i,
+                                        readFrom,
+                                        newestMine,
+                                        reactions,
+                                        albums,
+                                      ),
                               ),
                             ),
                           ),
-                      ],
+                          Positioned(
+                            top: MediaQuery.paddingOf(context).top + 8,
+                            left: 12,
+                            right: 12,
+                            child: _OngoingCall(room),
+                          ),
+                          Positioned(
+                            bottom: MediaQuery.paddingOf(context).bottom + 12,
+                            left: 72,
+                            right: 72,
+                            child: ValueListenableBuilder(
+                              valueListenable: _preparing,
+                              builder: (_, all, _) =>
+                                  _Preparing(all[room.id] ?? 0),
+                            ),
+                          ),
+                          if (_farDown)
+                            Positioned(
+                              right: 12,
+                              bottom: MediaQuery.paddingOf(context).bottom + 12,
+                              child: _ToBottom(
+                                count: room.notificationCount,
+                                onTap: () => unawaited(
+                                  _scroll.animateTo(
+                                    0,
+                                    duration: const Duration(milliseconds: 300),
+                                    curve: Curves.easeOutCubic,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
+            ),
           ),
         ],
       ),

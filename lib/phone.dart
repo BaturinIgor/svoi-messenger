@@ -51,6 +51,9 @@ class Phone {
   /// Система отдала звонку звук. На iPhone до этого микрофон молчит.
   final ValueNotifier<bool> sound = ValueNotifier(false);
 
+  /// iPhone нагрелся или бережёт заряд: видео в звонке должно стать легче.
+  final ValueNotifier<bool> hot = ValueNotifier(false);
+
   /// Что мешает уведомлениям: `off`, `screen`, `battery` или null.
   final ValueNotifier<String?> trouble = ValueNotifier(null);
 
@@ -163,6 +166,8 @@ class Phone {
         await Calls.instance.catchUp();
       case 'open':
         wanted.value = args['room'] as String?;
+      case 'hot':
+        hot.value = args['on'] == true;
       case 'sound':
         if (args['route'] case final String route) soundRoute = _short(route);
         sound.value = args['on'] == true;

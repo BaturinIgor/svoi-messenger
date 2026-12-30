@@ -314,7 +314,8 @@ class Glass extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: shape,
-        child: BackdropFilter(
+        // Стёкла одного экрана берут общее размытие, а не считают каждое своё.
+        child: BackdropFilter.grouped(
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Material(
             color: color ?? ChatColors.of(context).glass,

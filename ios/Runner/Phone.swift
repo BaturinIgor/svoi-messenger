@@ -32,6 +32,7 @@ final class Phone: NSObject {
   private var token: String?
   private var voip: String?
   private(set) var openRoom: String?
+  private var hot = false
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "svoi/phone", binaryMessenger: messenger)
@@ -57,6 +58,26 @@ final class Phone: NSObject {
     }
     registry.delegate = self
     registry.desiredPushTypes = [.voIP]
+    for name in [
+      ProcessInfo.thermalStateDidChangeNotification,
+      Notification.Name.NSProcessInfoPowerStateDidChange,
+    ] {
+      NotificationCenter.default.addObserver(
+        forName: name, object: nil, queue: .main
+      ) { [weak self] _ in self?.tellHeat() }
+    }
+    tellHeat()
+  }
+
+  /// Телефон нагрелся или включено энергосбережение: видео в звонке станет
+  /// проще. Повторять то же самое незачем.
+  private func tellHeat() {
+    let info = ProcessInfo.processInfo
+    let hot = info.isLowPowerModeEnabled
+      || info.thermalState == .serious || info.thermalState == .critical
+    if hot == self.hot { return }
+    self.hot = hot
+    send("hot", ["on": hot])
   }
 
   func send(_ method: String, _ args: [String: Any]) {

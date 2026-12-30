@@ -415,6 +415,7 @@ class Calls extends ChangeNotifier {
     // помнит только переписка.
     unawaited(_client.onSync.stream.first.then((_) => _recall()));
     _session.guard.addListener(_onGuard);
+    Phone.instance.hot.addListener(_onHeat);
   }
 
   /// Находит в группах звонки, которые начались до запуска и ещё идут: без
@@ -1740,9 +1741,7 @@ class Calls extends ChangeNotifier {
         dynacast: true,
         encryption: lk.E2EEOptions(keyProvider: keys),
         defaultCameraCaptureOptions: lk.CameraCaptureOptions(
-          params: light
-              ? lk.VideoParametersPresets.h540_169
-              : lk.VideoParametersPresets.h720_169,
+          params: light ? lk.VideoParametersPresets.h540_169 : _capture,
         ),
         defaultVideoPublishOptions: lk.VideoPublishOptions(
           // iPhone сжимает H.264 отдельной микросхемой, а VP8 процессором:
@@ -2160,7 +2159,7 @@ class Calls extends ChangeNotifier {
     if (media == null || current != call) return;
     final quality = _light
         ? lk.VideoQuality.LOW
-        : _cellular
+        : _cellular || Phone.instance.hot.value
         ? lk.VideoQuality.MEDIUM
         : lk.VideoQuality.HIGH;
     for (final person in media.remoteParticipants.values) {
@@ -2179,6 +2178,19 @@ class Calls extends ChangeNotifier {
   /// потерянный кадр видео задерживает и голос.
   bool _slow = false;
   final _fullRates = <String, int?>{};
+
+  /// Камера снимает столько кадров, сколько уходит: лишние только греют.
+  static const _capture = lk.VideoParameters(
+    dimensions: lk.VideoDimensionsPresets.h720_169,
+    encoding: lk.VideoEncoding(maxBitrate: 1700 * 1000, maxFramerate: 24),
+  );
+
+  void _onHeat() {
+    final call = current;
+    if (call == null || _stats == null) return;
+    _tuneIncoming(call);
+    unawaited(_tuneOutgoing(call));
+  }
 
   /// Связь только что стала лучше. Полную картинку возвращаем не сразу:
   /// иначе на неровной сети она качается, и голос идёт волнами.
@@ -2213,7 +2225,8 @@ class Calls extends ChangeNotifier {
     // Три ступени: слабая связь, обычная и проверенная хорошая. Разговор
     // начинается со средней: полная картинка на непроверенной сети копит
     // очередь, и опаздывать начинает голос.
-    final cap = _lightMine
+    // Горячему телефону тяжело сжимать полную картинку.
+    final cap = _lightMine || Phone.instance.hot.value
         ? 300 * 1000
         : _fullOk && !Prefs.instance.callSaver
         ? null

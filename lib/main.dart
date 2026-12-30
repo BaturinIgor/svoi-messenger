@@ -27,6 +27,7 @@ import 'ui/theme.dart';
 import 'ui/welcome.dart';
 import 'ui/widgets.dart';
 import 'voice.dart';
+import 'news.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -96,6 +97,8 @@ class _SvoiAppState extends State<SvoiApp> {
     final now = Session.instance.stage;
     if (now == _stage) return;
     _stage = now;
+    // Кто только входит, тому всё приложение новое.
+    if (now == Stage.welcome) unawaited(News.saw());
     if (now == Stage.welcome || now == Stage.restoreKey) {
       _navigator.currentState?.popUntil((route) => route.isFirst);
     }

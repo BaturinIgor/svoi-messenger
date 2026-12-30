@@ -17,6 +17,7 @@ import 'welcome.dart';
 import 'widgets.dart';
 import 'face.dart';
 import 'icons.dart';
+import 'news.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -361,6 +362,12 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                   Panel(
                     children: [
+                      GroupRow(
+                        icon: Ic.gift,
+                        color: const Color(0xFFD63A72),
+                        title: 'Что нового',
+                        onTap: () => _open(const NewsPage()),
+                      ),
                       GroupRow(
                         icon: Ic.help,
                         color: const Color(0xFF63636B),

@@ -26,6 +26,7 @@ import 'theme.dart';
 import 'ticks.dart';
 import 'widgets.dart';
 import 'icons.dart';
+import 'news.dart';
 
 /// Главный экран: четыре раздела и парящая панель внизу.
 class ChatsPage extends StatefulWidget {
@@ -48,8 +49,23 @@ class _ChatsPageState extends State<ChatsPage> {
   /// Выбранная папка: 0 «Все», 1 «Личные», 2 «Группы», дальше свои.
   int _folder = 0;
 
+  /// Обновление ставится и без перезапуска телефона, а свёрнутое приложение
+  /// живёт долго: проверяем и при возвращении.
+  late final _back = AppLifecycleListener(onResume: _offerNews);
+  void _offerNews() => Timer(const Duration(milliseconds: 700), () {
+    if (mounted) unawaited(offerNews(context));
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    _back;
+    _offerNews();
+  }
+
   @override
   void dispose() {
+    _back.dispose();
     _search.dispose();
     _focus.dispose();
     super.dispose();
