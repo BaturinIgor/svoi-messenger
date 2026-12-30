@@ -176,11 +176,6 @@ class ChatSettingsPage extends StatelessWidget {
             onChanged: (v) => prefs.change(() => prefs.enterSends = v),
           ),
           _Switch(
-            title: 'Камера рядом с полем ввода',
-            value: prefs.cameraButton,
-            onChanged: (v) => prefs.change(() => prefs.cameraButton = v),
-          ),
-          _Switch(
             title: 'Подписывать галочки словами',
             value: prefs.statusWords,
             onChanged: (v) => prefs.change(() => prefs.statusWords = v),

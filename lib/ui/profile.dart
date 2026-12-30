@@ -15,6 +15,7 @@ import 'glass.dart';
 import 'theme.dart';
 import 'welcome.dart';
 import 'widgets.dart';
+import 'face.dart';
 import 'icons.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -161,6 +162,16 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  /// Касание лица: посмотреть фото, а если его нет, поставить.
+  void _face(String name, Uri? photo) => photo == null
+      ? unawaited(_changePhoto())
+      : openFace(
+          context,
+          name: name,
+          photo: photo,
+          onChange: () => unawaited(_changePhoto()),
+        );
+
   /// «Изм.»: фото и имя.
   void _edit(String name) => showModalBottomSheet<void>(
     context: context,
@@ -228,12 +239,14 @@ class _ProfilePageState extends State<ProfilePage> {
                   Center(
                     child: Semantics(
                       button: true,
-                      label: 'Сменить фото',
+                      label: snapshot.data?.avatarUrl == null
+                          ? 'Поставить фото'
+                          : 'Открыть фото',
                       excludeSemantics: true,
-                      onTap: () => unawaited(_changePhoto()),
+                      onTap: () => _face(name, snapshot.data?.avatarUrl),
                       child: InkWell(
                         customBorder: const CircleBorder(),
-                        onTap: _changePhoto,
+                        onTap: () => _face(name, snapshot.data?.avatarUrl),
                         child: Avatar(
                           id: _client.userID,
                           name: name,

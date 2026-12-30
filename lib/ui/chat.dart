@@ -1725,9 +1725,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                       onRelease: _release,
                                       panel: _panel,
                                       onPanel: _togglePanel,
-                                      onCamera: () => unawaited(
-                                        _pickMedia(ImageSource.camera),
-                                      ),
                                       onSend: _send,
                                     ),
                                   ),
@@ -3601,7 +3598,6 @@ class _Composer extends StatelessWidget {
   /// Открыта ли панель эмодзи вместо клавиатуры.
   final bool panel;
   final VoidCallback onPanel;
-  final VoidCallback onCamera;
   final VoidCallback onSend;
   final String? Function(Event event) editOf;
   const _Composer({
@@ -3618,7 +3614,6 @@ class _Composer extends StatelessWidget {
     required this.onRelease,
     required this.panel,
     required this.onPanel,
-    required this.onCamera,
     required this.onSend,
   });
 
@@ -3755,22 +3750,6 @@ class _Composer extends StatelessWidget {
                             ),
                           ),
                         ),
-                        // Снять и послать: частое дело без лишнего меню. На
-                        // узком экране место нужнее тексту.
-                        if (!editing &&
-                            Prefs.instance.cameraButton &&
-                            MediaQuery.sizeOf(context).width >= 360)
-                          ValueListenableBuilder(
-                            valueListenable: input,
-                            builder: (context, value, _) => value.text.isEmpty
-                                ? IconButton(
-                                    style: _low,
-                                    tooltip: 'Снять фото',
-                                    onPressed: onCamera,
-                                    icon: const Icon(Ic.cameraLine),
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
                         IconButton(
                           style: _low,
                           tooltip: panel ? 'Клавиатура' : 'Эмодзи и стикеры',

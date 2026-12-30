@@ -79,7 +79,6 @@ class Prefs extends ChangeNotifier {
   int startTab = 0;
   bool enterSends = false;
   bool swipeReply = true;
-  bool cameraButton = true;
 
   /// «Дошло до телефона» и «Прочитано» ещё и словами под последним сообщением.
   /// Ключ новый: по просьбе семьи слова выключены у всех, остались галочки.
@@ -188,7 +187,6 @@ class Prefs extends ChangeNotifier {
     startTab = take('tab', 0, (int i) => i >= 0 && i < 3);
     enterSends = take('enter', false);
     swipeReply = take('swipe', true);
-    cameraButton = take('camera', true);
     statusWords = take('words_under', false);
     touch = take('touch', true);
     photoLoad = take('photoLoad', 0, (int i) => i >= 0 && i < 3);
@@ -271,7 +269,6 @@ class Prefs extends ChangeNotifier {
     'tab': startTab,
     'enter': enterSends,
     'swipe': swipeReply,
-    'camera': cameraButton,
     'words_under': statusWords,
     'touch': touch,
     'photoLoad': photoLoad,

@@ -17,7 +17,7 @@ import 'pictures.dart' show captionOf;
 
 final _avatarCache = <Uri, Future<Uint8List?>>{};
 
-Future<Uint8List?> _loadAvatar(Uri mxc) => _avatarCache[mxc] ??= () async {
+Future<Uint8List?> loadAvatar(Uri mxc) => _avatarCache[mxc] ??= () async {
   try {
     final file = await Session.instance.client.getContentThumbnail(
       mxc.host,
@@ -110,7 +110,7 @@ class Avatar extends StatelessWidget {
         child: uri == null
             ? initials
             : FutureBuilder(
-                future: _loadAvatar(uri),
+                future: loadAvatar(uri),
                 builder: (context, snapshot) {
                   final bytes = snapshot.data;
                   if (bytes == null) return initials;

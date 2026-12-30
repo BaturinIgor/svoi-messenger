@@ -22,6 +22,7 @@ import 'scene.dart';
 import 'theme.dart';
 import 'trust.dart';
 import 'widgets.dart';
+import 'face.dart';
 import 'icons.dart';
 
 void openRoomInfo(BuildContext context, Room room) =>
@@ -435,11 +436,23 @@ class _InfoPageState extends State<InfoPage> {
                   ],
                 ),
                 Semantics(
-                  button: canEdit,
-                  label: canEdit ? 'Сменить фото группы' : null,
+                  button: roomPhoto(room) != null || canEdit,
+                  label: roomPhoto(room) != null
+                      ? 'Открыть фото'
+                      : canEdit
+                      ? 'Поставить фото группы'
+                      : null,
                   child: InkWell(
                     customBorder: const CircleBorder(),
-                    onTap: canEdit ? _photo : null,
+                    onTap: switch (roomPhoto(room)) {
+                      final photo? => () => openFace(
+                        context,
+                        name: name,
+                        photo: photo,
+                        onChange: canEdit ? _photo : null,
+                      ),
+                      null => canEdit ? _photo : null,
+                    },
                     child: Container(
                       padding: const EdgeInsets.all(3),
                       decoration: const BoxDecoration(

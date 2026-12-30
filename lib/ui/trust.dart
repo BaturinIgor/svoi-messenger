@@ -9,6 +9,7 @@ import 'chat.dart';
 import 'info.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'face.dart';
 import 'icons.dart';
 
 /// Имя присылает сервер: в вопросе о доверии оно не должно ни растянуть
@@ -209,6 +210,15 @@ class _MembersListState extends State<MembersList> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (user.avatarUrl case final photo?)
+                ListTile(
+                  leading: const Icon(Ic.gallery),
+                  title: const Text('Посмотреть фото'),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    if (mounted) openFace(context, name: name, photo: photo);
+                  },
+                ),
               ListTile(
                 leading: const Icon(Ic.chat),
                 title: Text('Написать: $name'),
