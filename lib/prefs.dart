@@ -81,8 +81,9 @@ class Prefs extends ChangeNotifier {
   bool swipeReply = true;
   bool cameraButton = true;
 
-  /// «Дошло до телефона» и «Прочитано» словами под последним сообщением.
-  bool statusWords = true;
+  /// «Дошло до телефона» и «Прочитано» ещё и словами под последним сообщением.
+  /// Ключ новый: по просьбе семьи слова выключены у всех, остались галочки.
+  bool statusWords = false;
   bool touch = true;
 
   /// Загрузка фото в ленте: 0 всегда, 1 только по Wi-Fi, 2 по касанию.
@@ -188,7 +189,7 @@ class Prefs extends ChangeNotifier {
     enterSends = take('enter', false);
     swipeReply = take('swipe', true);
     cameraButton = take('camera', true);
-    statusWords = take('words', true);
+    statusWords = take('words_under', false);
     touch = take('touch', true);
     photoLoad = take('photoLoad', 0, (int i) => i >= 0 && i < 3);
     photoQuality = take('photoQuality', 1, (int i) => i >= 0 && i < 3);
@@ -271,7 +272,7 @@ class Prefs extends ChangeNotifier {
     'enter': enterSends,
     'swipe': swipeReply,
     'camera': cameraButton,
-    'words': statusWords,
+    'words_under': statusWords,
     'touch': touch,
     'photoLoad': photoLoad,
     'photoQuality': photoQuality,

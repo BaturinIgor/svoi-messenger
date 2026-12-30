@@ -23,6 +23,7 @@ import 'people.dart';
 import 'profile.dart';
 import 'scene.dart';
 import 'theme.dart';
+import 'ticks.dart';
 import 'widgets.dart';
 import 'icons.dart';
 
@@ -1553,20 +1554,15 @@ class _ChatRow extends StatelessWidget {
     final big = MediaQuery.textScalerOf(context).scale(10) > 13;
     final time = [
       if (mine && !call && last.status.isSent)
-        Icon(
+        Ticks(
           _seen(last)
-              ? Ic.checks
+              ? Fate.read
               : _reached(last)
-              ? Ic.markRead
-              : Ic.check,
-          size: 17,
-          // Цветные галочки значат только «прочитано».
-          color: _seen(last) ? green : scheme.onSurfaceVariant,
-          semanticLabel: _seen(last)
-              ? 'Прочитано'
-              : _reached(last)
-              ? 'Дошло до телефона'
-              : 'Отправлено',
+              ? Fate.reached
+              : Fate.sent,
+          size: 13,
+          grey: scheme.onSurfaceVariant,
+          blue: Ticks.blueOn(scheme.brightness),
         ),
       if (last != null && !last.status.isSent && !gaveUp)
         Icon(

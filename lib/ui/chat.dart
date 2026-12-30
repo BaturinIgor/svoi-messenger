@@ -40,6 +40,7 @@ import 'send_page.dart';
 import 'emoji.dart';
 import 'glass.dart';
 import 'theme.dart';
+import 'ticks.dart';
 import 'trust.dart';
 import 'widgets.dart';
 import 'icons.dart';
@@ -2833,6 +2834,11 @@ class _Bubble extends StatelessWidget {
         ? colors.onMine.withValues(alpha: .94)
         : scheme.onSurfaceVariant;
     final warning = onBubble ? Colors.white : scheme.error;
+    final fate = read
+        ? Fate.read
+        : reached
+        ? Fate.reached
+        : Fate.sent;
     final meta = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2847,35 +2853,42 @@ class _Bubble extends StatelessWidget {
         ),
         if (mine) ...[
           const SizedBox(width: 4),
-          Icon(
-            failed
-                ? Ic.errorLine
-                : waiting || event.status == EventStatus.sending
-                ? Ic.clock
-                : read
-                ? Ic.checks
-                // Тонкие галочки: дошло, но ещё не прочитано.
-                : reached
-                ? Ic.markRead
-                : Ic.check,
-            size: 16,
-            color: failed
-                ? warning
-                : read && !onBubble && !onPhoto
-                ? scheme.primary
-                : muted,
-            semanticLabel: failed
-                ? 'Не отправлено'
-                : waiting
-                ? 'Уйдёт, когда появится связь'
-                : event.status == EventStatus.sending
-                ? 'Отправляется'
-                : read
-                ? 'Прочитано'
-                : reached
-                ? 'Дошло до телефона'
-                : 'Отправлено',
-          ),
+          if (event.status.isSent && !failed && !waiting)
+            if (onBubble && !onPhoto && tickCut == 1)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Ticks(
+                  fate,
+                  size: 11,
+                  grey: const Color(0xFF7D828F),
+                  blue: const Color(0xFF0A84E8),
+                ),
+              )
+            else
+              Ticks(
+                fate,
+                grey: onBubble || onPhoto
+                    ? Colors.white.withValues(alpha: .72)
+                    : scheme.onSurfaceVariant,
+                blue: onBubble || onPhoto
+                    ? const Color(0xFF8CF0FF)
+                    : Ticks.blueOn(Theme.of(context).brightness),
+              )
+          else
+            Icon(
+              failed ? Ic.errorLine : Ic.clock,
+              size: 16,
+              color: failed ? warning : muted,
+              semanticLabel: failed
+                  ? 'Не отправлено'
+                  : waiting
+                  ? 'Уйдёт, когда появится связь'
+                  : 'Отправляется',
+            ),
         ],
       ],
     );
