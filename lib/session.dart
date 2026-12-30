@@ -25,6 +25,7 @@ import 'net_web.dart' if (dart.library.io) 'net_io.dart';
 import 'outbox.dart';
 import 'phone.dart';
 import 'photos.dart';
+import 'last_seen.dart';
 import 'prefs.dart';
 import 'quiet.dart';
 import 'store.dart';
@@ -1478,23 +1479,55 @@ class Session extends ChangeNotifier {
 class _Seen with WidgetsBindingObserver {
   _Seen(this._client) {
     _set(WidgetsBinding.instance.lifecycleState);
-    Prefs.instance.addListener(
-      () => _set(WidgetsBinding.instance.lifecycleState),
-    );
+    Prefs.instance.addListener(_tell);
+    // Приложение могут закрыть без предупреждения, поэтому отметка обновляется
+    // и по ходу дела. Чаще незачем: каждую сервер рассылает всем родным.
+    Timer.periodic(const Duration(minutes: 5), (_) {
+      if (!_away) unawaited(_mark());
+    });
   }
   final Client _client;
+
+  /// Приложения нет на экране. Пока система молчит, считаем, что нет: iPhone
+  /// и Android запускают его и без экрана, ради уведомлений.
+  bool _away = !kIsWeb;
+  String? _told;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) => _set(state);
 
   void _set(AppLifecycleState? state) {
-    // Android после перезагрузки запускает приложение без экрана, ради
-    // уведомлений: состояния тогда ещё нет, и человек не «в сети».
-    final hidden = state == null
-        ? !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-        : state != AppLifecycleState.resumed;
-    _client.syncPresence = hidden || !Prefs.instance.showOnline
-        ? PresenceType.offline
-        : null;
+    // Шторка поверх приложения или запрос разрешения: человек ещё здесь.
+    if (state != null && state != AppLifecycleState.inactive) {
+      _away = state != AppLifecycleState.resumed;
+    }
+    _tell();
+  }
+
+  void _tell() {
+    final show = Prefs.instance.showOnline;
+    _client.syncPresence = _away || !show ? PresenceType.offline : null;
+    final now = '$_away $show';
+    if (_told == now) return;
+    final first = _told == null;
+    _told = now;
+    // Запуск без экрана ничего не говорит о человеке: прежняя отметка верна.
+    if (first && _away) return;
+    unawaited(_mark());
+  }
+
+  Future<void> _mark() async {
+    final me = _client.userID;
+    if (me == null || !_client.isLogged()) return;
+    final show = Prefs.instance.showOnline;
+    try {
+      await _client.setPresence(
+        me,
+        _away || !show ? PresenceType.offline : PresenceType.online,
+        statusMsg: LastSeen.write(show ? DateTime.now() : null),
+      );
+    } catch (e) {
+      Logs().v('Отметка о заходе не ушла', e);
+    }
   }
 }

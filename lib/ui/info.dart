@@ -6,6 +6,7 @@ import 'package:matrix/matrix.dart';
 
 import '../personal.dart';
 import '../phone.dart';
+import '../last_seen.dart';
 import '../prefs.dart';
 import '../quiet.dart';
 import '../lock.dart';
@@ -759,9 +760,9 @@ class _PresenceTextState extends State<PresenceText> {
   @override
   void initState() {
     super.initState();
-    // Часы на экране не должны отставать.
+    // Часы на экране и «только что» не должны отставать.
     _minute = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (Arrivals.instance.clockOf(widget.person) != null) setState(() {});
+      setState(() {});
     });
     final client = Session.instance.client;
     _changes = client.onPresenceChanged.stream
@@ -816,8 +817,8 @@ class _PresenceTextState extends State<PresenceText> {
 String presenceLine(CachedPresence? presence) {
   if (presence == null) return 'сообщения зашифрованы';
   if (presence.presence == PresenceType.online) return 'в сети';
-  final at = presence.lastActiveTimestamp;
-  if (at == null) return 'сообщения зашифрованы';
+  final at = LastSeen.of(presence);
+  if (at == null) return 'не в сети';
   final ago = DateTime.now().difference(at);
   if (ago.inMinutes < 2) return 'был(а) только что';
   final day = dayTitle(at).toLowerCase();
@@ -838,8 +839,7 @@ Future<bool> _awake(Room room, String peer) async {
     final now = await room.client
         .fetchCurrentPresence(UserId(peer))
         .timeout(const Duration(seconds: 1));
-    return now.presence == PresenceType.online ||
-        recent(now.lastActiveTimestamp);
+    return now.presence == PresenceType.online || recent(LastSeen.of(now));
   } catch (_) {
     return false;
   }
