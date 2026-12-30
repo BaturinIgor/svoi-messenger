@@ -1,8 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-/// ПРОБА: вид галочек на цветном пузыре берётся из адреса.
-final tickCut = int.tryParse(Uri.base.queryParameters['tick'] ?? '') ?? 0;
-
 enum Fate {
   sent('Отправлено'),
   reached('Дошло до телефона'),

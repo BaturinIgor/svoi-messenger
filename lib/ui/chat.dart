@@ -2854,30 +2854,15 @@ class _Bubble extends StatelessWidget {
         if (mine) ...[
           const SizedBox(width: 4),
           if (event.status.isSent && !failed && !waiting)
-            if (onBubble && !onPhoto && tickCut == 1)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Ticks(
-                  fate,
-                  size: 11,
-                  grey: const Color(0xFF7D828F),
-                  blue: const Color(0xFF0A84E8),
-                ),
-              )
-            else
-              Ticks(
-                fate,
-                grey: onBubble || onPhoto
-                    ? Colors.white.withValues(alpha: .72)
-                    : scheme.onSurfaceVariant,
-                blue: onBubble || onPhoto
-                    ? const Color(0xFF8CF0FF)
-                    : Ticks.blueOn(Theme.of(context).brightness),
-              )
+            Ticks(
+              fate,
+              grey: onBubble || onPhoto
+                  ? Colors.white.withValues(alpha: .72)
+                  : scheme.onSurfaceVariant,
+              blue: onBubble || onPhoto
+                  ? const Color(0xFF8CF0FF)
+                  : Ticks.blueOn(Theme.of(context).brightness),
+            )
           else
             Icon(
               failed ? Ic.errorLine : Ic.clock,
