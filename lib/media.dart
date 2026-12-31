@@ -196,7 +196,12 @@ abstract class Media {
         key.replaceAll(RegExp(r'[^A-Za-z0-9]'), ''),
       ),
     );
-    final file = File(p.join(folder.path, nameOf(event)));
+    var name = nameOf(event);
+    // iPhone узнаёт видео по окончанию имени и без него не открывает.
+    if (event.messageType == MessageTypes.Video && p.extension(name).isEmpty) {
+      name = '$name.mp4';
+    }
+    final file = File(p.join(folder.path, name));
     if (await file.exists()) return file;
     final bytes = await load(event);
     await folder.create(recursive: true);
