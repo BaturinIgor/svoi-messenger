@@ -35,12 +35,13 @@ jobs:
           xcrun simctl list devices available | grep iPhone | head
           ID=$(xcrun simctl list devices available | grep -E 'iPhone' | tail -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID"
-          flutter test integration_test/video_test.dart -d "$ID" 2>&1 | tee test.txt
+          (while true; do sleep 3; xcrun simctl io "$ID" screenshot last.png >/dev/null 2>&1 && mv last.png shot.png; done) &
+          flutter test integration_test/video_test.dart -d "$ID" 2>&1 | while IFS= read -r L; do echo "$L"; case "$L" in *'rot.mp4: '*|*'rot.mp4 после'*) (sleep 6; cp shot.png reaction.png) & ;; esac; done | tee test.txt
           exit ${PIPESTATUS[0]}
       - name: Журнал
         if: always()
         run: |
-          mkdir out && cp test.txt out/ && cd out
+          mkdir out && cp test.txt *.png out/ 2>/dev/null; cd out
           git init -q -b video-ios && git add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm log
           git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" video-ios
@@ -82,7 +83,7 @@ jobs:
       - name: Журнал
         if: always()
         run: |
-          mkdir out && cp test.txt out/ && cd out
+          mkdir out && cp test.txt *.png out/ 2>/dev/null; cd out
           git init -q -b video-android && git add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm log
           git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" video-android
