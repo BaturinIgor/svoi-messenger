@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:family_messenger/media.dart';
 import 'package:family_messenger/ui/attachments.dart';
 import 'package:family_messenger/ui/reaction_row.dart';
+import 'package:family_messenger/voice.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -64,6 +65,9 @@ Future<void> run() async {
   await rest(1500);
   final temp = await getTemporaryDirectory();
   const files = MethodChannel('svoi/files');
+  Future<String?> probe(String path) async => Platform.isIOS
+      ? await files.invokeMethod<String>('probe', {'path': path})
+      : 'нет';
   var n = 0;
   Future<void> page(String name, List<int> data) async {
     n++;
@@ -97,16 +101,12 @@ Future<void> run() async {
     );
     nav.currentState!.pop();
     await rest(700);
-    say(
-      '$n сам AVPlayer: ${await files.invokeMethod<String>('probe', {'path': file.path})}',
-    );
+    say('$n сам AVPlayer: ${await probe(file.path)}');
   }
 
   final first = File('${temp.path}/first.mp4');
   await first.writeAsBytes(base64Decode(clips.values.first));
-  say(
-    'до всего: ${await files.invokeMethod<String>('probe', {'path': first.path})}',
-  );
+  say('до всего: ${await probe(first.path)}');
   for (final MapEntry(:key, :value) in clips.entries) {
     await page(key, base64Decode(value));
   }
@@ -118,6 +118,48 @@ Future<void> run() async {
     if (sent.file case final File f)
       await page('video.mp4', await f.readAsBytes());
   }
+  Future<Event> put(String id, String name, String kind, List<int> data) async {
+    final file = File('${temp.path}/open/$id/$name');
+    await file.create(recursive: true);
+    await file.writeAsBytes(data);
+    return Event(
+      content: {'msgtype': kind, 'body': name, 'filename': name},
+      type: EventTypes.Message,
+      eventId: EventId(id),
+      senderId: UserId('@a:b'),
+      originServerTs: DateTime.now(),
+      room: _Room(),
+    );
+  }
+
+  final talk = await put(
+    'v1',
+    'voice.m4a',
+    MessageTypes.Audio,
+    base64Decode(voice),
+  );
+  final player = VoicePlayer.instance;
+  try {
+    await player.toggle(talk).timeout(const Duration(seconds: 12));
+    await rest(1500);
+    say('ГОЛОСОВОЕ играет ${player.playing} на ${player.position}');
+  } catch (e) {
+    say('ГОЛОСОВОЕ НЕ ОТКРЫЛОСЬ $e');
+  }
+  await player.stop();
+  try {
+    final paper = await put(
+      'd1',
+      'Список.txt',
+      MessageTypes.File,
+      utf8.encode('Привет, это документ'),
+    );
+    final path = await Media.open(paper).timeout(const Duration(seconds: 5));
+    say('ДОКУМЕНТ показан: ${await Media.show(path)}');
+  } catch (e) {
+    say('ДОКУМЕНТ НЕ ОТКРЫЛСЯ $e');
+  }
+  await rest(5000);
   say('РЕАКЦИИ');
   await rest(9000);
 }

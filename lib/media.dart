@@ -183,10 +183,11 @@ abstract class Media {
 
   static Future<File> open(Event event) {
     final key = event.transactionId ?? event.eventId;
-    return _opening[key] ??= _write(
-      event,
-      key,
-    ).whenComplete(() => _opening.remove(key));
+    // Скобки нужны: remove возвращает это же ожидание, и со стрелкой оно
+    // ждало бы само себя, то есть файл не открылся бы никогда.
+    return _opening[key] ??= _write(event, key).whenComplete(() {
+      _opening.remove(key);
+    });
   }
 
   static Future<File> _write(Event event, String key) async {
