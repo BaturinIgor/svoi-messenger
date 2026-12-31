@@ -73,8 +73,8 @@ Future<void> run() async {
           'filename': name,
         },
         type: EventTypes.Message,
-        eventId: 'e$n',
-        senderId: '@a:b',
+        eventId: EventId('e$n'),
+        senderId: UserId('@a:b'),
         originServerTs: DateTime.now(),
         room: _Room(),
       );
