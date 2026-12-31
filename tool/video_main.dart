@@ -6,6 +6,7 @@ import 'package:family_messenger/media.dart';
 import 'package:family_messenger/ui/attachments.dart';
 import 'package:family_messenger/ui/reaction_row.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:path_provider/path_provider.dart';
@@ -62,55 +63,60 @@ Future<void> run() async {
   say('начало');
   await rest(1500);
   final temp = await getTemporaryDirectory();
+  const files = MethodChannel('svoi/files');
   var n = 0;
-  for (final MapEntry(:key, :value) in clips.entries) {
-    final bytes = base64Decode(value);
-    final raw = await File('${temp.path}/raw-$key').writeAsBytes(bytes);
-    say('$key готовлю');
-    final sent = await Media.shrink(raw.path);
-    say(
-      '$key подготовка: ${sent.file?.path.split('/').last} '
-      '${await sent.file?.length()} место ${sent.placeKept}',
+  Future<void> page(String name, List<int> data) async {
+    n++;
+    final event = Event(
+      content: {'msgtype': MessageTypes.Video, 'body': name, 'filename': name},
+      type: EventTypes.Message,
+      eventId: EventId('e$n'),
+      senderId: UserId('@a:b'),
+      originServerTs: DateTime.now(),
+      room: _Room(),
     );
-    for (final (name, data) in [
-      (key, bytes),
-      ('Видео с телефона 1.${key.split('.').last}', bytes),
-      ('безрасширения', bytes),
-      if (sent.file case final File f) ('video.mp4', await f.readAsBytes()),
-    ]) {
-      n++;
-      final event = Event(
-        content: {
-          'msgtype': MessageTypes.Video,
-          'body': name,
-          'filename': name,
-        },
-        type: EventTypes.Message,
-        eventId: EventId('e$n'),
-        senderId: UserId('@a:b'),
-        originServerTs: DateTime.now(),
-        room: _Room(),
-      );
-      final at = name.contains('.') ? name : '$name.mp4';
-      final file = File('${temp.path}/open/e$n/$at');
-      await file.create(recursive: true);
-      await file.writeAsBytes(data);
-      final from = frames;
-      say('$n открываю');
-      unawaited(
-        nav.currentState!.push(
-          MaterialPageRoute<void>(builder: (_) => VideoPage(event)),
-        ),
-      );
-      await rest(2200);
-      final v = shown();
-      say(
-        '$n $key как $name: ${v == null ? 'НЕ ОТКРЫЛОСЬ' : '${v.size} сейчас ${v.position} из ${v.duration} ${v.errorDescription ?? ''}'} кадров ${frames - from}',
-      );
-      nav.currentState!.pop();
-      say('$n закрыл');
-      await rest(700);
+    final file = File('${temp.path}/open/e$n/$name');
+    await file.create(recursive: true);
+    await file.writeAsBytes(data);
+    final watch = Stopwatch()..start();
+    unawaited(
+      nav.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => VideoPage(event)),
+      ),
+    );
+    VideoPlayerValue? v;
+    while (v == null && watch.elapsedMilliseconds < 15000) {
+      await rest(50);
+      v = shown();
     }
+    final ms = watch.elapsedMilliseconds;
+    await rest(1500);
+    v = shown();
+    say(
+      '$n $name: ${v == null ? 'НЕ ОТКРЫЛОСЬ' : 'за $ms мс, ${v.size} сейчас ${v.position} из ${v.duration} ${v.errorDescription ?? ''}'}',
+    );
+    nav.currentState!.pop();
+    await rest(700);
+    say(
+      '$n сам AVPlayer: ${await files.invokeMethod<String>('probe', {'path': file.path})}',
+    );
+  }
+
+  final first = File('${temp.path}/first.mp4');
+  await first.writeAsBytes(base64Decode(clips.values.first));
+  say(
+    'до всего: ${await files.invokeMethod<String>('probe', {'path': first.path})}',
+  );
+  for (final MapEntry(:key, :value) in clips.entries) {
+    await page(key, base64Decode(value));
+  }
+  for (final MapEntry(:key, :value) in clips.entries) {
+    final raw = await File('${temp.path}/raw-$key')
+        .writeAsBytes(base64Decode(value));
+    final sent = await Media.shrink(raw.path);
+    say('$key подготовлен');
+    if (sent.file case final File f)
+      await page('video.mp4', await f.readAsBytes());
   }
   say('РЕАКЦИИ');
   await rest(9000);

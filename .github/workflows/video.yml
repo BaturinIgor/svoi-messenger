@@ -13,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+        player: [new, old]
+    runs-on: macos-15
     timeout-minutes: 60
     env:
       FLUTTER_VERSION: 3.50.4
@@ -33,7 +33,11 @@ jobs:
           echo "$FLUTTER_SHA256  flutter.zip" | shasum -a 256 -c
           unzip -q flutter.zip -d "$RUNNER_TEMP" && rm flutter.zip
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-      - run: flutter pub get
+      - name: Прежний плеер
+        if: matrix.player == 'old'
+        run: |
+          sed -i '' 's/^dependency_overrides:/dependency_overrides:\n  video_player_avfoundation: 2.12.0/' pubspec.yaml
+      - run: flutter pub get && grep -A7 'video_player_avfoundation:' pubspec.lock
       - name: Проверка
         timeout-minutes: 45
         run: |
@@ -44,18 +48,19 @@ jobs:
           xcrun simctl install "$ID" build/ios/iphonesimulator/Runner.app
           xcrun simctl launch --console-pty "$ID" com.baturinigor.svoi > console.txt 2>&1 &
           D=$(xcrun simctl get_app_container "$ID" com.baturinigor.svoi data)
-          for i in $(seq 1 50); do
+          for i in $(seq 1 90); do
             sleep 3
             cp "$D"/Library/Caches/log.txt test.txt 2>/dev/null || find "$D" -name log.txt -exec cp {} test.txt \;
             xcrun simctl io "$ID" screenshot "s$i.png" >/dev/null 2>&1
             grep -q 'РЕАКЦИИ' test.txt && [ ! -f reaction.png ] && sleep 1 && xcrun simctl io "$ID" screenshot reaction.png
             grep -q 'КОНЕЦ' test.txt && break
           done
+          xcrun simctl spawn "$ID" log show --last 6m --predicate 'process == "Runner" AND messageType >= 16' --style compact > native.txt 2>&1 || true
           grep ВИДЕО test.txt
       - name: Журнал
         if: always()
         run: |
           mkdir out && cp *.txt *.png out/ 2>/dev/null; cd out
-          git init -q -b video-${{ matrix.os }} && git add -A
+          git init -q -b video-${{ matrix.player }} && git add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm log
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" video-${{ matrix.os }}
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" video-${{ matrix.player }}

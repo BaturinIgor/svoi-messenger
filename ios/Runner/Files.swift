@@ -40,6 +40,7 @@ final class Files: NSObject, QLPreviewControllerDataSource {
       switch request.method {
       case "open": result(self.open(file))
       case "common": self.common(file, result)
+      case "probe": self.probe(file, result)
       case "shrink": self.shrink(file, AVAssetExportPreset1280x720, result)
       // Короткий ролик не пережимаем, только убираем из него место съёмки.
       case "clean": self.shrink(file, AVAssetExportPresetPassthrough, result)
@@ -89,6 +90,26 @@ final class Files: NSObject, QLPreviewControllerDataSource {
   func previewController(_ controller: QLPreviewController, previewItemAt index: Int)
     -> QLPreviewItem
   { shown! as NSURL }
+
+  /// Проверка: что скажет сам AVPlayer, без Flutter.
+  private var probes: [AVPlayer] = []
+  private func probe(_ file: URL, _ result: @escaping FlutterResult) {
+    let item = AVPlayerItem(asset: AVURLAsset(url: file))
+    let player = AVPlayer(playerItem: item)
+    probes = [player]
+    let from = Date()
+    func look() {
+      let past = Date().timeIntervalSince(from)
+      if item.status != .unknown || past > 12 {
+        result(
+          "состояние \(item.status.rawValue) за \(past) c, ошибка \(String(describing: item.error)), звук \(AVAudioSession.sharedInstance().category.rawValue)")
+        probes = []
+        return
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { look() }
+    }
+    look()
+  }
 
   /// Откроется ли видео на любом телефоне: H.264, а не HEVC или HDR.
   private func common(_ file: URL, _ result: @escaping FlutterResult) {
