@@ -302,7 +302,11 @@ class _PartyPageState extends State<PartyPage> {
         ),
         subtitle: guest.room == null
             ? Text(UserId(guest.id).localpart)
-            : PresenceText(guest.id, color: scheme.onSurfaceVariant),
+            : PresenceText(
+                guest.id,
+                color: scheme.onSurfaceVariant,
+                stacked: true,
+              ),
         trailing: Checkbox(
           value: on,
           visualDensity: VisualDensity.compact,

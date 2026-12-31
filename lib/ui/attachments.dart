@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' show min;
 
 import 'package:flutter/services.dart';
@@ -434,6 +435,9 @@ class VideoPage extends StatefulWidget {
 class _VideoPageState extends State<VideoPage> {
   VideoPlayerController? _player;
   bool _failed = false;
+
+  /// Скачанное видео. Есть, но не открылось: дело в самом файле.
+  File? _file;
   double _shift = 0;
 
   @override
@@ -450,6 +454,7 @@ class _VideoPageState extends State<VideoPage> {
     try {
       final file = await Media.open(widget.event);
       if (!mounted) return;
+      _file = file;
       player = VideoPlayerController.file(file);
       await player.initialize();
       if (!mounted) {
@@ -472,6 +477,18 @@ class _VideoPageState extends State<VideoPage> {
     );
     unawaited(_player?.dispose());
     super.dispose();
+  }
+
+  Future<void> _elsewhere() async {
+    var shown = false;
+    try {
+      shown = await Media.show(_file!);
+    } catch (e) {
+      Logs().w('Видео не открылось снаружи', e);
+    }
+    if (!shown && mounted) {
+      showMessage(context, 'На телефоне нет программы для этого видео');
+    }
   }
 
   void _toggle() {
@@ -511,9 +528,15 @@ class _VideoPageState extends State<VideoPage> {
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
-                            'Видео не загрузилось',
-                            style: TextStyle(fontSize: 17, color: Colors.white),
+                          Text(
+                            _file == null
+                                ? 'Видео не загрузилось'
+                                : 'Телефон не смог показать это видео',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              color: Colors.white,
+                            ),
                           ),
                           const SizedBox(height: 12),
                           FilledButton(
@@ -523,6 +546,16 @@ class _VideoPageState extends State<VideoPage> {
                             },
                             child: const Text('Повторить'),
                           ),
+                          // Плеер телефона или другое приложение иногда
+                          // понимает то, чего не понимаем мы.
+                          if (_file != null)
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: () => unawaited(_elsewhere()),
+                              child: const Text('Открыть в другом приложении'),
+                            ),
                         ],
                       )
                     : _Loading(widget.event),

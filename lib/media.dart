@@ -126,13 +126,17 @@ abstract class Media {
     final ios = defaultTargetPlatform == TargetPlatform.iOS;
     try {
       final before = await File(path).length();
-      if (before >= 10 * 1024 * 1024) {
+      // Свежие iPhone снимают в HEVC и HDR: такое видео откроет не каждый
+      // телефон на Android, поэтому оно уходит в обычном H.264 любого размера.
+      final common =
+          await _files.invokeMethod<bool>('common', {'path': path}) ?? true;
+      if (!common || before >= 10 * 1024 * 1024) {
         final small = await _files.invokeMethod<String>('shrink', {
           'path': path,
         });
         if (small != null) {
           final file = File(small);
-          if (await file.length() < before) {
+          if (!common || await file.length() < before) {
             return (file: file, placeKept: false);
           }
           await file.delete();

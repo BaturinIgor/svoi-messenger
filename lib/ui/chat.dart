@@ -35,6 +35,7 @@ import 'chats.dart' show ConnectionLine;
 import 'forward.dart';
 import 'info.dart';
 import 'pictures.dart';
+import 'reaction_row.dart';
 import 'scene.dart';
 import 'send_page.dart';
 import 'emoji.dart';
@@ -804,7 +805,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // Прежняя реакция могла достаться другому снимку альбома: меняется она.
     final put = together?.where((e) => all[e.eventId]?[me] != null).lastOrNull;
     unawaited(Touch.light());
-    _ReactionRow.justPut = (emoji, DateTime.now());
+    ReactionRow.justPut = (emoji, DateTime.now());
     await Reactions.send(
       room,
       (put ?? together?.last ?? event).eventId,
@@ -2583,7 +2584,7 @@ class _Status extends StatelessWidget {
                   : 'Зашифрован',
             ),
             const SizedBox(width: 3),
-            Flexible(child: PresenceText(peer, short: true)),
+            Flexible(child: PresenceText(peer)),
           ],
         );
       }
@@ -2879,6 +2880,9 @@ class _Bubble extends StatelessWidget {
         ],
       ],
     );
+    // С реакцией время переезжает в её строку. У голосовых, файлов и
+    // стикеров для него есть своё место.
+    final beside = reactions.isNotEmpty && plain && !file && !bare;
     final sender = event.senderFromMemoryOrFallback.shown;
     final faces = showName && !mine;
     final screen = MediaQuery.sizeOf(context);
@@ -3049,11 +3053,16 @@ class _Bubble extends StatelessWidget {
                               ),
                           ],
                         ),
-                        if (!onPhoto)
+                        if (!onPhoto && (caption.isNotEmpty || !beside))
                           SizedBox(
                             width: pictureWidth,
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+                              padding: EdgeInsets.fromLTRB(
+                                14,
+                                8,
+                                12,
+                                beside ? 2 : 8,
+                              ),
                               child: caption.isEmpty
                                   ? Align(
                                       alignment: Alignment.centerRight,
@@ -3071,13 +3080,14 @@ class _Bubble extends StatelessWidget {
                                               height: 1.35,
                                               color: text,
                                             ),
-                                            tail: meta,
+                                            tail: beside ? null : meta,
                                           ),
-                                          Positioned(
-                                            right: 0,
-                                            bottom: 0,
-                                            child: meta,
-                                          ),
+                                          if (!beside)
+                                            Positioned(
+                                              right: 0,
+                                              bottom: 0,
+                                              child: meta,
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -3138,19 +3148,24 @@ class _Bubble extends StatelessWidget {
                                 height: 1.3,
                                 color: plain ? text : muted,
                               ),
-                              tail: meta,
+                              tail: beside ? null : meta,
                             ),
-                            Positioned(right: 0, bottom: 0, child: meta),
+                            if (!beside)
+                              Positioned(right: 0, bottom: 0, child: meta),
                           ],
                         ),
                       if (reactions.isNotEmpty && plain)
-                        _ReactionRow(
-                          inset: picture,
-                          onWho: () => onWhoReacted(reactions),
-                          reactions: reactions,
-                          me: event.room.client.userID!,
-                          light: onBubble,
-                          onReact: onReact,
+                        SizedBox(
+                          width: picture ? pictureWidth : null,
+                          child: ReactionRow(
+                            inset: picture,
+                            onWho: () => onWhoReacted(reactions),
+                            reactions: reactions,
+                            me: event.room.client.userID!,
+                            light: onBubble,
+                            onReact: onReact,
+                            meta: beside ? meta : null,
+                          ),
                         ),
                       if ((failed || waiting) && !picture)
                         Text(
@@ -3343,126 +3358,6 @@ class _WordsState extends State<_Words> {
     textWidthBasis: TextWidthBasis.longestLine,
     maxLines: folded ? 14 : null,
     overflow: folded ? TextOverflow.fade : null,
-  );
-}
-
-class _ReactionRow extends StatelessWidget {
-  final Map<String, String> reactions;
-  final String me;
-  final bool light;
-  final ValueChanged<String> onReact;
-  final bool inset;
-  final VoidCallback onWho;
-
-  /// Реакция, которую человек только что поставил сам: её плашка
-  /// «выпрыгивает», остальные при прокрутке ленты стоят спокойно.
-  static (String, DateTime)? justPut;
-  const _ReactionRow({
-    required this.inset,
-    required this.onWho,
-    required this.reactions,
-    required this.me,
-    required this.light,
-    required this.onReact,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final counts = <String, int>{};
-    for (final emoji in reactions.values) {
-      counts[emoji] = (counts[emoji] ?? 0) + 1;
-    }
-    final base = light ? Colors.white : Theme.of(context).colorScheme.primary;
-    return Padding(
-      padding: inset
-          ? const EdgeInsets.fromLTRB(12, 0, 12, 3)
-          : EdgeInsets.zero,
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 0,
-        children: [
-          for (final MapEntry(key: emoji, value: count) in counts.entries)
-            _Pop(
-              key: ValueKey(emoji),
-              fresh:
-                  reactions[me] == emoji &&
-                  justPut?.$1 == emoji &&
-                  DateTime.now().difference(justPut!.$2).inSeconds < 3,
-              child: Semantics(
-                button: true,
-                selected: reactions[me] == emoji,
-                label: count == 1 ? 'Реакция $emoji' : 'Реакция $emoji, $count',
-                excludeSemantics: true,
-                onTap: () => onReact(emoji),
-                onLongPress: onWho,
-                child: InkWell(
-                  customBorder: const StadiumBorder(),
-                  onTap: () => onReact(emoji),
-                  onLongPress: onWho,
-                  // Попасть должно быть легко: касание сразу ставит или
-                  // снимает реакцию. Сама плашка остаётся небольшой.
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 7),
-                    constraints: const BoxConstraints(minWidth: 44),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: ShapeDecoration(
-                      shape: const StadiumBorder(),
-                      // На цветном пузыре белое на светлом не читалось.
-                      color: light
-                          ? Colors.black.withValues(
-                              alpha: reactions[me] == emoji ? .42 : .24,
-                            )
-                          : base.withValues(
-                              alpha: reactions[me] == emoji ? .32 : .14,
-                            ),
-                    ),
-                    child: Text(
-                      count == 1 ? emoji : '$emoji $count',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: light ? Colors.white : null,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Короткий «прыжок» только что появившейся реакции.
-class _Pop extends StatefulWidget {
-  final bool fresh;
-  final Widget child;
-  const _Pop({super.key, required this.fresh, required this.child});
-
-  @override
-  State<_Pop> createState() => _PopState();
-}
-
-class _PopState extends State<_Pop> {
-  // Решается один раз, при появлении плашки: перерисовка ленты посреди
-  // движения не должна его обрывать.
-  late final bool _jump = widget.fresh;
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(
-      begin: _jump && !MediaQuery.disableAnimationsOf(context) ? .3 : 1,
-      end: 1,
-    ),
-    duration: const Duration(milliseconds: 320),
-    curve: Curves.easeOutBack,
-    builder: (context, scale, child) =>
-        Transform.scale(scale: scale, child: child),
-    child: widget.child,
   );
 }
 

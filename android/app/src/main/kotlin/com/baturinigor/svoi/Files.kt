@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
 import android.content.Intent
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.webkit.MimeTypeMap
@@ -53,6 +55,7 @@ object Files {
                     }
                 )
                 "open" -> result.success(open(context, path))
+                "common" -> result.success(common(path))
                 "shrink" -> try {
                     shrink(context, path, result)
                 } catch (e: Exception) {
@@ -74,6 +77,23 @@ object Files {
     } catch (e: Exception) {
         // Такой файл на этом телефоне открыть нечем.
         false
+    }
+
+    /// Откроется ли видео на любом телефоне: H.264, а не HEVC или HDR.
+    @OptIn(UnstableApi::class)
+    private fun common(path: String): Boolean {
+        val reader = MediaExtractor()
+        return try {
+            reader.setDataSource(path)
+            (0 until reader.trackCount)
+                .mapNotNull { reader.getTrackFormat(it).getString(MediaFormat.KEY_MIME) }
+                .filter { it.startsWith("video/") }
+                .all { it == MimeTypes.VIDEO_H264 }
+        } catch (e: Exception) {
+            true
+        } finally {
+            reader.release()
+        }
     }
 
     private fun shortSide(path: String): Int {

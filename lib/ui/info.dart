@@ -735,16 +735,12 @@ class PresenceText extends StatefulWidget {
   final String person;
   final Color? color;
 
-  /// В шапке чата: только главное, в одну строку.
-  final bool short;
-
-  /// В списке рядом стоят кнопки: время и «был(а)…» в одну строку не влезут.
+  /// В списке родных второй строкой стоит время у человека.
   final bool stacked;
   const PresenceText(
     this.person, {
     super.key,
     this.color,
-    this.short = false,
     this.stacked = false,
   });
 
@@ -791,19 +787,14 @@ class _PresenceTextState extends State<PresenceText> {
     builder: (context, _) {
       final clock = Arrivals.instance.clockOf(widget.person);
       final line = presenceLine(_presence);
-      final there = clock == null ? null : 'там ${shortClock(clock)}';
-      final big = MediaQuery.textScalerOf(context).scale(10) > 13;
+      final there = clock == null || !widget.stacked
+          ? null
+          : 'там ${shortClock(clock)}';
       return Text(
-        // В шапке чата места на одно: кто в сети, тот не спит, и время
-        // не нужно.
-        widget.short
-            ? (line == 'в сети' ? line : there ?? line)
-            : there == null
-            ? line
-            : big || widget.stacked
-            ? '$line\n$there'
-            : '$there · $line',
-        maxLines: widget.short || !big && !widget.stacked ? 1 : 2,
+        // Важнее, когда человек был в сети. Который у него час, видно в его
+        // карточке отдельной строкой.
+        there == null ? line : '$line\n$there',
+        maxLines: there == null ? 1 : 2,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 14,

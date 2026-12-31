@@ -39,6 +39,7 @@ final class Files: NSObject, QLPreviewControllerDataSource {
       let file = URL(fileURLWithPath: path)
       switch request.method {
       case "open": result(self.open(file))
+      case "common": self.common(file, result)
       case "shrink": self.shrink(file, AVAssetExportPreset1280x720, result)
       // Короткий ролик не пережимаем, только убираем из него место съёмки.
       case "clean": self.shrink(file, AVAssetExportPresetPassthrough, result)
@@ -88,6 +89,22 @@ final class Files: NSObject, QLPreviewControllerDataSource {
   func previewController(_ controller: QLPreviewController, previewItemAt index: Int)
     -> QLPreviewItem
   { shown! as NSURL }
+
+  /// Откроется ли видео на любом телефоне: H.264, а не HEVC или HDR.
+  private func common(_ file: URL, _ result: @escaping FlutterResult) {
+    let asset = AVURLAsset(url: file)
+    Task {
+      var plain = true
+      for track in (try? await asset.loadTracks(withMediaType: .video)) ?? [] {
+        for format in (try? await track.load(.formatDescriptions)) ?? []
+        where CMFormatDescriptionGetMediaSubType(format) != kCMVideoCodecType_H264 {
+          plain = false
+        }
+      }
+      let answer = plain
+      await MainActor.run { result(answer) }
+    }
+  }
 
   /// Видео 720p: в чате не отличить, а уходит в несколько раз быстрее.
   /// Место съёмки при этом стирается.
