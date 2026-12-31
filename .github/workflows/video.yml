@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       FLUTTER_VERSION: 3.50.4
@@ -31,16 +35,18 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
       - name: Проверка
-        timeout-minutes: 25
+        timeout-minutes: 45
         run: |
           ID=$(xcrun simctl list devices available | grep -E 'iPhone' | tail -1 | grep -oE '[0-9A-F-]{36}')
           (xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID") &
           flutter build ios --simulator --debug -t tool/video_main.dart
           wait
           xcrun simctl install "$ID" build/ios/iphonesimulator/Runner.app
-          xcrun simctl launch --console-pty "$ID" com.baturinigor.svoi > test.txt 2>&1 &
+          xcrun simctl launch --console-pty "$ID" com.baturinigor.svoi > console.txt 2>&1 &
+          D=$(xcrun simctl get_app_container "$ID" com.baturinigor.svoi data)
           for i in $(seq 1 50); do
             sleep 3
+            cp "$D"/Library/Caches/log.txt test.txt 2>/dev/null || find "$D" -name log.txt -exec cp {} test.txt \;
             xcrun simctl io "$ID" screenshot "s$i.png" >/dev/null 2>&1
             grep -q 'РЕАКЦИИ' test.txt && [ ! -f reaction.png ] && sleep 1 && xcrun simctl io "$ID" screenshot reaction.png
             grep -q 'КОНЕЦ' test.txt && break
@@ -49,7 +55,7 @@ jobs:
       - name: Журнал
         if: always()
         run: |
-          mkdir out && cp test.txt *.png out/ 2>/dev/null; cd out
-          git init -q -b video-ios && git add -A
+          mkdir out && cp *.txt *.png out/ 2>/dev/null; cd out
+          git init -q -b video-${{ matrix.os }} && git add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm log
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" video-ios
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" video-${{ matrix.os }}

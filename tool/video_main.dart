@@ -15,11 +15,20 @@ import 'clips.dart';
 
 class _Room implements Room {
   @override
+  RoomId get id => RoomId('!a:b');
+
+  @override
   dynamic noSuchMethod(Invocation call) => super.noSuchMethod(call);
 }
 
 // ignore: avoid_print
-void say(String text) => print('ВИДЕО $text');
+void say(String text) {
+  // ignore: avoid_print
+  print('ВИДЕО $text');
+  _log?.writeAsStringSync('ВИДЕО $text\n', mode: FileMode.append, flush: true);
+}
+
+File? _log;
 
 final nav = GlobalKey<NavigatorState>();
 Future<void> rest(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
@@ -47,13 +56,17 @@ VideoPlayerValue? shown() {
 
 Future<void> run() async {
   var frames = 0;
+  Timer.periodic(const Duration(seconds: 5), (_) => say('жив, кадров $frames'));
   SchedulerBinding.instance.addPersistentFrameCallback((_) => frames++);
+  _log = File('${(await getTemporaryDirectory()).path}/log.txt');
+  say('начало');
   await rest(1500);
   final temp = await getTemporaryDirectory();
   var n = 0;
   for (final MapEntry(:key, :value) in clips.entries) {
     final bytes = base64Decode(value);
     final raw = await File('${temp.path}/raw-$key').writeAsBytes(bytes);
+    say('$key готовлю');
     final sent = await Media.shrink(raw.path);
     say(
       '$key подготовка: ${sent.file?.path.split('/').last} '
@@ -83,6 +96,7 @@ Future<void> run() async {
       await file.create(recursive: true);
       await file.writeAsBytes(data);
       final from = frames;
+      say('$n открываю');
       unawaited(
         nav.currentState!.push(
           MaterialPageRoute<void>(builder: (_) => VideoPage(event)),
@@ -94,6 +108,7 @@ Future<void> run() async {
         '$n $key как $name: ${v == null ? 'НЕ ОТКРЫЛОСЬ' : '${v.size} сейчас ${v.position} из ${v.duration} ${v.errorDescription ?? ''}'} кадров ${frames - from}',
       );
       nav.currentState!.pop();
+      say('$n закрыл');
       await rest(700);
     }
   }
