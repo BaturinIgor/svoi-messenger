@@ -1,0 +1,88 @@
+name: Video
+
+# Разовая проверка: открываются ли ролики на обоих телефонах.
+on:
+  push:
+    branches: [video-check]
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      FLUTTER_VERSION: 3.50.4
+      FLUTTER_SHA256: e8bda45ddb055a6358e5d466f98390a713e52de3703980fd248e9660be03a539
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode 26 или новее
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -E '/Xcode_(2[6-9]|[3-9][0-9])[0-9.]*\.app$' | sort -V | tail -1)
+          [ -n "$X" ] || { ls -d /Applications/Xcode*.app; echo "::error::На машине нет Xcode 26"; exit 1; }
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+      - name: Flutter
+        run: |
+          curl -fsSL -o flutter.zip "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_${FLUTTER_VERSION}-stable.zip"
+          echo "$FLUTTER_SHA256  flutter.zip" | shasum -a 256 -c
+          unzip -q flutter.zip -d "$RUNNER_TEMP" && rm flutter.zip
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Проверка
+        run: |
+          xcrun simctl list devices available | grep iPhone | head
+          ID=$(xcrun simctl list devices available | grep -E 'iPhone' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID"
+          flutter test integration_test/video_test.dart -d "$ID" 2>&1 | tee test.txt
+          exit ${PIPESTATUS[0]}
+      - name: Журнал
+        if: always()
+        run: |
+          mkdir out && cp test.txt out/ && cd out
+          git init -q -b video-ios && git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm log
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" video-ios
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      FLUTTER_VERSION: 3.50.4
+      FLUTTER_SHA256: 42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
+    steps:
+      - name: Место для эмулятора
+        run: |
+          sudo rm -rf "$ANDROID_HOME"/ndk /usr/local/share/boost /usr/local/share/powershell /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Python
+          sudo docker image prune -af >/dev/null
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
+      - uses: actions/checkout@v4
+      - name: Flutter
+        run: |
+          curl -fsSL -o flutter.tar.xz "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          echo "$FLUTTER_SHA256  flutter.tar.xz" | sha256sum -c
+          tar xf flutter.tar.xz -C "$RUNNER_TEMP" && rm flutter.tar.xz
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Ускорение эмулятора
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          disk-size: 4096M
+          emulator-boot-timeout: 300
+          script: bash -c 'flutter test integration_test/video_test.dart -d emulator-5554 > test.txt 2>&1; R=$?; tail -60 test.txt; exit $R'
+      - name: Журнал
+        if: always()
+        run: |
+          mkdir out && cp test.txt out/ && cd out
+          git init -q -b video-android && git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm log
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" video-android
