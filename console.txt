@@ -1,0 +1,67 @@
+12-31 12:28:58.928   941   941 I AndroidRuntime: VM exiting with result code 0, cleanup skipped.
+12-31 12:29:25.645  1805  1805 I ExoPlayerImpl: Init 2147395 [AndroidXMedia3/1.0.0-alpha03] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-31 12:35:39.725  6123  6123 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-31 12:35:39.757  6123  6123 I AndroidRuntime: Using default boot image
+12-31 12:35:39.758  6123  6123 I AndroidRuntime: Leaving lock profiling enabled
+12-31 12:35:40.238  6123  6123 D AndroidRuntime: Calling main entry com.android.commands.monkey.Monkey
+12-31 12:35:40.359  6123  6123 I AndroidRuntime: VM exiting with result code 0.
+12-31 12:35:41.343  6175  6204 D FlutterJNI: Beginning load of flutter...
+12-31 12:35:41.353  6175  6204 D FlutterJNI: flutter (null) was loaded normally!
+12-31 12:35:41.786  6175  6205 I ResourceExtractor: Extracted baseline resource assets/flutter_assets/kernel_blob.bin
+12-31 12:35:41.787  6175  6205 I ResourceExtractor: Extracted baseline resource assets/flutter_assets/vm_snapshot_data
+12-31 12:35:41.829  6175  6205 I ResourceExtractor: Extracted baseline resource assets/flutter_assets/isolate_snapshot_data
+12-31 12:35:41.942  6175  6207 I flutter : [IMPORTANT:flutter/shell/platform/android/android_context_gl_impeller.cc(105)] Using the Impeller rendering backend (OpenGLES).
+12-31 12:35:42.024  6175  6215 I flutter : The Dart VM service is listening on http://127.0.0.1:43293/rCTPWG7-fdg=/
+12-31 12:35:42.448  6175  6175 D FlutterRenderer: Width is zero. 0,0
+12-31 12:35:42.594  6175  6175 I flutter : ВИДЕО начало
+12-31 12:35:42.996  6175  6175 D FlutterRenderer: Width is zero. 0,0
+12-31 12:35:43.002  6175  6175 D FlutterJNI: Sending viewport metrics to the engine.
+12-31 12:35:43.148  6175  6175 D FlutterJNI: Sending viewport metrics to the engine.
+12-31 12:35:43.180  6175  6175 D FlutterJNI: Sending viewport metrics to the engine.
+12-31 12:35:44.458  6175  6175 I flutter : ВИДЕО до всего: нет
+12-31 12:35:46.465  6175  6175 I flutter : ВИДЕО ГОЛОСОВОЕ первое: играет true на 0:00:00.686000, старт 383 мс
+12-31 12:35:47.548  6175  6175 I flutter : ВИДЕО жив, кадров 53
+12-31 12:35:48.544  6175  6175 I flutter : ВИДЕО ГОЛОСОВОЕ второе: играет true на 0:00:01.325000, старт 25 мс
+12-31 12:35:49.268  6175  6175 I ExoPlayerImpl: Init e93aa23 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-31 12:35:52.008  6175  6175 I flutter : ВИДЕО 1 a.mp4: за 1383 мс, Size(320.0, 240.0) сейчас 0:00:01.454000 из 0:00:01.500000 
+12-31 12:35:52.591  6175  6175 I flutter : ВИДЕО жив, кадров 100
+12-31 12:35:52.630  6175  6175 I ExoPlayerImpl: Release e93aa23 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor]
+12-31 12:35:52.765  6175  6175 I flutter : ВИДЕО 1 сам AVPlayer: нет
+12-31 12:35:52.814  6175  6175 I ExoPlayerImpl: Init 51b4bfe [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-31 12:35:55.347  6175  6175 I flutter : ВИДЕО 2 hevc.mov: за 1074 мс, Size(320.0, 240.0) сейчас 0:00:01.205000 из 0:00:01.500000 
+12-31 12:35:55.426  6175  6175 I ExoPlayerImpl: Release 51b4bfe [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor]
+12-31 12:35:56.104  6175  6175 I flutter : ВИДЕО 2 сам AVPlayer: нет
+12-31 12:35:56.148  6175  6175 I ExoPlayerImpl: Init eb939dc [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-31 12:35:57.551  6175  6175 I flutter : ВИДЕО жив, кадров 163
+12-31 12:35:58.084  6175  6175 I flutter : ВИДЕО 3 rot.mp4: за 463 мс, Size(240.0, 320.0) сейчас 0:00:01.342000 из 0:00:01.500000 
+12-31 12:35:58.327  6175  6175 I ExoPlayerImpl: Release eb939dc [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor]
+12-31 12:35:58.790  6175  6175 I flutter : ВИДЕО 3 сам AVPlayer: нет
+12-31 12:35:58.798  6175  6175 I flutter : ВИДЕО a.mp4 подготовлен
+12-31 12:35:58.816  6175  6175 I ExoPlayerImpl: Init 33956a4 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-31 12:36:00.088  6175  6350 I TransformerInternal: Release 9236137 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.transformer, media3.effect]
+12-31 12:36:00.092  6175  6350 I ExoPlayerImpl: Release 33956a4 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.transformer, media3.effect]
+12-31 12:36:00.104  6175  6175 I flutter : ВИДЕО hevc.mov подготовлен
+12-31 12:36:00.146  6175  6175 I ExoPlayerImpl: Init 47c26be [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-31 12:36:02.506  6175  6175 I flutter : ВИДЕО 4 video.mp4: за 887 мс, Size(320.0, 240.0) сейчас 0:00:01.277000 из 0:00:01.509000 
+12-31 12:36:02.550  6175  6175 I flutter : ВИДЕО жив, кадров 216
+12-31 12:36:02.581  6175  6175 I ExoPlayerImpl: Release 47c26be [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.transformer, media3.effect]
+12-31 12:36:03.223  6175  6175 I flutter : ВИДЕО 4 сам AVPlayer: нет
+12-31 12:36:03.234  6175  6175 I ExoPlayerImpl: Init 36dca46 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-31 12:36:03.262  6175  6428 I TransformerInternal: Release cb621 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.transformer, media3.effect]
+12-31 12:36:03.264  6175  6428 I ExoPlayerImpl: Release 36dca46 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.transformer, media3.effect]
+12-31 12:36:03.268  6175  6429 D DefaultCodec:       at androidx.media3.exoplayer.RendererHolder.render(RendererHolder.java:392)
+12-31 12:36:03.268  6175  6429 D DefaultCodec:       at androidx.media3.exoplayer.ExoPlayerImplInternal.doSomeWork(ExoPlayerImplInternal.java:1388)
+12-31 12:36:03.268  6175  6429 D DefaultCodec:       at androidx.media3.exoplayer.ExoPlayerImplInternal.handleMessage(ExoPlayerImplInternal.java:711)
+12-31 12:36:03.272  6175  6429 W TransformerInternal:       at androidx.media3.exoplayer.RendererHolder.render(RendererHolder.java:392)
+12-31 12:36:03.272  6175  6429 W TransformerInternal:       at androidx.media3.exoplayer.ExoPlayerImplInternal.doSomeWork(ExoPlayerImplInternal.java:1388)
+12-31 12:36:03.272  6175  6429 W TransformerInternal:       at androidx.media3.exoplayer.ExoPlayerImplInternal.handleMessage(ExoPlayerImplInternal.java:711)
+12-31 12:36:03.274  6175  6175 I flutter : ВИДЕО hdr.mov подготовлен
+12-31 12:36:03.277  6175  6175 I flutter : ВИДЕО rot.mp4 подготовлен
+12-31 12:36:04.809  6175  6175 I flutter : ВИДЕО ГОЛОСОВОЕ после видео: играет true на 0:00:01.369000, старт 15 мс
+12-31 12:36:05.391  6175  6175 I flutter : ВИДЕО ДОКУМЕНТ показан: true
+12-31 12:36:07.546  6175  6175 I flutter : ВИДЕО жив, кадров 258
+12-31 12:36:10.429  6175  6175 I flutter : ВИДЕО РЕАКЦИИ
+12-31 12:36:12.546  6175  6175 I flutter : ВИДЕО жив, кадров 258
+12-31 12:36:17.546  6175  6175 I flutter : ВИДЕО жив, кадров 258
+12-31 12:36:19.432  6175  6175 I flutter : ВИДЕО КОНЕЦ
+12-31 12:36:22.546  6175  6175 I flutter : ВИДЕО жив, кадров 258
