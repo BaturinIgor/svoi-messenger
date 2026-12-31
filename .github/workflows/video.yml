@@ -36,7 +36,7 @@ jobs:
       - name: Прежний плеер
         if: matrix.player == 'old'
         run: |
-          sed -i '' 's/^dependency_overrides:/dependency_overrides:\n  video_player_avfoundation: 2.12.0/' pubspec.yaml
+          perl -pi -e 's/^dependency_overrides:/dependency_overrides:\n  video_player_avfoundation: 2.12.0/' pubspec.yaml
       - run: flutter pub get && grep -A7 'video_player_avfoundation:' pubspec.lock
       - name: Проверка
         timeout-minutes: 45
