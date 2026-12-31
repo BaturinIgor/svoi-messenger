@@ -107,17 +107,6 @@ Future<void> run() async {
   final first = File('${temp.path}/first.mp4');
   await first.writeAsBytes(base64Decode(clips.values.first));
   say('до всего: ${await probe(first.path)}');
-  for (final MapEntry(:key, :value) in clips.entries) {
-    await page(key, base64Decode(value));
-  }
-  for (final MapEntry(:key, :value) in clips.entries) {
-    final raw = await File('${temp.path}/raw-$key')
-        .writeAsBytes(base64Decode(value));
-    final sent = await Media.shrink(raw.path);
-    say('$key подготовлен');
-    if (sent.file case final File f)
-      await page('video.mp4', await f.readAsBytes());
-  }
   Future<Event> put(String id, String name, String kind, List<int> data) async {
     final file = File('${temp.path}/open/$id/$name');
     await file.create(recursive: true);
@@ -132,21 +121,46 @@ Future<void> run() async {
     );
   }
 
-  final talk = await put(
-    'v1',
-    'voice.m4a',
-    MessageTypes.Audio,
-    base64Decode(voice),
-  );
-  final player = VoicePlayer.instance;
-  try {
-    await player.toggle(talk).timeout(const Duration(seconds: 12));
-    await rest(1500);
-    say('ГОЛОСОВОЕ играет ${player.playing} на ${player.position}');
-  } catch (e) {
-    say('ГОЛОСОВОЕ НЕ ОТКРЫЛОСЬ $e');
+  var v = 0;
+  Future<void> speak(String when) async {
+    final id = 'v${++v}';
+    final talk = await put(
+      id,
+      'voice.m4a',
+      MessageTypes.Audio,
+      base64Decode(voice),
+    );
+    final player = VoicePlayer.instance;
+    final from = Stopwatch()..start();
+    try {
+      await player.toggle(talk).timeout(const Duration(seconds: 12));
+      final ms = from.elapsedMilliseconds;
+      await rest(1500);
+      say(
+        'ГОЛОСОВОЕ $when: играет ${player.playing} на ${player.position}, старт $ms мс',
+      );
+    } catch (e) {
+      say('ГОЛОСОВОЕ $when НЕ ОТКРЫЛОСЬ $e');
+    }
+    await player.stop();
+    await rest(500);
   }
-  await player.stop();
+
+  await speak('первое');
+  await speak('второе');
+  for (final MapEntry(:key, :value) in clips.entries) {
+    if (key == 'hdr.mov' && Platform.isAndroid) continue;
+    await page(key, base64Decode(value));
+  }
+  for (final MapEntry(:key, :value) in clips.entries) {
+    final raw = await File('${temp.path}/raw-$key')
+        .writeAsBytes(base64Decode(value));
+    final sent = await Media.shrink(raw.path);
+    say('$key подготовлен');
+    if (sent.file case final File f)
+      await page('video.mp4', await f.readAsBytes());
+  }
+  await speak('после видео');
   try {
     final paper = await put(
       'd1',
