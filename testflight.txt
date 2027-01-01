@@ -1,0 +1,13 @@
+Возможности приложения: IN_APP_PURCHASE, PUSH_NOTIFICATIONS
+50 VALID false
+49 VALID false
+48 VALID false
+47 VALID false
+46 VALID false
+45 VALID false
+44 VALID false
+43 VALID false
+42 VALID false
+41 VALID false
+Группа «Первый тест», сама получает все сборки: true
+Состояние: IN_BETA_TESTING
