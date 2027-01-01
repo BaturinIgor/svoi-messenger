@@ -1,0 +1,73 @@
+--------- beginning of main
+01-01 20:47:12.242  6414  6538 E SQLiteLog: (26) file is not a database in "SELECT COUNT(*) FROM sqlite_schema;"
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: Failed to open database '/data/user/0/com.baturinigor.svoi/files/copy.db'.
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: net.zetetic.database.sqlcipher.SQLiteNotADatabaseException: file is not a database (code 26): , while compiling: SELECT COUNT(*) FROM sqlite_schema;
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnection.nativePrepareStatement(Native Method)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnection.acquirePreparedStatement(SQLiteConnection.java:973)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnection.executeForLong(SQLiteConnection.java:628)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnection.open(SQLiteConnection.java:240)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnection.open(SQLiteConnection.java:202)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnectionPool.openConnectionLocked(SQLiteConnectionPool.java:474)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnectionPool.open(SQLiteConnectionPool.java:188)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnectionPool.open(SQLiteConnectionPool.java:180)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteDatabase.openInner(SQLiteDatabase.java:1028)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteDatabase.open(SQLiteDatabase.java:1013)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(SQLiteDatabase.java:840)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(SQLiteDatabase.java:812)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at com.davidmartos96.sqflite_sqlcipher.Database.openWithFlags(Database.java:62)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at com.davidmartos96.sqflite_sqlcipher.Database.openWithFlags(Database.java:57)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at com.davidmartos96.sqflite_sqlcipher.Database.open(Database.java:36)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at com.davidmartos96.sqflite_sqlcipher.SqfliteSqlCipherPlugin$6.run(SqfliteSqlCipherPlugin.java:797)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at android.os.Handler.handleCallback(Handler.java:958)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at android.os.Looper.loopOnce(Looper.java:205)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at android.os.Looper.loop(Looper.java:294)
+01-01 20:47:12.244  6414  6538 E SQLiteDatabase: 	at android.os.HandlerThread.run(HandlerThread.java:67)
+01-01 20:47:12.469  6414  6538 E SQLiteLog: (26) statement aborts at 2: file is not a database; [PRAGMA user_version;]
+01-01 20:47:12.534  6414  6538 E SQLiteLog: (26) statement aborts at 2: file is not a database; [PRAGMA user_version;]
+01-01 20:47:12.539  6414  6538 E SQLiteLog: (26) statement aborts at 2: file is not a database; [PRAGMA user_version;]
+01-01 20:47:12.544  6414  6538 E SQLiteLog: (26) statement aborts at 2: file is not a database; [PRAGMA user_version;]
+01-01 20:47:12.773  6414  6538 E SQLiteLog: (26) file is not a database in "DETACH DATABASE migrate;"
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: Failed to open database '/data/user/0/com.baturinigor.svoi/files/copy.db'.
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: net.zetetic.database.sqlcipher.SQLiteNotADatabaseException: file is not a database (code 26): , while compiling: SELECT COUNT(*) FROM sqlite_schema;
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnection.nativePrepareStatement(Native Method)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnection.acquirePreparedStatement(SQLiteConnection.java:973)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnection.executeForLong(SQLiteConnection.java:628)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnection.open(SQLiteConnection.java:240)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnection.open(SQLiteConnection.java:202)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnectionPool.openConnectionLocked(SQLiteConnectionPool.java:474)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnectionPool.open(SQLiteConnectionPool.java:188)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteConnectionPool.open(SQLiteConnectionPool.java:180)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteDatabase.openInner(SQLiteDatabase.java:1028)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteDatabase.open(SQLiteDatabase.java:1013)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(SQLiteDatabase.java:840)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(SQLiteDatabase.java:812)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at com.davidmartos96.sqflite_sqlcipher.Database.openWithFlags(Database.java:62)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at com.davidmartos96.sqflite_sqlcipher.Database.openWithFlags(Database.java:57)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at com.davidmartos96.sqflite_sqlcipher.Database.open(Database.java:36)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at com.davidmartos96.sqflite_sqlcipher.SqfliteSqlCipherPlugin$6.run(SqfliteSqlCipherPlugin.java:797)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at android.os.Handler.handleCallback(Handler.java:958)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at android.os.Looper.loopOnce(Looper.java:205)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at android.os.Looper.loop(Looper.java:294)
+01-01 20:47:12.775  6414  6538 E SQLiteDatabase: 	at android.os.HandlerThread.run(HandlerThread.java:67)
+--------- beginning of system
+01-01 20:47:25.590   521  2186 E ClipboardService: Denying clipboard access to com.baturinigor.svoi, application is not in focus nor is it a system service for user 0
+01-01 20:47:25.674   521  2186 E ClipboardService: Denying clipboard access to com.baturinigor.svoi, application is not in focus nor is it a system service for user 0
+01-01 20:47:25.676   521  2186 E ClipboardService: Denying clipboard access to com.baturinigor.svoi, application is not in focus nor is it a system service for user 0
+01-01 20:47:25.678   521  2186 E ClipboardService: Denying clipboard access to com.baturinigor.svoi, application is not in focus nor is it a system service for user 0
+01-01 20:47:42.872   521   550 E libprocessgroup: No such cgroup attribute: /sys/fs/cgroup/uid_4294877488/cgroup.freeze
+01-01 20:47:42.873   521   550 E libprocessgroup: No such cgroup attribute: /sys/fs/cgroup/uid_4294877488/cgroup.freeze
+01-01 20:47:42.953   521  3487 E OpenGLRenderer: Unable to match the desired swap behavior.
+01-01 20:47:43.066   521  3487 E FrameEvents: updateAcquireFence: Did not find frame.
+01-01 20:47:43.414   403   403 E BpTransactionCompletedListener: Failed to transact (-32)
+01-01 20:47:43.414   403   403 E BpTransactionCompletedListener: Failed to transact (-32)
+01-01 20:47:43.693   521  3412 E TaskPersister: File error accessing recents directory (directory doesn't exist?).
+01-01 20:47:43.756   521   770 E AppOps  : attributionTag VCN not declared in manifest of android
+01-01 20:47:43.791   521  3412 E TaskPersister: File error accessing recents directory (directory doesn't exist?).
+01-01 20:47:43.910  3297  6630 E IPCThreadState: Binder transaction failure: 736086/29202/0
+01-01 20:47:43.910  3297  6630 E JavaBinder: !!! FAILED BINDER TRANSACTION !!!  (parcel size = 332)
+01-01 20:47:43.920   521  2314 E IPCThreadState: Binder transaction failure: 736110/29202/0
+01-01 20:47:43.979   840  6665 E RoleControllerServiceImpl: Default/fallback role holder package doesn't qualify for the role, package: com.google.android.gms.supervision, role: android.app.role.SYSTEM_SUPERVISION
+01-01 20:47:43.981   840  6665 E RoleControllerServiceImpl: Default/fallback role holder package doesn't qualify for the role, package: com.google.android.gms, role: android.app.role.SYSTEM_CALL_STREAMING
+01-01 20:47:44.246  6677  6677 E externalstorage: Not starting debugger since process cannot load the jdwp agent.
