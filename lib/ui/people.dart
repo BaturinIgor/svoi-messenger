@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../personal.dart';
 import '../session.dart';
 import 'chat.dart';
+import 'codes.dart';
 import 'glass.dart';
 import 'widgets.dart';
 import 'icons.dart';
@@ -54,6 +56,13 @@ class _PeoplePageState extends State<PeoplePage> {
       }
     });
   }
+
+  Widget get _scan => GroupRow(
+    icon: Ic.scan,
+    title: 'Сканировать QR-код',
+    subtitle: 'У родного: «Настройки», «Мой QR-код»',
+    onTap: () => scanPerson(context),
+  );
 
   bool _group = false;
   bool _busy = false;
@@ -179,13 +188,18 @@ class _PeoplePageState extends State<PeoplePage> {
           children: [
             // Сначала родные, ради которых сюда пришли; поиск по логину
             // нужен редко и стоит ниже. Пока никого нет, он первый.
+            if (people.isEmpty)
+              Panel(
+                margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                children: [_scan],
+              ),
             if (people.isEmpty) search,
             if (people.isEmpty)
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
                 child: Text(
                   'Здесь появятся те, с кем у вас есть чат. Чтобы написать '
-                  'впервые, найдите человека по логину.',
+                  'впервые, наведите камеру на его QR-код или найдите по логину.',
                   style: TextStyle(fontSize: 16, height: 1.45),
                 ),
               ),
@@ -203,6 +217,7 @@ class _PeoplePageState extends State<PeoplePage> {
               Panel(
                 margin: const EdgeInsets.fromLTRB(16, 8, 16, 14),
                 children: [
+                  _scan,
                   GroupRow(
                     icon: Ic.groupAdd,
                     title: 'Создать группу',
@@ -210,48 +225,84 @@ class _PeoplePageState extends State<PeoplePage> {
                   ),
                 ],
               ),
-            if (people.isNotEmpty)
-              Panel(
-                margin: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                children: [
-                  for (final person in people)
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      leading: Avatar(
-                        id: person.userId,
-                        name: Session.nameOf(person),
-                        photo: person.avatarUrl,
-                        size: 48,
-                      ),
-                      title: Text(
-                        Session.nameOf(person),
-                        style: const TextStyle(fontSize: 17),
-                      ),
-                      subtitle: Text(person.userId.localpart),
-                      trailing: !_group
-                          ? null
-                          : Checkbox(
-                              value: _chosen.contains(person.userId),
-                              onChanged: (_) => _toggle(person.userId),
-                            ),
-                      onTap: _group
-                          ? () => _toggle(person.userId)
-                          : () => _open(
-                              () => Session.instance.openDirectChat(
-                                person.userId,
-                              ),
-                            ),
-                    ),
-                ],
-              ),
+            for (final (title, part) in _parts(people))
+              if (part.isNotEmpty)
+                Panel(
+                  title: title,
+                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                  children: [
+                    for (final (person, shared) in part) _row(person, shared),
+                  ],
+                ),
             if (people.isNotEmpty) search,
           ],
         );
       },
     ),
+  );
+
+  /// Сначала те, с кем чат уже есть. Ниже люди из общих групп, которым ещё не
+  /// писали. Остальной сервер видит только тот, кто за ним следит.
+  List<(String?, List<(Profile, String?)>)> _parts(List<Profile> people) {
+    if (_group) {
+      return [
+        (null, [for (final p in people) (p, null)]),
+      ];
+    }
+    final rooms = Session.instance.chats;
+    final written = {for (final room in rooms) ?room.peer};
+    final groups = [
+      for (final room in rooms)
+        if (!room.personal) room,
+    ];
+    final near = <(Profile, String?)>[];
+    final maybe = <(Profile, String?)>[];
+    final rest = <(Profile, String?)>[];
+    for (final p in people) {
+      if (written.contains(p.userId) ||
+          _found.any((f) => f.userId == p.userId)) {
+        near.add((p, null));
+        continue;
+      }
+      final group = groups
+          .where(
+            (room) => room
+                .getParticipants([Membership.join, Membership.invite])
+                .any((u) => u.id == p.userId),
+          )
+          .firstOrNull;
+      group == null ? rest.add((p, null)) : maybe.add((p, roomTitle(group)));
+    }
+    return [
+      (null, near),
+      ('Возможные знакомые', maybe),
+      ('Остальные на сервере', rest),
+    ];
+  }
+
+  Widget _row(Profile person, String? shared) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    leading: Avatar(
+      id: person.userId,
+      name: Session.nameOf(person),
+      photo: person.avatarUrl,
+      size: 48,
+    ),
+    title: Text(Session.nameOf(person), style: const TextStyle(fontSize: 17)),
+    subtitle: Text(
+      shared == null ? person.userId.localpart : 'Вместе в группе «$shared»',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: !_group
+        ? null
+        : Checkbox(
+            value: _chosen.contains(person.userId),
+            onChanged: (_) => _toggle(person.userId),
+          ),
+    onTap: _group
+        ? () => _toggle(person.userId)
+        : () => _open(() => Session.instance.openDirectChat(person.userId)),
   );
 
   void _toggle(String id) => setState(

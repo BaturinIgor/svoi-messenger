@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../prefs.dart';
 import '../session.dart';
+import 'codes.dart';
 import 'glass.dart';
 import 'widgets.dart';
 import 'icons.dart';
@@ -188,6 +189,18 @@ class _InvitesPageState extends State<InvitesPage> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      IconButton(
+                        tooltip: 'Показать QR-код',
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => InviteCodePage(
+                              invite,
+                              name: Prefs.instance.inviteNames[invite.code],
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Ic.qr),
+                      ),
                       IconButton(
                         tooltip: 'Скопировать',
                         onPressed: () => _copy(invite),

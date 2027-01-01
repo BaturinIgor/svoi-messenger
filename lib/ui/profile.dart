@@ -8,6 +8,7 @@ import '../prefs.dart';
 import '../session.dart';
 import '../trouble.dart';
 import 'crop.dart';
+import 'codes.dart';
 import 'devices.dart';
 import 'invites.dart';
 import 'settings.dart';
@@ -344,6 +345,11 @@ class _ProfilePageState extends State<ProfilePage> {
                             ? 'замок стоит'
                             : 'без замка',
                         onTap: () => _open(const SafetySettingsPage()),
+                      ),
+                      GroupRow(
+                        icon: Ic.qr,
+                        title: 'Мой QR-код',
+                        onTap: () => _open(const MyCodePage()),
                       ),
                       if (key != null)
                         GroupRow(

@@ -76,6 +76,9 @@ abstract final class Ic {
   static const people = IconData(0xe4d6, fontFamily: 'PhosphorFill');
   static const peopleLine = IconData(0xe4d6, fontFamily: 'PhosphorBold');
   static const phone = IconData(0xe1e0, fontFamily: 'PhosphorFill');
+  static const qr = IconData(0xe3e6, fontFamily: 'PhosphorFill');
+  static const scan = IconData(0xebb6, fontFamily: 'PhosphorFill');
+  static const contact = IconData(0xe2c8, fontFamily: 'PhosphorFill');
   static const pin = IconData(0xe3e2, fontFamily: 'PhosphorFill');
   static const plane = IconData(0xe398, fontFamily: 'PhosphorFill');
   static const play = IconData(0xe3d0, fontFamily: 'PhosphorFill');

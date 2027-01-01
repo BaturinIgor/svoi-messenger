@@ -4,6 +4,7 @@ import 'package:matrix/matrix.dart';
 import '../lock.dart';
 import '../session.dart';
 import 'info.dart' show showTemporaryPassword;
+import 'codes.dart';
 import 'welcome.dart';
 import 'glass.dart';
 import 'widgets.dart';
@@ -165,6 +166,18 @@ class _DevicesPageState extends State<DevicesPage> {
       Panel(
         margin: EdgeInsets.zero,
         children: [
+          GroupRow(
+            icon: Ic.qr,
+            title: 'Войти на новом телефоне',
+            subtitle: 'Покажет QR-код, новый телефон войдёт сам',
+            onTap: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const OfferEntryPage()),
+              );
+              if (!mounted) return;
+              setState(() => _devices = Session.instance.devices());
+            },
+          ),
           GroupRow(
             icon: Ic.password,
             title: 'Сменить пароль',

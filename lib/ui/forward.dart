@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../contact.dart';
 import '../personal.dart';
 import '../session.dart';
 import 'pictures.dart' show albumKey;
@@ -89,6 +90,40 @@ Future<void> forwardMessage(
   }
 }
 
+/// Отправляет родным контакт человека: им не придётся искать его по логину.
+Future<void> sendContact(BuildContext context, String id, String name) async {
+  final room = await showModalBottomSheet<Room>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) =>
+        _Targets(title: 'Кому отправить контакт', what: name, except: id),
+  );
+  if (room == null || !context.mounted) return;
+  try {
+    final guard = Session.instance.guard;
+    if (!guard.ready(room) && !(await guard.check(room, opened: true)).ok) {
+      if (context.mounted) {
+        showMessage(context, 'Сначала ответьте на вопрос внизу того чата');
+      }
+      return;
+    }
+    final sent = await room
+        .sendEvent(ContactCard.content(id, name))
+        .timeout(const Duration(seconds: 6), onTimeout: () => null);
+    if (!context.mounted) return;
+    showMessage(
+      context,
+      sent == null
+          ? 'Связь слабая. Уйдёт само: ${roomTitle(room)}'
+          : 'Контакт отправлен: ${roomTitle(room)}',
+    );
+  } catch (e) {
+    Logs().w('Контакт не отправился', e);
+    if (context.mounted) showMessage(context, 'Не получилось отправить');
+  }
+}
+
 /// Отчёт о неполадках одним касанием: выбрать родного, который следит за
 /// приложением. Уходит обычным зашифрованным сообщением.
 Future<void> sendReport(BuildContext context, String report) async {
@@ -157,7 +192,11 @@ class _Targets extends StatelessWidget {
     this.title = 'Кому переслать',
     this.personalOnly = false,
     this.what,
+    this.except,
   });
+
+  /// С кем чат не предлагать: самому человеку его контакт ни к чему.
+  final String? except;
 
   final String title;
   final bool personalOnly;
@@ -169,7 +208,9 @@ class _Targets extends StatelessWidget {
   Widget build(BuildContext context) {
     final rooms = [
       for (final room in Session.instance.chats)
-        if (!personalOnly || room.personal) room,
+        if ((!personalOnly || room.personal) &&
+            (except == null || room.peer != except))
+          room,
     ];
     return SafeArea(
       child: ConstrainedBox(

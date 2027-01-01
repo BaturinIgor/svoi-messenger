@@ -16,8 +16,10 @@ import 'arrivals.dart';
 import 'personal.dart';
 import 'call_stats.dart';
 import 'calls.dart';
+import 'codes.dart';
 import 'guard.dart';
 import 'held.dart';
+import 'home.dart';
 import 'lock.dart';
 import 'media.dart';
 import 'net.dart';
@@ -490,20 +492,44 @@ class Session extends ChangeNotifier {
     required String login,
     required String password,
   }) async {
-    await _connect(server);
-    try {
-      await client.login(
+    // Приложение показывает логин с «@», так его и переписывают.
+    final user = login.trim().replaceFirst('@', '').split(':').first;
+    await _knockIn(
+      server,
+      user.toLowerCase(),
+      () => client.login(
         LoginType.mLoginPassword,
-        // Приложение показывает логин с «@», так его и переписывают.
-        identifier: AuthenticationUserIdentifier(
-          user: login.trim().replaceFirst('@', '').split(':').first,
-        ),
+        identifier: AuthenticationUserIdentifier(user: user),
         password: password,
         initialDeviceDisplayName: _deviceName,
         refreshToken: false,
-      );
+      ),
+    );
+    _password = password;
+    await _settleIn();
+  }
+
+  Future<void> _settleIn() async {
+    outbox.listen();
+    Quiet.listen(client);
+    await _afterLogin(fresh: true);
+  }
+
+  Future<void> _knockIn(
+    String server,
+    String typed,
+    Future<void> Function() knock, {
+    String? refused,
+  }) async {
+    await _connect(server);
+    try {
+      await knock();
     } on MatrixException catch (e) {
-      throw UserError(_explain(e, login: true));
+      throw UserError(
+        refused != null && e.errcode == 'M_FORBIDDEN'
+            ? refused
+            : _explain(e, login: true),
+      );
     } catch (e) {
       if (!_isNetwork(e)) rethrow;
       throw const UserError('Нет связи с сервером. Попробуйте ещё раз.');
@@ -511,12 +537,6 @@ class Session extends ChangeNotifier {
     // Кто вошёл, решает сервер. Если он ответил за другого человека, дальше
     // идти нельзя: чужому аккаунту достались бы место хозяина на телефоне, а
     // книга ключей родных и несохранённый ключ были бы стёрты.
-    final typed = login
-        .trim()
-        .toLowerCase()
-        .replaceFirst('@', '')
-        .split(':')
-        .first;
     // Тот же логин с другим доменом или в другом регистре для телефона уже
     // «другой человек»: хозяин телефона должен совпасть буква в букву.
     final owner = await lastOwner();
@@ -541,10 +561,124 @@ class Session extends ChangeNotifier {
         'если он верный, спросите того, кто следит за сервером.',
       );
     }
+  }
+
+  /// Место, где ключ восстановления ждёт новый телефон. Закрыт секретом из
+  /// QR-кода: сервер видит только набор букв.
+  static const _handover = 'ru.svoi.handover';
+
+  /// Готовит код для входа на другом телефоне. Сервер просит пароль: чужие
+  /// руки с открытым телефоном код не получат.
+  Future<EntryCode> offerEntry(String password) async {
     _password = password;
-    outbox.listen();
-    Quiet.listen(client);
-    await _afterLogin(fresh: true);
+    try {
+      final random = Random.secure();
+      final secret = Uint8List.fromList([
+        for (var i = 0; i < 32; i++) random.nextInt(256),
+      ]);
+      final key = recoveryKey;
+      // Ответ берём сами: библиотека сообщает об успехе раньше, чем кладёт
+      // его на место, и вместо кода приходила бы пустота.
+      String? token;
+      await client.uiaRequestBackground<void>((auth) async {
+        token = (await client.generateLoginToken(auth: auth)).loginToken;
+      });
+      if (key != null) {
+        final closed = await SSSS.encryptAes(
+          jsonEncode({'key': key, 'written': !keyPending}),
+          secret,
+          _handover,
+        );
+        await client.setAccountData(client.userID!, _handover, {
+          'iv': closed.iv,
+          'ciphertext': closed.ciphertext,
+          'mac': closed.mac,
+        });
+      }
+      return EntryCode(
+        client.homeserver!.authority,
+        client.userID!.localpart,
+        token!,
+        base64Url.encode(secret).replaceAll('=', ''),
+      );
+    } catch (e) {
+      Logs().w('Код для входа не получился', e);
+      throw _isNetwork(e)
+          ? const UserError('Нет связи с сервером. Попробуйте ещё раз.')
+          : e is MatrixException && e.errcode == 'M_LIMIT_EXCEEDED'
+          ? UserError(_explain(e))
+          : const UserError('Пароль не подошёл.');
+    } finally {
+      _password = null;
+    }
+  }
+
+  /// Убирает то, что ждало новый телефон.
+  Future<void> closeEntry() async {
+    if (!client.isLogged()) return;
+    try {
+      await client.setAccountData(client.userID!, _handover, {});
+    } catch (e) {
+      Logs().w('Запись для нового телефона не убралась', e);
+    }
+  }
+
+  /// Новый телефон забрал ключ: запись опустела.
+  Stream<void> get entryTaken => client.onSync.stream.where(
+    (update) =>
+        update.accountData?.any(
+          (e) => e.type == _handover && e.content.isEmpty,
+        ) ??
+        false,
+  );
+
+  /// Вход по коду с прежнего телефона: без пароля и без ввода ключа.
+  Future<void> enterByCode(EntryCode code) async {
+    if (Home.server.isNotEmpty && code.server != Home.server) {
+      throw const UserError('Этот код от другого сервера.');
+    }
+    await _knockIn(
+      code.server,
+      code.login,
+      () => client.login(
+        LoginType.mLoginToken,
+        token: code.token,
+        initialDeviceDisplayName: _deviceName,
+        refreshToken: false,
+      ),
+      refused:
+          'Код уже не действует. Нажмите на прежнем телефоне «Показать новый '
+          'код».',
+    );
+    String? key;
+    var written = false;
+    try {
+      final kept = await client.getAccountData(client.userID!, _handover);
+      final opened = jsonDecode(
+        await SSSS.decryptAes(
+          EncryptedContent(
+            iv: kept['iv'] as String,
+            ciphertext: kept['ciphertext'] as String,
+            mac: kept['mac'] as String,
+          ),
+          base64Url.decode(base64Url.normalize(code.secret)),
+          _handover,
+        ),
+      ) as Map;
+      key = opened['key'] as String;
+      written = opened['written'] == true;
+    } catch (e) {
+      // Без него вход тоже состоится: ключ спросит следующий экран.
+      Logs().w('Ключ с прежнего телефона не пришёл', e);
+    }
+    unawaited(closeEntry());
+    await _settleIn();
+    if (key == null || stage != Stage.restoreKey) return;
+    try {
+      await restoreKey(key, written: written);
+    } catch (e) {
+      Logs().w('Ключ с прежнего телефона не подошёл', e);
+    }
   }
 
   /// Ключ восстановления, который лежит на телефоне, а человек его ещё не

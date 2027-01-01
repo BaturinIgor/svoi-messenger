@@ -22,6 +22,7 @@ import 'glass.dart';
 import 'scene.dart';
 import 'theme.dart';
 import 'trust.dart';
+import 'forward.dart';
 import 'widgets.dart';
 import 'face.dart';
 import 'icons.dart';
@@ -317,6 +318,18 @@ class _InfoPageState extends State<InfoPage> {
                   SliverToBoxAdapter(
                     child: Panel(
                       children: [
+                        ListTile(
+                          leading: const Icon(Ic.contact),
+                          title: const Text('Отправить контакт'),
+                          subtitle: const Text('Родной сразу сможет написать'),
+                          onTap: () => sendContact(
+                            context,
+                            peer,
+                            room
+                                .unsafeGetUserFromMemoryOrFallback(UserId(peer))
+                                .calcDisplayname(),
+                          ),
+                        ),
                         _SafetyRow(peer, name),
                         if (Session.instance.isAdmin)
                           ListTile(

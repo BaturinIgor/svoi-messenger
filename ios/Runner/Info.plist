@@ -29,7 +29,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Чтобы открыть приложение могли только вы.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Камера нужна для видеозвонков и фотографий в чат.</string>
+	<string>Камера нужна для видеозвонков, фотографий в чат и чтения QR-кодов.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Микрофон нужен для звонков и голосовых сообщений.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

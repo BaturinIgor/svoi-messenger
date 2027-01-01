@@ -27,7 +27,9 @@ import '../prefs.dart';
 import '../quiet.dart';
 import '../reactions.dart';
 import '../session.dart';
+import '../contact.dart';
 import '../stickers.dart';
+import 'codes.dart';
 import '../touch.dart';
 import '../voice.dart';
 import 'attachments.dart';
@@ -2819,6 +2821,7 @@ class _Bubble extends StatelessWidget {
     final failed = event.status == EventStatus.error && !waiting;
     final body = edit ?? _bodyOf(event);
     final sticker = plain ? Stickers.instance.assetOf(event) : null;
+    final contact = plain ? ContactCard.of(event) : null;
     final bigEmoji =
         plain &&
         event.messageType == MessageTypes.Text &&
@@ -2882,7 +2885,8 @@ class _Bubble extends StatelessWidget {
     );
     // С реакцией время переезжает в её строку. У голосовых, файлов и
     // стикеров для него есть своё место.
-    final beside = reactions.isNotEmpty && plain && !file && !bare;
+    final beside =
+        reactions.isNotEmpty && plain && !file && !bare && contact == null;
     final sender = event.senderFromMemoryOrFallback.shown;
     final faces = showName && !mine;
     final screen = MediaQuery.sizeOf(context);
@@ -3110,6 +3114,15 @@ class _Bubble extends StatelessWidget {
                               meta,
                             ],
                           ),
+                      ] else if (contact != null) ...[
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            ContactTile(contact.id, contact.name, text: text),
+                            const SizedBox(height: 4),
+                            meta,
+                          ],
+                        ),
                       ] else if (bare) ...[
                         if (sticker != null)
                           Stack(

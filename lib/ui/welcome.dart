@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../home.dart';
 import '../media.dart';
 import '../session.dart';
+import 'codes.dart';
 import 'scene.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -116,6 +117,14 @@ class WelcomePage extends StatelessWidget {
                                         textAlign: TextAlign.center,
                                       ),
                                     ),
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      onPressed: () => scanToEnter(context),
+                                      icon: const Icon(Ic.qr, size: 22),
+                                      label: const Text('Сканировать QR-код'),
+                                    ),
                                   ],
                                 );
                               },
@@ -158,7 +167,9 @@ String loginFromName(String name) => name
     .replaceAll(RegExp(r'[^a-z0-9._-]'), '');
 
 class RegisterPage extends StatefulWidget {
-  const RegisterPage({super.key});
+  /// Приглашение, прочитанное камерой.
+  final Invite? invite;
+  const RegisterPage({super.key, this.invite});
 
   @override
   State<RegisterPage> createState() => _RegisterPageState();
@@ -170,6 +181,16 @@ class _RegisterPageState extends State<RegisterPage> {
   final _login = TextEditingController();
   final _password = TextEditingController();
   bool _loginEdited = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.invite case final invite?) _fill(invite);
+  }
+
+  /// Логин пригласившего в конце нужен: с ним у новичка сразу есть чат.
+  void _fill(Invite invite) =>
+      _invite.text = [invite.server, invite.code, ?invite.from].join('/');
   bool _busy = false;
   String? _error;
 
@@ -192,10 +213,7 @@ class _RegisterPageState extends State<RegisterPage> {
       _pasteError = invite == null
           ? 'Сначала скопируйте сообщение с приглашением.'
           : null;
-      // Логин пригласившего в конце нужен: с ним у новичка сразу есть чат.
-      if (invite != null) {
-        _invite.text = [invite.server, invite.code, ?invite.from].join('/');
-      }
+      if (invite != null) _fill(invite);
     });
   }
 
@@ -489,7 +507,14 @@ class _LoginPageState extends State<LoginPage> {
       PasswordField(controller: _password, onSubmitted: _submit),
       ErrorText(_error),
       BusyButton(label: 'Войти', busy: _busy, onPressed: _submit),
-      const SizedBox(height: 12),
+      const SizedBox(height: 4),
+      // Прежний телефон под рукой: вводить ничего не нужно.
+      TextButton.icon(
+        onPressed: _busy ? null : () => scanToEnter(context),
+        icon: const Icon(Ic.qr, size: 22),
+        label: const Text('Войти по QR-коду с прежнего телефона'),
+      ),
+      const SizedBox(height: 8),
       Text(
         'Забыли пароль? Новый даст тот, кто следит за сервером.',
         textAlign: TextAlign.center,
