@@ -9,6 +9,17 @@ typedef Release = ({String version, String day, List<(String, String)> items});
 abstract class News {
   static const List<Release> releases = [
     (
+      version: '1.9.5',
+      day: '1 января',
+      items: [
+        (
+          'Проще войти на новом телефоне',
+          'Новое приглашение не нужно: экран входа сам говорит, что ввести и '
+              'где это посмотреть.',
+        ),
+      ],
+    ),
+    (
       version: '1.9.4',
       day: '31 декабря',
       items: [

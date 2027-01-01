@@ -73,9 +73,14 @@ jobs:
           unzip -q flutter.zip -d "$RUNNER_TEMP" && rm flutter.zip
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
+      # Адрес сервера семьи: в открытом коде файл пустой.
       - name: Сборка
+        env:
+          SVOI_SERVER: ${{ secrets.SVOI_SERVER }}
         run: |
           mkdir -p out
+          printf '%s' "$SVOI_SERVER" > assets/home.txt
+          [ -s assets/home.txt ] && echo "Адрес вложен." || echo "Адреса нет, его спросит экран входа."
           set -o pipefail
           flutter build ipa --release --no-codesign --build-number "$GITHUB_RUN_NUMBER" 2>&1 | tee out/build.log
       # Подпись для разработки требует ключ одной машины, поэтому архив собран без неё.

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../home.dart';
 import '../media.dart';
 import '../session.dart';
 import 'scene.dart';
@@ -288,6 +289,16 @@ class _RegisterPageState extends State<RegisterPage> {
       ),
       ErrorText(_error),
       BusyButton(label: 'Создать аккаунт', busy: _busy, onPressed: _submit),
+      const SizedBox(height: 8),
+      // Сюда попадают и со второго телефона, а там приглашение не поможет.
+      TextButton(
+        onPressed: _busy
+            ? null
+            : () => Navigator.of(context).pushReplacement(
+                MaterialPageRoute<void>(builder: (_) => const LoginPage()),
+              ),
+        child: const Text('Уже есть аккаунт? Войти'),
+      ),
     ],
   );
 }
@@ -331,12 +342,17 @@ class _LoginPageState extends State<LoginPage> {
   final _server = TextEditingController();
   final _login = TextEditingController();
   final _password = TextEditingController();
+
+  /// Адрес спрашиваем, только когда взять его неоткуда: человек помнит логин
+  /// и пароль, а поле с адресом принимали за новое приглашение.
+  bool _askServer = Home.server.isEmpty;
   bool _busy = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _server.text = Home.server;
     // Чей это телефон, известно и после выхода: человеку остаётся пароль.
     unawaited(_recall());
   }
@@ -357,9 +373,7 @@ class _LoginPageState extends State<LoginPage> {
   bool _take(String text) {
     final note = noteIn(text);
     final server =
-        note?.server ??
-        Invite.parse(text)?.server ??
-        (RegExp(r'^\S+$').hasMatch(text) ? text : null);
+        note?.server ?? Invite.parse(text)?.server ?? Home.hostIn(text);
     if (server == null) return false;
     _server.text = server;
     if (note?.login case final login?) _login.text = login;
@@ -372,8 +386,13 @@ class _LoginPageState extends State<LoginPage> {
     if (owner == null || !mounted) return;
     final at = owner.indexOf(':');
     if (!owner.startsWith('@') || at < 2) return;
-    if (_server.text.isEmpty) _server.text = owner.substring(at + 1);
-    if (_login.text.isEmpty) _login.text = owner.substring(1, at);
+    setState(() {
+      if (_server.text == Home.server) {
+        _server.text = owner.substring(at + 1);
+        _askServer = false;
+      }
+      if (_login.text.isEmpty) _login.text = owner.substring(1, at);
+    });
   }
 
   @override
@@ -389,10 +408,13 @@ class _LoginPageState extends State<LoginPage> {
     if (noteIn(_server.text) != null) _take(_server.text);
     final server =
         Invite.parse(_server.text)?.server ??
-        _server.text.trim().replaceFirst(RegExp(r'^https?://'), '');
+        Home.hostIn(_server.text) ??
+        _server.text.trim();
     if (server.isEmpty || _login.text.trim().isEmpty) {
       return setState(
-        () => _error = 'Вставьте приглашение или адрес и введите логин.',
+        () => _error = server.isEmpty
+            ? 'Впишите адрес сервера. Новое приглашение не нужно.'
+            : 'Введите логин.',
       );
     }
     setState(() {
@@ -423,26 +445,45 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) => FormPage(
     appBar: AppBar(title: const BarTitle('Вход')),
     children: [
-      TextField(
-        controller: _server,
-        autocorrect: false,
-        keyboardType: TextInputType.url,
-        textInputAction: TextInputAction.next,
-        decoration: InputDecoration(
-          labelText: 'Приглашение, заметка или адрес',
-          helperText: 'Адрес есть у родных в «Настройках» под именем',
-          helperMaxLines: 3,
-          suffixIcon: _pasteFits(context) ? _PasteInside(_paste) : null,
+      if (_askServer) ...[
+        const Text(
+          'Новое приглашение не нужно. Понадобятся адрес сервера, логин и '
+          'пароль.',
+          style: TextStyle(fontSize: 16, height: 1.45),
         ),
-      ),
-      if (!_pasteFits(context)) _PasteBelow(_paste),
-      const SizedBox(height: 16),
+        const SizedBox(height: 20),
+        TextField(
+          controller: _server,
+          autocorrect: false,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            labelText: 'Адрес сервера',
+            helperText:
+                'Он на прежнем телефоне: «Настройки», под именем, после '
+                'логина. Подойдёт и старое приглашение.',
+            helperMaxLines: 4,
+            suffixIcon: _pasteFits(context) ? _PasteInside(_paste) : null,
+          ),
+        ),
+        if (!_pasteFits(context)) _PasteBelow(_paste),
+      ] else
+        const Text(
+          'Введите логин и пароль, с которыми вы входили раньше. Приглашение '
+          'не нужно.',
+          style: TextStyle(fontSize: 16, height: 1.45),
+        ),
+      const SizedBox(height: 20),
       TextField(
         controller: _login,
         autocorrect: false,
         textInputAction: TextInputAction.next,
         autofillHints: const [AutofillHints.username],
-        decoration: const InputDecoration(labelText: 'Логин'),
+        decoration: const InputDecoration(
+          labelText: 'Логин',
+          helperText: 'На прежнем телефоне: «Настройки», под именем',
+          helperMaxLines: 3,
+        ),
       ),
       const SizedBox(height: 16),
       PasswordField(controller: _password, onSubmitted: _submit),
@@ -457,6 +498,11 @@ class _LoginPageState extends State<LoginPage> {
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
+      if (!_askServer)
+        TextButton(
+          onPressed: _busy ? null : () => setState(() => _askServer = true),
+          child: const Text('Другой сервер'),
+        ),
     ],
   );
 }

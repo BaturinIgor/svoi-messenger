@@ -27,6 +27,7 @@ import 'ui/theme.dart';
 import 'ui/welcome.dart';
 import 'ui/widgets.dart';
 import 'voice.dart';
+import 'home.dart';
 import 'news.dart';
 
 Future<void> main() async {
@@ -53,6 +54,7 @@ Future<void> main() async {
     Arrivals.instance.load(),
     Stickers.instance.load(),
     CallNotes.load(),
+    Home.load(),
   ]);
   // Блокировка первой узнаёт о кнопке «Назад», поэтому стартует до экрана.
   final lock = AppLock.instance.start();
