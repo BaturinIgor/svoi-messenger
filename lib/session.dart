@@ -1472,6 +1472,18 @@ class Session extends ChangeNotifier {
       // Хозяин группы один: только он убирает людей и меняет название.
       preset: CreateRoomPreset.privateChat,
       federated: false,
+      // Закрепить сообщение может каждый, остальное осталось за хозяином.
+      powerLevelContentOverride: {
+        // Этот список сервер берёт целиком, вместо своего.
+        'events': {
+          EventTypes.RoomPinnedEvents: 0,
+          EventTypes.Encryption: 100,
+          EventTypes.HistoryVisibility: 100,
+          EventTypes.RoomPowerLevels: 100,
+          'm.room.server_acl': 100,
+          EventTypes.RoomTombstone: 150,
+        },
+      },
     );
     final room = client.getRoomById(id)!;
     await guard.expect(room, members);

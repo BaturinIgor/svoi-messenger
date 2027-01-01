@@ -45,6 +45,23 @@ class LookSettingsPage extends StatelessWidget {
         child: _Sample(),
       ),
       Panel(
+        note:
+            'Для старших: вместо списка чатов крупные лица родных, под каждым '
+            '«Позвонить» и «Написать». Буквы станут крупнее.',
+        children: [
+          _Switch(
+            title: 'Простой режим',
+            value: prefs.simple,
+            onChanged: (v) {
+              // Новый вид сразу перед глазами, искать его не нужно.
+              final navigator = Navigator.of(context);
+              prefs.change(() => prefs.simple = v);
+              navigator.popUntil((route) => route.isFirst);
+            },
+          ),
+        ],
+      ),
+      Panel(
         title: 'Размер текста',
         children: [
           Padding(

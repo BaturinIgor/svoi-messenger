@@ -30,6 +30,7 @@ import '../session.dart';
 import '../contact.dart';
 import '../stickers.dart';
 import 'codes.dart';
+import 'pinned.dart';
 import '../touch.dart';
 import '../voice.dart';
 import 'attachments.dart';
@@ -1523,6 +1524,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               );
             },
           ),
+        if (event.status.isSynced && Pins.allowed(room))
+          ListTile(
+            leading: const Icon(Ic.pin),
+            title: Text(
+              Pins.of(room) == event.eventId ? 'Открепить' : 'Закрепить сверху',
+            ),
+            onTap: () {
+              Navigator.pop(sheet);
+              unawaited(_pin(event));
+            },
+          ),
         if (event.hasAttachment &&
             const {
               MessageTypes.Image,
@@ -1626,6 +1638,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ],
     ),
   );
+
+  Future<void> _pin(Event event) async {
+    final off = Pins.of(room) == event.eventId;
+    try {
+      await Pins.put(room, off ? null : event.eventId);
+      if (mounted) {
+        showMessage(
+          context,
+          off ? 'Откреплено' : 'Закреплено сверху. Видно всем в этом чате',
+        );
+      }
+    } catch (e) {
+      Logs().w('Не закрепилось', e);
+      if (mounted) {
+        showMessage(context, 'Не получилось. Проверьте интернет.');
+      }
+    }
+  }
 
   void _redraw() {
     if (mounted) setState(() {});
@@ -1836,7 +1866,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                     ScrollViewKeyboardDismissBehavior.onDrag,
                                 padding:
                                     MediaQuery.paddingOf(context) +
-                                    const EdgeInsets.fromLTRB(10, 12, 10, 8),
+                                    EdgeInsets.fromLTRB(
+                                      10,
+                                      // Под закреплённым начало переписки не
+                                      // видно: отодвигаем его ниже.
+                                      Pins.of(room) == null ? 12 : 84,
+                                      10,
+                                      8,
+                                    ),
                                 itemCount:
                                     events.length +
                                     (_loadingHistory || _historyFailed ? 1 : 0),
@@ -1882,7 +1919,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             top: MediaQuery.paddingOf(context).top + 8,
                             left: 12,
                             right: 12,
-                            child: _OngoingCall(room),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                PinnedBar(
+                                  room,
+                                  editOf: _editOf,
+                                  onOpen: (id) => unawaited(_goTo(id)),
+                                ),
+                                _OngoingCall(room),
+                              ],
+                            ),
                           ),
                           Positioned(
                             bottom: MediaQuery.paddingOf(context).bottom + 12,

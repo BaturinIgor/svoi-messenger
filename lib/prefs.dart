@@ -55,6 +55,12 @@ class Prefs extends ChangeNotifier {
   static const nights = [(22, 8), (23, 7), (0, 6)];
 
   ThemeMode theme = ThemeMode.system;
+
+  /// Простой режим для старших: крупные лица и две кнопки под каждым.
+  bool simple = false;
+
+  /// В простом режиме буквы не мельче, чем на четверть крупнее обычных.
+  double get shownText => simple && textScale < 1.25 ? 1.25 : textScale;
   int bubble = 0;
   bool picture = true;
   int wall = 0;
@@ -164,6 +170,7 @@ class Prefs extends ChangeNotifier {
     }
 
     theme = ThemeMode.values[take('theme', 0, (int i) => i >= 0 && i < 3)];
+    simple = take('simple', false);
     bubble = take('bubble', 0, (int i) => i >= 0 && i < bubbles.length);
     picture = take('picture', true);
     richEmoji = take('emoji3d', false);
@@ -254,6 +261,7 @@ class Prefs extends ChangeNotifier {
 
   Map<String, Object?> toJson() => {
     'theme': theme.index,
+    'simple': simple,
     'bubble': bubble,
     'picture': picture,
     'wall': wall,

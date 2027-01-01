@@ -22,6 +22,7 @@ import 'ui/party.dart';
 import 'ui/call.dart';
 import 'ui/chat.dart';
 import 'ui/chats.dart';
+import 'ui/simple.dart';
 import 'ui/lock.dart';
 import 'ui/theme.dart';
 import 'ui/welcome.dart';
@@ -174,7 +175,7 @@ class _SvoiAppState extends State<SvoiApp> {
             Prefs.instance.calm,
         textScaler: _TextSize(
           MediaQuery.textScalerOf(context),
-          Prefs.instance.textScale,
+          Prefs.instance.shownText,
         ),
       ),
       child: CallLayer(
@@ -193,9 +194,20 @@ class _SvoiAppState extends State<SvoiApp> {
         Stage.welcome => const WelcomePage(),
         Stage.showKey => const ShowKeyPage(),
         Stage.restoreKey => const RestoreKeyPage(),
-        Stage.home => const ChatsPage(),
+        Stage.home => const _Home(),
       },
     ),
+  );
+}
+
+class _Home extends StatelessWidget {
+  const _Home();
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Prefs.instance,
+    builder: (context, _) =>
+        Prefs.instance.simple ? const SimpleHome() : const ChatsPage(),
   );
 }
 
