@@ -1,0 +1,26 @@
+ 64M	build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+App.framework
+flutter_vodozemac.framework
+Flutter.framework
+FMDB.framework
+livekit_ffi.framework
+objective_c.framework
+sqflite_sqlcipher.framework
+SQLCipher.framework
+sqlite3.framework
+WebRTC.framework
+Executable=/Users/runner/work/svoi-messenger/svoi-messenger/build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Runner
+[Dict]
+	[Key] application-identifier
+	[Value]
+		[String] 46V47ZSX5V.com.baturinigor.svoi
+	[Key] aps-environment
+	[Value]
+		[String] production
+	[Key] com.apple.developer.team-identifier
+	[Value]
+		[String] 46V47ZSX5V
+	[Key] keychain-access-groups
+	[Value]
+		[Array]
+			[String] 46V47ZSX5V.com.baturinigor.svoi
